@@ -1,0 +1,61 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-display: "Shippori Mincho", Georgia, serif;
+    --font-sans: "Zen Kaku Gothic New", system-ui, -apple-system, sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, monospace;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    background-color: #16110e;
+    color: #f5efe6;
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono-tabular {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Tactile parchment card surface */
+.parchment-sheet {
+  background-color: #f6efe2;
+  background-image:
+    radial-gradient(circle at 18% 12%, rgba(255, 255, 255, 0.55) 0%, transparent 45%),
+    radial-gradient(circle at 86% 88%, rgba(212, 189, 148, 0.28) 0%, transparent 50%);
+  color: #231b15;
+}
+
+.parchment-sheet-muted {
+  background-color: #ebe2d0;
+  color: #3a2f26;
+}
+
+/* Custom thin dark scrollbar for roster & log panels */
+.desk-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.desk-scroll::-webkit-scrollbar-track {
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.desk-scroll::-webkit-scrollbar-thumb {
+  background: rgba(214, 196, 170, 0.22);
+  border-radius: 3px;
+}
+
+.desk-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(214, 196, 170, 0.36);
+}

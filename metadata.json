@@ -1,0 +1,8 @@
+{
+  "name": "辺境ギルド受付日誌",
+  "description": "冒険者ギルドの受付として依頼表を適正パーティーへ割り振り、冒険者の育成と村の発展を目指すギルド運営シミュレーションゲーム。",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

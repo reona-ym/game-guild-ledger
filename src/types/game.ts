@@ -1,0 +1,176 @@
+export type ElementType = 'fire' | 'water' | 'wind' | 'earth' | 'light' | 'dark';
+
+export type GameState =
+  | 'TITLE_MENU'
+  | 'PLAYING'
+  | 'ROUND_SUMMARY'
+  | 'VICTORY'
+  | 'GAME_OVER';
+
+export interface Quest {
+  id: string;
+  title: string;
+  client: string;
+  location: string;
+  description: string;
+  hint: string;
+  difficulty: 1 | 2 | 3 | 4 | 5;
+  durationDays: number;
+  weakness: ElementType;
+  rewardGold: number;
+  rewardProsperity: number;
+  rewardExp: number;
+  isPersistent?: boolean;
+  isTrouble?: boolean;
+  troubleThreatValue?: number;
+  hushCost?: number;
+  successLogs: [string, string, string];
+  failureLogs: [string, string, string];
+  ongoingLogs: [string, string, string];
+}
+
+export type PartyCondition = 'ready' | 'injured' | 'on_mission';
+
+export interface ActiveMission {
+  quests: Quest[];
+  totalDays: number;
+  daysRemaining: number;
+  combinedDifficulty: number;
+  matchedElementsCount: number;
+  successRate: number;
+  wipeoutRiskPercent: number;
+  totalGold: number;
+  totalProsperity: number;
+  estimatedExp: number;
+}
+
+export interface AdventurerParty {
+  id: string;
+  name: string;
+  classTitle: string;
+  originTag: string;
+  membersNote: string;
+  backstory: string;
+  memberCount: number;
+  level: number;
+  exp: number;
+  nextExp: number;
+  requiredReputation: number;
+  element: ElementType;
+  emblemId: number;
+  trait: string;
+  condition: PartyCondition;
+  recoveryDays: number;
+  activeMission: ActiveMission | null;
+  patienceDays: number;
+  maxPatienceDays: number;
+  completedQuests: number;
+}
+
+export interface ScoutCandidate {
+  id: string;
+  party: AdventurerParty;
+  hireCost: number;
+  tierLabel: string;
+}
+
+export type DispatchOutcome = 'great_success' | 'success' | 'failure' | 'wiped_out';
+
+export interface QuestResolution {
+  partyId: string;
+  partyName: string;
+  partyElement: ElementType;
+  memberCount: number;
+  quests: Quest[];
+  totalDays: number;
+  combinedDifficulty: number;
+  matchedElementsCount: number;
+  partyLevelBefore: number;
+  partyLevelAfter: number;
+  leveledUp: boolean;
+  outcome: DispatchOutcome;
+  successRateUsed: number;
+  goldEarned: number;
+  prosperityEarned: number;
+  reputationDelta: number;
+  threatDelta: number;
+  expEarned: number;
+  injuryDaysInflicted: number;
+  patienceRecovered: boolean;
+  detailLines: string[];
+}
+
+export interface OngoingMissionUpdate {
+  partyId: string;
+  partyName: string;
+  partyElement: ElementType;
+  quests: Quest[];
+  daysRemaining: number;
+  totalDays: number;
+  detailLine: string;
+}
+
+export interface PartyIdleUpdate {
+  partyId: string;
+  partyName: string;
+  patienceBefore: number;
+  patienceAfter: number;
+  departed: boolean;
+}
+
+export interface ReputationDepartureUpdate {
+  partyId: string;
+  partyName: string;
+  partyLevel: number;
+  requiredReputation: number;
+}
+
+export interface DayReport {
+  day: number;
+  receptionistNote: string;
+  resolutions: QuestResolution[];
+  ongoingMissions: OngoingMissionUpdate[];
+  idleUpdates: PartyIdleUpdate[];
+  reputationDepartures: ReputationDepartureUpdate[];
+  discardedDeskCount: number;
+  carriedPersistentCount: number;
+  returnedPersistentQuests: Quest[];
+  troubleIgnoredCount: number;
+  troubleResolvedCount: number;
+  unrestReputationPenalty: number;
+  securityDeductionGold: number;
+  townLevelBefore: number;
+  townLevelAfter: number;
+  freeTicketsGained: number;
+  reputationBefore: number;
+  reputationAfter: number;
+  reputationDelta: number;
+  reputationNotes: string[];
+  threatBefore: number;
+  threatAfter: number;
+  threatDelta: number;
+  threatNotes: string[];
+  totalGoldDelta: number;
+  totalProsperityDelta: number;
+}
+
+export interface ChronicleEntry {
+  day: number;
+  message: string;
+  kind: 'info' | 'growth' | 'warning';
+}
+
+export interface RiskAssessment {
+  combinedDifficulty: number;
+  totalDays: number;
+  questCount: number;
+  matchedElementsCount: number;
+  successRate: number;
+  wipeoutRiskPercent: number;
+  totalGold: number;
+  totalProsperity: number;
+  estimatedExp: number;
+  tierLabel: string;
+  riskTag: 'safe' | 'moderate' | 'risky' | 'lethal';
+  adviceText: string;
+}
