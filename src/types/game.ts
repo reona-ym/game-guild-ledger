@@ -1,5 +1,11 @@
 export type ElementType = 'fire' | 'water' | 'wind' | 'earth' | 'light' | 'dark';
 
+export type QuestCategory = ElementType;
+
+export type DevelopmentSector = ElementType;
+
+export type TownDevelopment = Record<ElementType, number>;
+
 export type GameState =
   | 'TITLE_MENU'
   | 'PLAYING'
@@ -15,6 +21,7 @@ export interface Quest {
   description: string;
   hint: string;
   difficulty: 1 | 2 | 3 | 4 | 5;
+  category: QuestCategory;
   durationDays: number;
   weakness: ElementType;
   rewardGold: number;
@@ -152,6 +159,7 @@ export interface DayReport {
   threatNotes: string[];
   totalGoldDelta: number;
   totalProsperityDelta: number;
+  developmentDeltas: TownDevelopment;
 }
 
 export interface ChronicleEntry {

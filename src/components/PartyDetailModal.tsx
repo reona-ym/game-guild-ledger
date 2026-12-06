@@ -41,20 +41,20 @@ export function PartyDetailModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-start justify-center overscroll-contain bg-black/75 p-0 backdrop-blur-xs sm:items-center sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="party-detail-title"
     >
-      <div className="w-full max-w-xl overflow-hidden rounded-xl border border-[#4A3B2F] bg-[#211A15] text-[#F5EFE6] shadow-2xl">
-        <div className="flex items-center justify-between border-b border-[#3A2E24] px-6 py-4">
-          <div className="flex items-center gap-3">
-            <PartyEmblem element={party.element} size={42} />
-            <div>
-              <p className="text-xs text-amber-300">
+      <div className="flex h-dvh w-full max-w-xl flex-col overflow-hidden bg-[#211A15] text-[#F5EFE6] shadow-2xl sm:h-auto sm:max-h-[90dvh] sm:rounded-xl sm:border sm:border-[#4A3B2F]">
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[#3A2E24] px-4 py-3.5 sm:px-6 sm:py-4">
+          <div className="flex min-w-0 items-center gap-3">
+            <PartyEmblem element={party.element} size={40} />
+            <div className="min-w-0">
+              <p className="truncate text-xs text-amber-300">
                 {party.originTag} · {party.classTitle}
               </p>
-              <h2 id="party-detail-title" className="font-display text-xl font-bold">
+              <h2 id="party-detail-title" className="truncate font-display text-lg font-bold sm:text-xl">
                 {party.name}
               </h2>
             </div>
@@ -65,14 +65,14 @@ export function PartyDetailModal({
               setConfirmPartyId(null);
               onClose();
             }}
-            className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-[#4A3B2F] px-3.5 text-sm font-medium text-[#E5D7C6] transition-colors hover:bg-[#31261E] whitespace-nowrap shrink-0"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-[#4A3B2F] px-3.5 text-sm font-medium text-[#E5D7C6] transition-colors hover:bg-[#31261E] sm:h-10 sm:min-h-0 whitespace-nowrap shrink-0"
           >
             <X size={16} aria-hidden="true" />
             <span>閉じる</span>
           </button>
         </div>
 
-        <div className="max-h-[68vh] space-y-5 overflow-y-auto p-6 desk-scroll">
+        <div className="flex-1 space-y-4 overflow-y-auto overscroll-contain p-4 desk-scroll sm:space-y-5 sm:p-6">
           {/* Core stats */}
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 rounded-lg border border-[#3A2E24] bg-[#19130F] p-3.5 text-xs">
             <div>
@@ -193,21 +193,21 @@ export function PartyDetailModal({
         </div>
 
         {/* Bottom Dismissal Area (safely separated from main roster cards) */}
-        <div className="border-t border-[#3A2E24] bg-[#19130F] px-6 py-4">
+        <div className="shrink-0 border-t border-[#3A2E24] bg-[#19130F] px-4 pt-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-4">
           {party.condition === 'on_mission' ? (
             <p className="text-xs text-[#8E7D6A]">
-              ※ 遠征中のため追放できません。帰還後に契約を見直せます。
+              ※ 遠征中のため契約解除できません。帰還後に見直せます。
             </p>
           ) : !canDismiss ? (
             <p className="text-xs text-[#8E7D6A]">
-              ※ 最後の1組であり、新しい部隊を呼ぶ余力がないため追放できません。
+              ※ 最後の1組であり、新しい部隊を呼ぶ余力がないため契約解除できません。
             </p>
           ) : isConfirming ? (
-            <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
               <p className="text-xs font-medium text-rose-200">
                 {canPaySeverance
-                  ? `本当に「${party.name}」を追放しますか？（手切れ金 ${severanceCost}G · 評判低下なし）`
-                  : `資金不足のため無償追放となります（ギルド評判 -${freeDismissPenalty}）`}
+                  ? `本当に「${party.name}」の契約を解除しますか？（手切れ金 ${severanceCost}G · 評判低下なし）`
+                  : `資金不足のため手切れ金なしの契約解除となります（ギルド評判 -${freeDismissPenalty}）`}
               </p>
               <div className="flex items-center gap-2 shrink-0">
                 <button
@@ -216,38 +216,38 @@ export function PartyDetailModal({
                     setConfirmPartyId(null);
                     onDismiss(party.id, !canPaySeverance);
                   }}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-md bg-rose-700 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-rose-600 whitespace-nowrap shrink-0"
+                  className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-md bg-rose-700 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-rose-600 sm:h-9 sm:min-h-0 sm:flex-none whitespace-nowrap shrink-0"
                 >
                   <UserMinus size={13} aria-hidden="true" />
                   <span>
                     {canPaySeverance
-                      ? `手切れ金 ${severanceCost}G で追放`
-                      : `無償追放（評判-${freeDismissPenalty}）`}
+                      ? `手切れ金 ${severanceCost}G で契約解除`
+                      : `無償で契約解除（評判-${freeDismissPenalty}）`}
                   </span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setConfirmPartyId(null)}
-                  className="inline-flex h-9 items-center rounded-md border border-[#4A3B2F] px-3 text-xs font-medium text-[#E5D7C6] hover:bg-[#2E241C] whitespace-nowrap shrink-0"
+                  className="inline-flex min-h-[44px] items-center justify-center rounded-md border border-[#4A3B2F] px-3.5 text-xs font-medium text-[#E5D7C6] hover:bg-[#2E241C] sm:h-9 sm:min-h-0 whitespace-nowrap shrink-0"
                 >
                   やめる
                 </button>
               </div>
             </div>
           ) : (
-            <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
               <span className="text-xs text-[#9E8C77]">
                 {canPaySeverance
-                  ? `契約を解消して枠を空けられます（手切れ金 ${severanceCost}G · 評判維持）`
-                  : `手切れ金 ${severanceCost}G が不足しています（無償追放時は評判 -${freeDismissPenalty}）`}
+                  ? `契約を解除して枠を空けられます（手切れ金 ${severanceCost}G · 評判維持）`
+                  : `手切れ金 ${severanceCost}G が不足しています（無償での契約解除は評判 -${freeDismissPenalty}）`}
               </span>
               <button
                 type="button"
                 onClick={() => setConfirmPartyId(party.id)}
-                className="inline-flex h-9 items-center gap-1.5 rounded-md border border-rose-700/60 bg-rose-950/25 px-3.5 text-xs font-semibold text-rose-300 transition-colors hover:bg-rose-950/50 whitespace-nowrap shrink-0"
+                className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-md border border-rose-700/60 bg-rose-950/25 px-3.5 text-xs font-semibold text-rose-300 transition-colors hover:bg-rose-950/50 sm:h-9 sm:min-h-0 sm:w-auto whitespace-nowrap shrink-0"
               >
                 <UserMinus size={13} aria-hidden="true" />
-                <span>パーティーを追放する</span>
+                <span>契約解除</span>
               </button>
             </div>
           )}

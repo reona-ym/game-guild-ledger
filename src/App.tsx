@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -16,12 +16,14 @@ import {
   Info,
   RefreshCw,
   RotateCcw,
+  ScrollText,
   ShieldAlert,
   Sparkles,
   Stamp,
   Ticket,
   TrendingUp,
   UserPlus,
+  Users,
   X,
 } from 'lucide-react';
 import {
@@ -29,6 +31,12 @@ import {
   ElementSymbol,
   PartyEmblem,
 } from './components/AttributeIcon';
+import {
+  GuildInfoModal,
+  PartyInfoModal,
+  ReputationModal,
+  SubModalKey,
+} from './components/GuildStatusModals';
 import { PartyDetailModal } from './components/PartyDetailModal';
 import { RoundSummaryModal } from './components/RoundSummaryModal';
 import { ScoutModal } from './components/ScoutModal';
@@ -37,18 +45,22 @@ import {
   createStarterParties,
   DAILY_HAND_SIZE,
   DESK_TEXTURE_PATH,
+  DEVELOPMENT_SECTOR_META,
   ELEMENT_INFO,
   getGrowthMultiplierForMembers,
   MAX_QUESTS_PER_PARTY,
+  QUEST_CATEGORY_META,
   TOWN_STAGES,
 } from './data/guildData';
 import {
   AdventurerParty,
   ChronicleEntry,
   DayReport,
+  DevelopmentSector,
   GameState,
   Quest,
   ScoutCandidate,
+  TownDevelopment,
 } from './types/game';
 import {
   drawSingleQuest,
@@ -58,8 +70,10 @@ import {
   getDismissSeveranceCost,
   getReputationRank,
   getThreatStage,
+  getTotalProsperity,
   getTownLevelFromProsperity,
   getTownStage,
+  INITIAL_TOWN_DEVELOPMENT,
   resolveDayDispatches,
 } from './utils/gameLogic';
 import { sound } from './utils/sound';
@@ -72,12 +86,15 @@ const HEAL_INJURY_COST = 35;
 const SWAP_QUEST_COST = 25;
 const INVEST_TOWN_COST = 100;
 const INVEST_PROSPERITY_GAIN = 35;
+const APP_VERSION = 'V0.1.2';
 
 export default function App() {
   const [gameState, setGameState] = useState<GameState>('TITLE_MENU');
   const [day, setDay] = useState<number>(1);
   const [gold, setGold] = useState<number>(100);
-  const [prosperity, setProsperity] = useState<number>(0);
+  const [development, setDevelopment] = useState<TownDevelopment>(
+    INITIAL_TOWN_DEVELOPMENT
+  );
   const [townLevel, setTownLevel] = useState<number>(1);
   const [reputation, setReputation] = useState<number>(INITIAL_REPUTATION);
   const [threat, setThreat] = useState<number>(0);
@@ -95,13 +112,37 @@ export default function App() {
   const [chronicle, setChronicle] = useState<ChronicleEntry[]>([]);
   const [victoryAcknowledged, setVictoryAcknowledged] = useState<boolean>(false);
 
-  const [isTownOpen, setIsTownOpen] = useState<boolean>(false);
+  const [activeSubModal, setActiveSubModal] = useState<SubModalKey | null>(null);
   const [isHelpOpen, setIsHelpOpen] = useState<boolean>(false);
   const [isScoutOpen, setIsScoutOpen] = useState<boolean>(false);
   const [scoutCandidates, setScoutCandidates] = useState<ScoutCandidate[]>([]);
   const [deskImgError, setDeskImgError] = useState<boolean>(false);
   const [heroImgError, setHeroImgError] = useState<boolean>(false);
 
+  const anyModalOpen =
+    Boolean(activeSubModal) ||
+    isHelpOpen ||
+    isScoutOpen ||
+    Boolean(detailPartyId) ||
+    gameState === 'ROUND_SUMMARY' ||
+    gameState === 'VICTORY' ||
+    gameState === 'GAME_OVER';
+
+  useEffect(() => {
+    if (!anyModalOpen) return;
+    const htmlEl = document.documentElement;
+    const bodyEl = document.body;
+    const prevHtmlOverflow = htmlEl.style.overflow;
+    const prevBodyOverflow = bodyEl.style.overflow;
+    htmlEl.style.overflow = 'hidden';
+    bodyEl.style.overflow = 'hidden';
+    return () => {
+      htmlEl.style.overflow = prevHtmlOverflow;
+      bodyEl.style.overflow = prevBodyOverflow;
+    };
+  }, [anyModalOpen]);
+
+  const prosperity = getTotalProsperity(development);
   const currentStage = getTownStage(townLevel);
   const nextStage = TOWN_STAGES.find((s) => s.level === townLevel + 1) ?? null;
   const repRank = getReputationRank(reputation);
@@ -145,10 +186,17 @@ export default function App() {
 
   function startNewGame() {
     const starterParties = createStarterParties();
-    const initialHand = generateDailyQuestHand(1, 1, starterParties, [], 0);
+    const initialHand = generateDailyQuestHand(
+      1,
+      1,
+      starterParties,
+      [],
+      0,
+      INITIAL_TOWN_DEVELOPMENT
+    );
     setDay(1);
     setGold(100);
-    setProsperity(0);
+    setDevelopment(INITIAL_TOWN_DEVELOPMENT);
     setTownLevel(1);
     setReputation(INITIAL_REPUTATION);
     setThreat(0);
@@ -168,7 +216,7 @@ export default function App() {
       },
     ]);
     setVictoryAcknowledged(false);
-    setIsTownOpen(false);
+    setActiveSubModal(null);
     setIsHelpOpen(false);
     setIsScoutOpen(false);
     setScoutCandidates([]);
@@ -288,7 +336,7 @@ export default function App() {
       setChronicle((prev) => [
         {
           day,
-          message: `手切れ金なしで「${target.name}（Lv.${target.level}）」を追放し、ギルドの評判が ${FREE_DISMISS_REP_PENALTY} 低下した。`,
+          message: `手切れ金なしで「${target.name}（Lv.${target.level}）」との契約を解除し、ギルドの評判が ${FREE_DISMISS_REP_PENALTY} 低下した。`,
           kind: 'warning',
         },
         ...prev,
@@ -387,6 +435,7 @@ export default function App() {
       allowPersistent: false,
       allowTrouble: false,
       currentThreat: threat,
+      development,
     });
     const nextDesk = [...deskQuests];
     nextDesk[idx] = replacement;
@@ -410,20 +459,25 @@ export default function App() {
     }
   }
 
-  function investInTown() {
+  function investInSector(sector: DevelopmentSector) {
     if (gold < INVEST_TOWN_COST) return;
-    const nextProsperity = prosperity + INVEST_PROSPERITY_GAIN;
+    const nextDev: TownDevelopment = {
+      ...development,
+      [sector]: development[sector] + INVEST_PROSPERITY_GAIN,
+    };
+    const nextProsperity = getTotalProsperity(nextDev);
     const nextLevel = Math.max(
       townLevel,
       getTownLevelFromProsperity(nextProsperity)
     );
+    const meta = DEVELOPMENT_SECTOR_META[sector];
     setGold((g) => g - INVEST_TOWN_COST);
-    setProsperity(nextProsperity);
+    setDevelopment(nextDev);
 
     const logs: ChronicleEntry[] = [
       {
         day,
-        message: `街の整備へ ${INVEST_TOWN_COST}G を投資し、発展度が +${INVEST_PROSPERITY_GAIN} 上昇した。`,
+        message: `${meta.investLabel}へ ${INVEST_TOWN_COST}G を投資し、「${meta.label}」が +${INVEST_PROSPERITY_GAIN} 上昇した（${meta.effectText}）。`,
         kind: 'growth',
       },
     ];
@@ -449,7 +503,7 @@ export default function App() {
   function executeDayDispatch() {
     const {
       updatedParties,
-      nextProsperity,
+      nextDevelopment,
       nextTownLevel,
       nextReputation,
       nextThreat,
@@ -459,7 +513,7 @@ export default function App() {
       deskQuests,
       partyAssignments,
       parties,
-      prosperity,
+      development,
       townLevel,
       reputation,
       threat
@@ -467,7 +521,7 @@ export default function App() {
 
     setParties(updatedParties);
     setGold((g) => Math.max(0, g + report.totalGoldDelta));
-    setProsperity(nextProsperity);
+    setDevelopment(nextDevelopment);
     setTownLevel(nextTownLevel);
     setReputation(nextReputation);
     setThreat(nextThreat);
@@ -585,7 +639,8 @@ export default function App() {
       townLevel,
       parties,
       carriedQuests,
-      threat
+      threat,
+      development
     );
     setDay(nextDayNumber);
     setDeskQuests(freshHand);
@@ -622,7 +677,7 @@ export default function App() {
         : '派遣せず日を終える';
 
   return (
-    <div className="relative flex min-h-screen flex-col bg-[#16110E] text-[#F5EFE6]">
+    <div className="relative flex min-h-dvh w-full flex-col overflow-x-clip bg-[#16110E] text-[#F5EFE6]">
       {gameState !== 'TITLE_MENU' && !deskImgError && (
         <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
           <img
@@ -637,24 +692,56 @@ export default function App() {
       )}
 
       {/* Top Bar */}
-      <header className="relative z-20 border-b border-[#342820] bg-[#19130F]/95 backdrop-blur-xs">
-        <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-8 px-6 py-3.5">
-          <span className="font-display text-xl font-bold tracking-wide text-[#F7EFE4] whitespace-nowrap shrink-0">
-            辺境ギルド受付日誌
-          </span>
+      <header className="relative z-20 w-full border-b border-[#342820] bg-[#19130F]/95 backdrop-blur-xs">
+        <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-2 px-3 py-2.5 sm:gap-6 sm:px-6 sm:py-3.5">
+          <div className="flex min-w-0 items-baseline gap-2">
+            <span className="truncate font-display text-base font-bold tracking-wide text-[#F7EFE4] sm:text-xl whitespace-nowrap">
+              辺境ギルド受付日誌
+            </span>
+            <span className="font-mono text-[11px] font-medium text-[#9C8B78] sm:text-xs whitespace-nowrap shrink-0">
+              {APP_VERSION}
+            </span>
+          </div>
 
           <nav
             aria-label="ギルドメニュー"
-            className="hidden md:flex items-center gap-6 text-sm font-medium text-[#D5C5B2]"
+            className="hidden lg:flex items-center gap-5 text-sm font-medium text-[#D5C5B2]"
           >
             <button
               type="button"
-              onClick={() => setIsTownOpen(true)}
+              onClick={() => setActiveSubModal('town')}
               disabled={gameState === 'TITLE_MENU'}
               className="inline-flex items-center gap-1.5 hover:text-white disabled:opacity-40 transition-colors whitespace-nowrap shrink-0"
             >
               <Building2 size={15} aria-hidden="true" />
               <span>村の様子</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveSubModal('guild')}
+              disabled={gameState === 'TITLE_MENU'}
+              className="inline-flex items-center gap-1.5 hover:text-white disabled:opacity-40 transition-colors whitespace-nowrap shrink-0"
+            >
+              <ScrollText size={15} aria-hidden="true" />
+              <span>ギルド情報</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveSubModal('party')}
+              disabled={gameState === 'TITLE_MENU'}
+              className="inline-flex items-center gap-1.5 hover:text-white disabled:opacity-40 transition-colors whitespace-nowrap shrink-0"
+            >
+              <Users size={15} aria-hidden="true" />
+              <span>パーティー情報</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveSubModal('reputation')}
+              disabled={gameState === 'TITLE_MENU'}
+              className="inline-flex items-center gap-1.5 hover:text-white disabled:opacity-40 transition-colors whitespace-nowrap shrink-0"
+            >
+              <Award size={15} aria-hidden="true" />
+              <span>ギルドの評判</span>
             </button>
             <button
               type="button"
@@ -666,80 +753,52 @@ export default function App() {
             </button>
           </nav>
 
-          <div className="flex items-center gap-3 shrink-0">
-            {gameState === 'TITLE_MENU' ? (
+          {gameState !== 'TITLE_MENU' && (
+            <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
-                onClick={startNewGame}
-                className="inline-flex h-10 items-center gap-2 rounded-lg bg-amber-600 px-4 text-sm font-semibold text-white transition-colors hover:bg-amber-500 whitespace-nowrap shrink-0"
+                onClick={() => setIsHelpOpen(true)}
+                className="inline-flex min-h-[40px] items-center gap-1 rounded-lg border border-[#4A3B2F] bg-[#221A14] px-2.5 text-xs font-medium text-[#E5D7C6] transition-colors hover:bg-[#2E231B] lg:hidden whitespace-nowrap shrink-0"
               >
-                <span>業務を開始する</span>
-                <ArrowRight size={15} aria-hidden="true" />
+                <HelpCircle size={14} aria-hidden="true" />
+                <span>遊び方</span>
               </button>
-            ) : (
               <button
                 type="button"
                 onClick={executeDayDispatch}
                 disabled={gameState !== 'PLAYING'}
-                className="inline-flex h-10 items-center gap-2 rounded-lg bg-amber-600 px-4 text-sm font-semibold text-white transition-colors hover:bg-amber-500 disabled:opacity-50 whitespace-nowrap shrink-0"
+                className="hidden lg:inline-flex h-10 items-center gap-2 rounded-lg bg-amber-600 px-4 text-sm font-semibold text-white transition-colors hover:bg-amber-500 disabled:opacity-50 whitespace-nowrap shrink-0"
               >
                 <Stamp size={15} aria-hidden="true" />
                 <span>{ctaLabel}</span>
               </button>
-            )}
-          </div>
+            </div>
+          )}
         </div>
       </header>
 
       {/* TITLE MENU SCREEN */}
       {gameState === 'TITLE_MENU' && (
-        <main className="relative z-10 mx-auto flex w-full max-w-[1200px] flex-1 items-center px-6 py-10">
-          <div className="grid w-full grid-cols-1 items-stretch gap-8 lg:grid-cols-12">
-            <div className="flex flex-col justify-center space-y-6 lg:col-span-6">
-              <div className="space-y-3">
+        <main className="relative z-10 mx-auto flex w-full max-w-[1200px] flex-1 items-center px-4 py-3.5 sm:px-6 sm:py-10">
+          <div className="grid w-full grid-cols-1 items-stretch gap-4 lg:grid-cols-12 lg:gap-8">
+            <div className="flex flex-col justify-center space-y-4 sm:space-y-6 lg:col-span-6">
+              <div className="space-y-2 sm:space-y-3">
                 <p className="text-xs font-medium tracking-wider text-amber-300">
                   ギルド運営・依頼合成シミュレーション
                 </p>
-                <h1 className="font-display text-3xl font-bold leading-tight text-[#FBF6EE] sm:text-4xl [text-wrap:balance]">
+                <h1 className="font-display text-2xl font-bold leading-tight text-[#FBF6EE] sm:text-4xl [text-wrap:balance]">
                   依頼カードを見極めて渡し、小さな開拓村を大都市へ育てよう。
                 </h1>
-                <p className="text-base leading-relaxed text-[#CFC0AE]">
+                <p className="text-sm leading-relaxed text-[#CFC0AE] sm:text-base">
                   あなたは辺境ギルドの受付担当です。手元の8枚の依頼カードから依頼の気質や長期日程を見抜き、各パーティーの性格と暮らしの余裕に目を配りながら派遣を組み立てましょう。
                 </p>
               </div>
 
-              <div className="grid grid-cols-1 gap-3 border-y border-[#342820] py-5 sm:grid-cols-3">
-                <div>
-                  <p className="font-display text-sm font-bold text-amber-300">
-                    01. 評判と脅威の綱引き
-                  </p>
-                  <p className="mt-1 text-xs leading-relaxed text-[#C2B29F]">
-                    厄介ごとを放置すれば脅威度が増し、評判が下がれば実力派パーティーが街を去ります。
-                  </p>
-                </div>
-                <div>
-                  <p className="font-display text-sm font-bold text-amber-300">
-                    02. 性格相性と合成・長期戦
-                  </p>
-                  <p className="mt-1 text-xs leading-relaxed text-[#C2B29F]">
-                    1PTに3枚まで合成でき、気質が合う部隊へ渡せば格上依頼も突破できます。
-                  </p>
-                </div>
-                <div>
-                  <p className="font-display text-sm font-bold text-amber-300">
-                    03. 4択募集と戦力入替
-                  </p>
-                  <p className="mt-1 text-xs leading-relaxed text-[#C2B29F]">
-                    評判に応じて4択の候補が強くなり、お荷物部隊は手切れ金で追放して入れ替えられます。
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-4">
+              <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:gap-4">
                 <button
                   type="button"
                   onClick={startNewGame}
-                  className="inline-flex h-12 items-center gap-2 rounded-lg bg-amber-600 px-6 text-base font-semibold text-white transition-colors hover:bg-amber-500 whitespace-nowrap shrink-0"
+                  className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg bg-amber-600 px-6 text-base font-semibold text-white transition-colors hover:bg-amber-500 sm:h-12 sm:w-auto whitespace-nowrap shrink-0"
                 >
                   <span>受付業務を始める</span>
                   <ArrowRight size={18} aria-hidden="true" />
@@ -747,7 +806,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setIsHelpOpen(true)}
-                  className="inline-flex h-12 items-center gap-2 rounded-lg border border-[#4A3B2F] px-5 text-sm font-medium text-[#E5D7C6] transition-colors hover:bg-[#241C16] whitespace-nowrap shrink-0"
+                  className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg border border-[#4A3B2F] px-5 text-sm font-medium text-[#E5D7C6] transition-colors hover:bg-[#241C16] sm:h-12 sm:w-auto whitespace-nowrap shrink-0"
                 >
                   <BookOpen size={16} aria-hidden="true" />
                   <span>ルール詳細を見る</span>
@@ -756,7 +815,7 @@ export default function App() {
             </div>
 
             <div className="lg:col-span-6">
-              <div className="relative h-full min-h-[300px] overflow-hidden rounded-xl border border-[#3E3126] bg-[#1D1612] shadow-2xl">
+              <div className="relative h-[190px] overflow-hidden rounded-xl border border-[#3E3126] bg-[#1D1612] shadow-2xl sm:h-full sm:min-h-[300px]">
                 {!heroImgError ? (
                   <img
                     src={TOWN_STAGES[0].imagePath}
@@ -786,98 +845,143 @@ export default function App() {
 
       {/* ACTIVE PLAY WORKSPACE */}
       {gameState !== 'TITLE_MENU' && (
-        <main className="relative z-10 mx-auto flex w-full max-w-[1440px] flex-1 flex-col gap-4 px-4 py-4 sm:px-6">
+        <main className="relative z-10 mx-auto flex w-full max-w-[1440px] flex-1 flex-col gap-3 px-3 pt-2.5 pb-24 sm:gap-4 sm:px-6 sm:py-4 lg:pb-6">
           {/* HUD Status Strip */}
-          <section
-            aria-label="ギルド状況"
-            className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#3B2F25] bg-[#1E1813]/95 px-4 py-2.5 text-sm"
-          >
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-              <span className="font-mono-tabular font-bold text-amber-300">
-                {day}日目 · 朝の受付
-              </span>
-              <span className="text-[#5C4B3C]" aria-hidden="true">·</span>
-              <button
-                type="button"
-                onClick={() => setIsTownOpen(true)}
-                className="inline-flex items-center gap-1.5 text-[#F5EFE6] hover:text-amber-300 transition-colors"
-              >
-                <Building2 size={15} className="text-amber-400" aria-hidden="true" />
-                <span className="font-medium">
-                  Lv.{townLevel} {currentStage.title}
+          <section aria-label="ギルド状況" className="order-1 min-w-0">
+            {/* Mobile: Left Essential Info + Right 4 Quick-Access Modal Buttons */}
+            <div className="grid grid-cols-12 items-stretch gap-2 rounded-xl border border-[#3B2F25] bg-[#1E1813]/95 p-2.5 text-xs lg:hidden">
+              <div className="col-span-4 flex min-w-0 flex-col justify-between rounded-lg bg-[#16110E]/85 px-2.5 py-2">
+                <span className="font-mono-tabular text-[11px] font-bold text-amber-300 truncate">
+                  {day}日目 · 朝
                 </span>
-              </button>
-              <span className="text-[#5C4B3C]" aria-hidden="true">·</span>
-              <span
-                title="街の発展度は下がらない不可逆の成長軸です"
-                className="inline-flex items-center gap-1.5 font-mono-tabular text-[#D8CBB9]"
-              >
-                <TrendingUp size={15} className="text-emerald-400" aria-hidden="true" />
-                <span>
-                  発展度 {prosperity}
-                  {nextStage ? ` / ${nextStage.minProsperity}` : '（最大）'}
+                <span className="font-mono-tabular text-sm font-bold text-amber-200 truncate">
+                  {gold} G
                 </span>
-              </span>
-              <span className="text-[#5C4B3C]" aria-hidden="true">·</span>
-              <span
-                title="任務成功で上昇し、失敗や未派遣・治安悪化で低下します"
-                className={`inline-flex items-center gap-1.5 font-mono-tabular font-semibold ${repRank.colorClass}`}
-              >
-                <Award size={15} aria-hidden="true" />
-                <span>
-                  評判 {reputation}（{repRank.label}）
+                <span className="font-mono-tabular text-[11px] text-[#D8CBB9] truncate">
+                  待機 {readyPartyCount}/{parties.length}組
                 </span>
-              </span>
-              <span className="text-[#5C4B3C]" aria-hidden="true">·</span>
-              <span
-                title="厄介ごとを放置・失敗すると上昇し、50%以上で評判低下と収益控除が発生します"
-                className={`inline-flex items-center gap-1.5 font-mono-tabular font-semibold ${threatStage.colorClass}`}
-              >
-                <ShieldAlert size={15} aria-hidden="true" />
-                <span>
-                  脅威度 {threat}%（{threatStage.label}）
-                </span>
-              </span>
+              </div>
+
+              <div className="col-span-8 grid min-w-0 grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setActiveSubModal('town')}
+                  className="inline-flex min-h-[42px] min-w-0 items-center justify-center gap-1 rounded-lg border border-[#3E3126] bg-[#241C16] px-1.5 text-[11px] font-semibold text-[#F5EFE6] transition-colors hover:border-amber-500/60 hover:bg-[#2E241C] whitespace-nowrap"
+                >
+                  <Building2 size={12} className="hidden min-[400px]:inline shrink-0 text-amber-400" aria-hidden="true" />
+                  <span>村の様子</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveSubModal('guild')}
+                  className="inline-flex min-h-[42px] min-w-0 items-center justify-center gap-1 rounded-lg border border-[#3E3126] bg-[#241C16] px-1.5 text-[11px] font-semibold text-[#F5EFE6] transition-colors hover:border-amber-500/60 hover:bg-[#2E241C] whitespace-nowrap"
+                >
+                  <ScrollText size={12} className="hidden min-[400px]:inline shrink-0 text-amber-400" aria-hidden="true" />
+                  <span>ギルド情報</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveSubModal('party')}
+                  className="inline-flex min-h-[42px] min-w-0 items-center justify-center gap-1 rounded-lg border border-[#3E3126] bg-[#241C16] px-1.5 text-[11px] font-semibold text-[#F5EFE6] transition-colors hover:border-amber-500/60 hover:bg-[#2E241C] whitespace-nowrap"
+                >
+                  <Users size={12} className="hidden min-[400px]:inline shrink-0 text-amber-400" aria-hidden="true" />
+                  <span>パーティー情報</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveSubModal('reputation')}
+                  className="inline-flex min-h-[42px] min-w-0 items-center justify-center gap-1 rounded-lg border border-[#3E3126] bg-[#241C16] px-1.5 text-[11px] font-semibold text-[#F5EFE6] transition-colors hover:border-amber-500/60 hover:bg-[#2E241C] whitespace-nowrap"
+                >
+                  <Award size={12} className="hidden min-[400px]:inline shrink-0 text-amber-400" aria-hidden="true" />
+                  <span>ギルドの評判</span>
+                </button>
+              </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono-tabular text-sm">
-              <span className="inline-flex items-center gap-1.5 text-amber-300">
-                <Coins size={15} aria-hidden="true" />
-                <span>{gold} G</span>
-              </span>
-              {freeRecruitTickets > 0 && (
-                <>
-                  <span className="text-[#5C4B3C]" aria-hidden="true">·</span>
-                  <span className="inline-flex items-center gap-1 font-semibold text-emerald-300">
-                    <Ticket size={14} aria-hidden="true" />
-                    <span>無料招待 {freeRecruitTickets}回</span>
+            {/* Desktop Single-Row Status Strip */}
+            <div className="hidden lg:flex lg:flex-wrap lg:items-center lg:justify-between lg:gap-3 rounded-lg border border-[#3B2F25] bg-[#1E1813]/95 px-4 py-2.5 text-sm">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                <span className="font-mono-tabular font-bold text-amber-300">
+                  {day}日目 · 朝の受付
+                </span>
+                <span className="text-[#5C4B3C]" aria-hidden="true">·</span>
+                <button
+                  type="button"
+                  onClick={() => setActiveSubModal('town')}
+                  className="inline-flex items-center gap-1.5 text-[#F5EFE6] hover:text-amber-300 transition-colors"
+                >
+                  <Building2 size={15} className="text-amber-400" aria-hidden="true" />
+                  <span className="font-medium">
+                    Lv.{townLevel} {currentStage.title}
                   </span>
-                </>
-              )}
-              <span className="text-[#5C4B3C]" aria-hidden="true">·</span>
-              <span className="text-[#D8CBB9]">
-                待機 {readyPartyCount} · 遠征 {ongoingPartyCount} / {parties.length}組
-              </span>
-              <button
-                type="button"
-                onClick={() => setIsHelpOpen(true)}
-                className="md:hidden text-xs text-amber-300 underline underline-offset-2"
-              >
-                遊び方
-              </button>
+                </button>
+                <span className="text-[#5C4B3C]" aria-hidden="true">·</span>
+                <span
+                  title="街の発展度は下がらない不可逆の成長軸です"
+                  className="inline-flex items-center gap-1.5 font-mono-tabular text-[#D8CBB9]"
+                >
+                  <TrendingUp size={15} className="text-emerald-400" aria-hidden="true" />
+                  <span>
+                    発展度 {prosperity}
+                    {nextStage ? ` / ${nextStage.minProsperity}` : '（最大）'}
+                  </span>
+                </span>
+                <span className="text-[#5C4B3C]" aria-hidden="true">·</span>
+                <button
+                  type="button"
+                  onClick={() => setActiveSubModal('reputation')}
+                  title="任務成功で上昇し、失敗や未派遣・治安悪化で低下します"
+                  className={`inline-flex items-center gap-1.5 font-mono-tabular font-semibold hover:underline ${repRank.colorClass}`}
+                >
+                  <Award size={15} aria-hidden="true" />
+                  <span>
+                    評判 {reputation}（{repRank.label}）
+                  </span>
+                </button>
+                <span className="text-[#5C4B3C]" aria-hidden="true">·</span>
+                <span
+                  title="厄介ごとを放置・失敗すると上昇し、50%以上で評判低下と収益控除が発生します"
+                  className={`inline-flex items-center gap-1.5 font-mono-tabular font-semibold ${threatStage.colorClass}`}
+                >
+                  <ShieldAlert size={15} aria-hidden="true" />
+                  <span>
+                    脅威度 {threat}%（{threatStage.label}）
+                  </span>
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono-tabular text-sm">
+                <span className="inline-flex items-center gap-1.5 text-amber-300">
+                  <Coins size={15} aria-hidden="true" />
+                  <span>{gold} G</span>
+                </span>
+                {freeRecruitTickets > 0 && (
+                  <>
+                    <span className="text-[#5C4B3C]" aria-hidden="true">·</span>
+                    <span className="inline-flex items-center gap-1 font-semibold text-emerald-300">
+                      <Ticket size={14} aria-hidden="true" />
+                      <span>無料招待 {freeRecruitTickets}回</span>
+                    </span>
+                  </>
+                )}
+                <span className="text-[#5C4B3C]" aria-hidden="true">·</span>
+                <span className="text-[#D8CBB9]">
+                  待機 {readyPartyCount} · 遠征 {ongoingPartyCount} / {parties.length}組
+                </span>
+              </div>
             </div>
           </section>
 
           {/* UPPER WORKSPACE: Selected Parchment (Left) + Party Roster (Right) */}
-          <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+          <div className="order-3 lg:order-2 grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-12 lg:gap-5">
             {/* LEFT: Selected Quest Parchment */}
             <section
               aria-label="選択中の依頼書"
-              className="flex flex-col lg:col-span-5"
+              className="flex min-w-0 flex-col lg:col-span-5"
             >
               {selectedQuest ? (
-                <div className="parchment-sheet relative flex flex-1 flex-col justify-between rounded-xl border border-[#C6B193] p-5 sm:p-6 shadow-xl">
-                      <div className="space-y-4">
+                <div className="parchment-sheet relative flex flex-1 flex-col justify-between rounded-xl border border-[#C6B193] p-4 sm:p-6 shadow-xl">
+                      <div className="space-y-3 sm:space-y-4">
                     {selectedQuest.isPersistent && (
                       <div className="flex items-center justify-between gap-2 rounded-md border border-rose-700/45 bg-rose-900/10 px-3 py-2 text-xs font-semibold text-rose-900">
                         <span className="inline-flex items-center gap-1.5">
@@ -902,13 +1006,17 @@ export default function App() {
                       </div>
                     )}
 
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#5E4D3E]">
+                    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[#5E4D3E]">
                       <span className="inline-flex items-center gap-1.5 font-semibold text-[#3B2C20]">
                         単体難易度{' '}
                         <DifficultyStars
                           difficulty={selectedQuest.difficulty}
                           variant="parchment"
                         />
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span className="font-semibold text-[#4A3828]">
+                        {QUEST_CATEGORY_META[selectedQuest.category].label}
                       </span>
                       <span aria-hidden="true">·</span>
                       <span className="inline-flex items-center gap-1 font-mono-tabular font-semibold text-[#3B2C20]">
@@ -923,7 +1031,7 @@ export default function App() {
                       <p className="text-xs text-[#6B5847]">
                         現場: {selectedQuest.location}
                       </p>
-                      <h2 className="mt-1 font-display text-2xl font-bold leading-snug text-[#1E1610] [text-wrap:balance]">
+                      <h2 className="mt-1 font-display text-xl font-bold leading-snug text-[#1E1610] sm:text-2xl [text-wrap:balance]">
                         {selectedQuest.title}
                       </h2>
                     </div>
@@ -933,7 +1041,7 @@ export default function App() {
                     </p>
 
                     {/* Client Hint & Temperament Match Box */}
-                    <div className="rounded-lg border border-[#CBB89C] bg-[#EDE2CE]/80 p-3.5">
+                    <div className="rounded-lg border border-[#CBB89C] bg-[#EDE2CE]/80 p-3 sm:p-3.5">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#4A3828]">
                           <Compass size={14} aria-hidden="true" />
@@ -954,7 +1062,7 @@ export default function App() {
                     </div>
 
                     {/* Reward Row */}
-                    <div className="grid grid-cols-3 gap-3 border-y border-[#D3C2A8] py-3 text-center">
+                    <div className="grid grid-cols-3 gap-2 border-y border-[#D3C2A8] py-2.5 text-center sm:gap-3 sm:py-3">
                       <div>
                         <p className="text-[11px] text-[#6B5847]">
                           ギルドの取り分
@@ -987,19 +1095,19 @@ export default function App() {
                       ? (selectedQuest.hushCost ?? 90)
                       : SWAP_QUEST_COST;
                     return (
-                      <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#D3C2A8] pt-3">
+                      <div className="mt-3.5 flex flex-col gap-2.5 border-t border-[#D3C2A8] pt-3 sm:mt-4 sm:flex-row sm:items-center sm:justify-between">
                         <span className="text-xs text-[#5E4D3E]">
                           {selectedQuest.isTrouble
                             ? '高額なもみ消し費を払えば、脅威を広げず別件へ差し替えられます'
                             : selectedQuest.isPersistent
                               ? '権力者からの依頼は「他の依頼を探す」でのみ回避できます'
-                              : '右のパーティーへ手渡すか、資金で他の依頼を探せます'}
+                              : 'パーティーへ手渡すか、資金で他の依頼を探せます'}
                         </span>
                         <button
                           type="button"
                           disabled={gold < swapCost}
                           onClick={swapSelectedQuest}
-                          className={`inline-flex h-9 items-center gap-1.5 rounded-md border px-3 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45 whitespace-nowrap shrink-0 ${
+                          className={`inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-md border px-3 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45 sm:h-9 sm:min-h-0 sm:w-auto whitespace-nowrap shrink-0 ${
                             selectedQuest.isTrouble
                               ? 'border-orange-700/70 bg-orange-900/15 text-orange-950 hover:bg-orange-900/25'
                               : 'border-[#9E876A] bg-[#EDE2CE] text-[#2E2218] hover:bg-[#E2D2B7]'
@@ -1017,10 +1125,10 @@ export default function App() {
                   })()}
                 </div>
               ) : (
-                <div className="flex flex-1 items-center justify-center rounded-xl border border-[#3B2F25] bg-[#1E1712] p-8 text-center text-sm text-[#BBA993]">
+                <div className="flex flex-1 items-center justify-center rounded-xl border border-[#3B2F25] bg-[#1E1712] p-6 text-center text-sm text-[#BBA993] sm:p-8">
                   {deskQuests.length === 0
-                    ? '手元の依頼カードをすべて割り振りました。右の「戻す」で手元に戻すか、派遣を実行してください。'
-                    : '下の依頼カードから1枚選択してください。'}
+                    ? '手元の依頼カードをすべて割り振りました。「戻す」で手元に戻すか、派遣を実行してください。'
+                    : '手元の依頼カードから1枚選択してください。'}
                 </div>
               )}
             </section>
@@ -1028,14 +1136,14 @@ export default function App() {
             {/* RIGHT: Adventurer Party Roster */}
             <section
               aria-label="在籍冒険者パーティー"
-              className="flex flex-col rounded-xl border border-[#3B2F25] bg-[#1E1712]/95 p-4 lg:col-span-7"
+              className="flex min-w-0 flex-col rounded-xl border border-[#3B2F25] bg-[#1E1712]/95 p-3.5 sm:p-4 lg:col-span-7"
             >
-              <div className="mb-3 flex items-center justify-between border-b border-[#33271E] pb-2.5">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-[#33271E] pb-2.5">
                 <h2 className="font-display text-base font-bold text-[#F5EFE6]">
                   冒険者パーティー（{parties.length} / {currentStage.partyCap}組）
                 </h2>
-                <span className="text-xs text-[#A89681]">
-                  各カードの「詳細」から結成の経緯を確認できます
+                <span className="text-[11px] sm:text-xs text-[#A89681]">
+                  「詳細」から経緯確認・契約解除が可能
                 </span>
               </div>
 
@@ -1101,7 +1209,7 @@ export default function App() {
                               <button
                                 type="button"
                                 onClick={() => setDetailPartyId(party.id)}
-                                className="inline-flex h-7 items-center gap-1 rounded border border-[#4A3B2F] px-2 text-[11px] font-medium text-[#E5D7C6] hover:border-amber-500/70 hover:text-amber-200 whitespace-nowrap shrink-0"
+                                className="inline-flex min-h-[40px] min-w-[44px] items-center justify-center gap-1 rounded-md border border-[#4A3B2F] px-3 text-xs font-medium text-[#E5D7C6] hover:border-amber-500/70 hover:text-amber-200 sm:h-7 sm:min-h-0 sm:px-2 sm:text-[11px] whitespace-nowrap shrink-0"
                               >
                                 <Info size={12} aria-hidden="true" />
                                 <span>詳細</span>
@@ -1232,7 +1340,7 @@ export default function App() {
                                     type="button"
                                     onClick={() => discardQuestFromParty(party.id, q.id)}
                                     title="この依頼を外して手元に戻す"
-                                    className="inline-flex h-6 items-center gap-1 rounded border border-[#4A3B2F] px-1.5 text-[11px] text-[#CBBAA5] hover:border-amber-500/60 hover:text-amber-200 whitespace-nowrap shrink-0"
+                                    className="inline-flex min-h-[38px] items-center gap-1 rounded border border-[#4A3B2F] px-2.5 text-xs text-[#CBBAA5] hover:border-amber-500/60 hover:text-amber-200 sm:h-6 sm:min-h-0 sm:px-1.5 sm:text-[11px] whitespace-nowrap shrink-0"
                                   >
                                     <X size={11} aria-hidden="true" />
                                     <span>戻す</span>
@@ -1245,7 +1353,7 @@ export default function App() {
                       </div>
 
                       {/* Bottom Action / Preview Row */}
-                      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#342920] pt-2.5">
+                      <div className="mt-3 flex flex-col gap-2.5 border-t border-[#342920] pt-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
                         {isInjured ? (
                           <>
                             <span className="text-xs font-medium text-rose-400">
@@ -1255,9 +1363,9 @@ export default function App() {
                               type="button"
                               disabled={gold < HEAL_INJURY_COST}
                               onClick={() => healPartyInjury(party.id)}
-                              className="inline-flex h-8 items-center gap-1 rounded-md border border-emerald-700/60 bg-emerald-950/35 px-2.5 text-[11px] font-semibold text-emerald-200 transition-colors hover:bg-emerald-900/50 disabled:cursor-not-allowed disabled:opacity-45 whitespace-nowrap shrink-0"
+                              className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-md border border-emerald-700/60 bg-emerald-950/35 px-3 text-xs font-semibold text-emerald-200 transition-colors hover:bg-emerald-900/50 disabled:cursor-not-allowed disabled:opacity-45 sm:h-8 sm:min-h-0 sm:w-auto sm:px-2.5 sm:text-[11px] whitespace-nowrap shrink-0"
                             >
-                              <HeartPulse size={12} aria-hidden="true" />
+                              <HeartPulse size={13} aria-hidden="true" />
                               <span>治療薬（-1日 · {HEAL_INJURY_COST}G）</span>
                             </button>
                           </>
@@ -1296,7 +1404,7 @@ export default function App() {
                                   disabled={gold < SUPPORT_PATIENCE_COST}
                                   onClick={() => supportPartyPatience(party.id)}
                                   title="生活費を援助して待機可能日数を+2日回復"
-                                  className="inline-flex h-9 items-center gap-1 rounded-md border border-[#4A3B2F] bg-[#251D17] px-2.5 text-[11px] font-semibold text-[#E5D7C6] transition-colors hover:border-amber-500/60 hover:text-amber-200 disabled:cursor-not-allowed disabled:opacity-45 whitespace-nowrap shrink-0"
+                                  className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1 rounded-md border border-[#4A3B2F] bg-[#251D17] px-2.5 text-xs font-semibold text-[#E5D7C6] transition-colors hover:border-amber-500/60 hover:text-amber-200 disabled:cursor-not-allowed disabled:opacity-45 sm:h-9 sm:min-h-0 sm:flex-none sm:text-[11px] whitespace-nowrap shrink-0"
                                 >
                                   <Coins size={12} aria-hidden="true" />
                                   <span>援助 +2日（{SUPPORT_PATIENCE_COST}G）</span>
@@ -1306,7 +1414,7 @@ export default function App() {
                                 type="button"
                                 disabled={!canAddHere}
                                 onClick={() => handQuestToParty(party.id)}
-                                className="inline-flex h-9 items-center gap-1.5 rounded-md bg-amber-600 px-3 text-xs font-semibold text-white transition-colors hover:bg-amber-500 disabled:cursor-not-allowed disabled:bg-[#352A21] disabled:text-[#8E7D6A] whitespace-nowrap shrink-0"
+                                className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-md bg-amber-600 px-3 text-xs font-semibold text-white transition-colors hover:bg-amber-500 disabled:cursor-not-allowed disabled:bg-[#352A21] disabled:text-[#8E7D6A] sm:h-9 sm:min-h-0 sm:flex-none whitespace-nowrap shrink-0"
                               >
                                 <span>
                                   {assignedList.length > 0
@@ -1328,25 +1436,25 @@ export default function App() {
                 <button
                   type="button"
                   onClick={openScoutModal}
-                  className={`flex h-11 w-full items-center justify-between rounded-lg border px-4 text-xs font-semibold transition-colors ${
+                  className={`flex min-h-[48px] w-full items-center justify-between gap-2 rounded-lg border px-3.5 text-xs font-semibold transition-colors sm:h-11 sm:min-h-0 sm:px-4 ${
                     freeRecruitTickets > 0
                       ? 'border-emerald-600/60 bg-emerald-950/30 text-emerald-200 hover:bg-emerald-900/40'
                       : 'border-amber-700/50 bg-[#271F18] text-amber-200 hover:bg-[#32271E]'
                   }`}
                 >
-                  <span className="inline-flex items-center gap-2">
+                  <span className="inline-flex min-w-0 items-center gap-2">
                     {freeRecruitTickets > 0 ? (
-                      <Ticket size={15} className="text-emerald-300" aria-hidden="true" />
+                      <Ticket size={15} className="shrink-0 text-emerald-300" aria-hidden="true" />
                     ) : (
-                      <UserPlus size={15} aria-hidden="true" />
+                      <UserPlus size={15} className="shrink-0" aria-hidden="true" />
                     )}
-                    <span>
+                    <span className="truncate">
                       {parties.length < currentStage.partyCap
                         ? '新たな冒険者パーティーを呼ぶ（4択）'
                         : 'パーティー候補を見る（4択 · 在籍上限中）'}
                     </span>
                   </span>
-                  <span className="font-mono-tabular">
+                  <span className="font-mono-tabular whitespace-nowrap shrink-0">
                     {freeRecruitTickets > 0
                       ? `無料招待枠 ${freeRecruitTickets}回`
                       : `評判 ${reputation} 相応`}
@@ -1356,31 +1464,34 @@ export default function App() {
             </section>
           </div>
 
-          {/* BOTTOM: 8-Card Quest Hand */}
+          {/* QUEST HAND: Top Swipe Strip on Mobile (order-2), Bottom 8-Card Grid on Desktop (lg:order-3) */}
           <section
             aria-label="手元の依頼カード"
-            className="rounded-xl border border-[#3B2F25] bg-[#1E1712]/95 p-4"
+            className="order-2 lg:order-3 min-w-0 rounded-xl border border-[#3B2F25] bg-[#1E1712]/95 p-3 sm:p-4"
           >
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-[#33271E] pb-2">
-              <div className="flex items-center gap-3">
-                <h2 className="font-display text-base font-bold text-[#F5EFE6]">
+            <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-[#33271E] pb-2 sm:mb-3">
+              <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+                <h2 className="font-display text-sm font-bold text-[#F5EFE6] sm:text-base">
                   手元の依頼表（{deskQuests.length}/{DAILY_HAND_SIZE}枚）
                 </h2>
-                <span className="text-xs text-[#A89681]">
+                <span className="text-[11px] text-[#A89681] sm:hidden">
+                  横にスワイプしてカード選択
+                </span>
+                <span className="hidden text-xs text-[#A89681] sm:inline">
                   パーティーへ渡したカードは手元から減り、「戻す」で束に戻せます
                 </span>
               </div>
-              <span className="text-xs text-[#9C8B77]">
+              <span className="hidden text-xs text-[#9C8B77] lg:inline">
                 通常カードは日を終えると廃棄されます（権力者の依頼は翌朝も残留）
               </span>
             </div>
 
             {deskQuests.length === 0 ? (
-              <div className="rounded-lg border border-dashed border-[#3B2F25] bg-[#18120E] py-8 text-center text-xs text-[#9C8B77]">
+              <div className="rounded-lg border border-dashed border-[#3B2F25] bg-[#18120E] py-6 text-center text-xs text-[#9C8B77] sm:py-8">
                 手元の依頼カードはすべてパーティーへ渡されました。パーティー欄の「戻す」で手元に戻せます。
               </div>
             ) : (
-            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 xl:grid-cols-8">
+            <div className="flex gap-2.5 overflow-x-auto pb-1.5 snap-x snap-mandatory desk-scroll sm:grid sm:grid-cols-4 sm:overflow-visible sm:pb-0 xl:grid-cols-8">
               {deskQuests.map((q, index) => {
                 const isSelected = selectedQuest?.id === q.id;
                 return (
@@ -1388,7 +1499,7 @@ export default function App() {
                     key={q.id}
                     type="button"
                     onClick={() => selectQuest(q.id)}
-                    className={`flex min-h-[124px] flex-col justify-between rounded-lg border p-3 text-left transition-all duration-150 ${
+                    className={`flex min-h-[114px] w-[148px] shrink-0 snap-start flex-col justify-between rounded-lg border p-2.5 text-left transition-all duration-150 sm:min-h-[124px] sm:w-auto sm:p-3 ${
                       isSelected
                         ? q.isPersistent
                           ? 'parchment-sheet -translate-y-1 border-rose-700 shadow-lg'
@@ -1497,6 +1608,21 @@ export default function App() {
         </main>
       )}
 
+      {/* MOBILE STICKY BOTTOM DISPATCH BAR (Natural Thumb Zone, < 10% viewport height) */}
+      {gameState !== 'TITLE_MENU' && (
+        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-[#3B2F25] bg-[#16110E]/95 px-4 pt-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] backdrop-blur-md lg:hidden">
+          <button
+            type="button"
+            onClick={executeDayDispatch}
+            disabled={gameState !== 'PLAYING'}
+            className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-amber-600 px-4 text-sm font-semibold text-white shadow-lg transition-colors hover:bg-amber-500 active:scale-[0.99] disabled:opacity-50 whitespace-nowrap"
+          >
+            <Stamp size={16} aria-hidden="true" />
+            <span>{ctaLabel}</span>
+          </button>
+        </div>
+      )}
+
       {/* EVENING ROUND SUMMARY MODAL */}
       {gameState === 'ROUND_SUMMARY' && (
         <RoundSummaryModal report={dayReport} onProceed={proceedToNextDay} />
@@ -1534,51 +1660,98 @@ export default function App() {
 
       {/* TOWN OVERVIEW MODAL */}
       <TownModal
-        isOpen={isTownOpen}
-        onClose={() => setIsTownOpen(false)}
+        isOpen={activeSubModal === 'town'}
+        onClose={() => setActiveSubModal(null)}
+        onSwitchTab={setActiveSubModal}
+        townLevel={townLevel}
+        prosperity={prosperity}
+        development={development}
+        day={day}
+        gold={gold}
+        investCost={INVEST_TOWN_COST}
+        investProsperityGain={INVEST_PROSPERITY_GAIN}
+        onInvestSector={investInSector}
+      />
+
+      {/* GUILD INFO MODAL */}
+      <GuildInfoModal
+        isOpen={activeSubModal === 'guild'}
+        onClose={() => setActiveSubModal(null)}
+        onSwitchTab={setActiveSubModal}
+        day={day}
+        gold={gold}
         townLevel={townLevel}
         prosperity={prosperity}
         reputation={reputation}
+        freeTickets={freeRecruitTickets}
+        parties={parties}
+        partyAssignments={partyAssignments}
+        chronicle={chronicle}
+        onOpenHelp={() => setIsHelpOpen(true)}
+        onOpenScout={openScoutModal}
+        onOpenPartyDetail={(partyId) => setDetailPartyId(partyId)}
+      />
+
+      {/* PARTY INFO MODAL */}
+      <PartyInfoModal
+        isOpen={activeSubModal === 'party'}
+        onClose={() => setActiveSubModal(null)}
+        onSwitchTab={setActiveSubModal}
+        parties={parties}
+        partyCap={currentStage.partyCap}
+        reputation={reputation}
+        gold={gold}
+        freeTickets={freeRecruitTickets}
+        supportCost={SUPPORT_PATIENCE_COST}
+        healCost={HEAL_INJURY_COST}
+        onOpenDetail={(partyId) => setDetailPartyId(partyId)}
+        onSupportPatience={supportPartyPatience}
+        onHealInjury={healPartyInjury}
+        onOpenScout={openScoutModal}
+      />
+
+      {/* REPUTATION MODAL */}
+      <ReputationModal
+        isOpen={activeSubModal === 'reputation'}
+        onClose={() => setActiveSubModal(null)}
+        onSwitchTab={setActiveSubModal}
+        reputation={reputation}
         threat={threat}
         freeTickets={freeRecruitTickets}
-        day={day}
-        gold={gold}
-        partyCount={parties.length}
-        chronicle={chronicle}
-        investCost={INVEST_TOWN_COST}
-        investProsperityGain={INVEST_PROSPERITY_GAIN}
-        onInvestTown={investInTown}
+        parties={parties}
+        onOpenScout={openScoutModal}
+        onOpenPartyDetail={(partyId) => setDetailPartyId(partyId)}
       />
 
       {/* HELP / RULES MODAL */}
       {isHelpOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-start justify-center overscroll-contain bg-black/75 p-0 backdrop-blur-xs sm:items-center sm:p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="help-modal-title"
         >
-          <div className="w-full max-w-xl overflow-hidden rounded-xl border border-[#4A3B2F] bg-[#211A15] text-[#F5EFE6] shadow-2xl">
-            <div className="flex items-center justify-between border-b border-[#3A2E24] px-6 py-4">
-              <h2 id="help-modal-title" className="font-display text-xl font-bold">
+          <div className="flex h-dvh w-full max-w-xl flex-col overflow-hidden bg-[#211A15] text-[#F5EFE6] shadow-2xl sm:h-auto sm:max-h-[90dvh] sm:rounded-xl sm:border sm:border-[#4A3B2F]">
+            <div className="flex shrink-0 items-center justify-between border-b border-[#3A2E24] px-4 py-3.5 sm:px-6 sm:py-4">
+              <h2 id="help-modal-title" className="font-display text-lg font-bold sm:text-xl">
                 受付業務の手引き
               </h2>
               <button
                 type="button"
                 onClick={() => setIsHelpOpen(false)}
-                className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-[#4A3B2F] px-3.5 text-sm font-medium text-[#E5D7C6] hover:bg-[#31261E] whitespace-nowrap shrink-0"
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-[#4A3B2F] px-3.5 text-sm font-medium text-[#E5D7C6] hover:bg-[#31261E] sm:h-10 sm:min-h-0 whitespace-nowrap shrink-0"
               >
                 <X size={16} aria-hidden="true" />
                 <span>閉じる</span>
               </button>
             </div>
-            <div className="space-y-4 p-6 text-sm leading-relaxed text-[#DDD0BF]">
+            <div className="flex-1 space-y-4 overflow-y-auto overscroll-contain p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] text-sm leading-relaxed text-[#DDD0BF] desk-scroll sm:p-6">
               <div>
                 <h3 className="font-semibold text-amber-300">
                   1. 不可逆の「街の発展度」と上下する「ギルドの評判」
                 </h3>
                 <p className="mt-1 text-xs">
-                  街の発展度は下がらない成長軸で、街Lvが上がるたびに「パーティー無料招待枠」が1回付与されます。一方「ギルドの評判」は任務成功で上がり、失敗・全軍未派遣・高脅威・無償追放で低下します。評判が各部隊の要求評判を下回ると確率で離脱します。
+                  街の発展度は下がらない成長軸で、街Lvが上がるたびに「パーティー無料招待枠」が1回付与されます。一方「ギルドの評判」は任務成功で上がり、失敗・全軍未派遣・高脅威・手切れ金なしの契約解除で低下します。評判が各部隊の要求評判を下回ると確率で離脱します。
                 </p>
               </div>
               <div>
@@ -1591,10 +1764,10 @@ export default function App() {
               </div>
               <div>
                 <h3 className="font-semibold text-amber-300">
-                  3. 成長の鈍化・4択募集・追放による部隊入れ替え
+                  3. 成長の鈍化・4択募集・契約解除による部隊入れ替え
                 </h3>
                 <p className="mt-1 text-xs">
-                  部隊のレベルアップは緩やかで、格下依頼ではほとんど成長しません。ギルド評判を高めるほど4択募集に高レベル帯の精鋭が登場し、戦力外となった部隊は少額の手切れ金を払えば評判を下げずに追放できます。
+                  部隊のレベルアップはLv.2以降さらに緩やかになり、格下依頼ではほとんど成長しません。ギルド評判を高めるほど4択募集に高レベル帯の精鋭が登場するため、手切れ金を払って契約解除しながら部隊を入れ替えていきましょう。
                 </p>
               </div>
               <div>
@@ -1649,18 +1822,18 @@ export default function App() {
                 </p>
               </div>
             </div>
-            <div className="mt-6 flex flex-wrap justify-center gap-3">
+            <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:justify-center">
               <button
                 type="button"
                 onClick={continueEndlessAfterVictory}
-                className="inline-flex h-11 items-center rounded-lg border border-[#4A3B2F] px-5 text-sm font-semibold text-[#F5EFE6] hover:bg-[#31261E] whitespace-nowrap shrink-0"
+                className="inline-flex min-h-[48px] w-full items-center justify-center rounded-lg border border-[#4A3B2F] px-5 text-sm font-semibold text-[#F5EFE6] hover:bg-[#31261E] sm:h-11 sm:min-h-0 sm:w-auto whitespace-nowrap shrink-0"
               >
                 このまま続ける
               </button>
               <button
                 type="button"
                 onClick={startNewGame}
-                className="inline-flex h-11 items-center gap-2 rounded-lg bg-amber-600 px-5 text-sm font-semibold text-white hover:bg-amber-500 whitespace-nowrap shrink-0"
+                className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg bg-amber-600 px-5 text-sm font-semibold text-white hover:bg-amber-500 sm:h-11 sm:min-h-0 sm:w-auto whitespace-nowrap shrink-0"
               >
                 <RotateCcw size={15} aria-hidden="true" />
                 <span>もう一度遊ぶ</span>
@@ -1678,13 +1851,13 @@ export default function App() {
           aria-modal="true"
           aria-labelledby="gameover-modal-title"
         >
-          <div className="w-full max-w-md overflow-hidden rounded-xl border border-rose-800/60 bg-[#211A15] p-6 text-center text-[#F5EFE6] shadow-2xl">
+          <div className="w-full max-w-md overflow-hidden rounded-xl border border-rose-800/60 bg-[#211A15] p-5 text-center text-[#F5EFE6] shadow-2xl sm:p-6">
             <p className="text-xs font-mono-tabular text-rose-400">
               業務継続不可 · {day}日目
             </p>
             <h2
               id="gameover-modal-title"
-              className="mt-1 font-display text-2xl font-bold text-[#F5EFE6]"
+              className="mt-1 font-display text-xl font-bold text-[#F5EFE6] sm:text-2xl"
             >
               在籍パーティーがいなくなりました
             </h2>
@@ -1709,7 +1882,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={startNewGame}
-                className="inline-flex h-11 items-center gap-2 rounded-lg bg-amber-600 px-6 text-sm font-semibold text-white hover:bg-amber-500 whitespace-nowrap shrink-0"
+                className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg bg-amber-600 px-6 text-sm font-semibold text-white hover:bg-amber-500 sm:h-11 sm:min-h-0 sm:w-auto whitespace-nowrap shrink-0"
               >
                 <RotateCcw size={15} aria-hidden="true" />
                 <span>もう一度遊ぶ</span>

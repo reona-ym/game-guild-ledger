@@ -5,7 +5,9 @@ import {
   getMaxPatienceForMembers,
   getRequiredReputationForLevel,
   PARTY_TEMPLATES,
+  QUEST_CATEGORY_META,
   QUEST_POOL,
+  QuestTemplate,
   RECEPTIONIST_DIARY_LOGS,
   TOWN_STAGES,
   TownStageInfo,
@@ -18,10 +20,12 @@ import {
   OngoingMissionUpdate,
   PartyIdleUpdate,
   Quest,
+  QuestCategory,
   QuestResolution,
   ReputationDepartureUpdate,
   RiskAssessment,
   ScoutCandidate,
+  TownDevelopment,
 } from '../types/game';
 
 export function getTownStage(townLevel: number): TownStageInfo {
@@ -112,10 +116,121 @@ export function getTroubleValues(difficulty: number): {
 
 const PERSISTENT_QUEST_CHANCE = 0.05;
 
+const ELEMENT_KEYS: ElementType[] = [
+  'fire',
+  'water',
+  'wind',
+  'earth',
+  'light',
+  'dark',
+];
+
+export const INITIAL_TOWN_DEVELOPMENT: TownDevelopment = {
+  fire: 0,
+  water: 0,
+  wind: 0,
+  earth: 0,
+  light: 0,
+  dark: 0,
+};
+
+export function getTotalProsperity(dev: TownDevelopment): number {
+  return (
+    dev.fire +
+    dev.water +
+    dev.wind +
+    dev.earth +
+    dev.light +
+    dev.dark
+  );
+}
+
+export function getQuestCategoryWeights(dev: TownDevelopment): {
+  weights: Record<QuestCategory, number>;
+  sharesPct: Record<QuestCategory, number>;
+} {
+  const total = getTotalProsperity(dev);
+  const avg = total / ELEMENT_KEYS.length;
+  const scale = Math.max(45, total * 0.28 + 45);
+
+  const calcWeight = (sectorVal: number) =>
+    Math.max(0.22, Math.min(1.9, 1 - (sectorVal - avg) / scale));
+
+  const weights: Record<QuestCategory, number> = {
+    fire: calcWeight(dev.fire),
+    water: calcWeight(dev.water),
+    wind: calcWeight(dev.wind),
+    earth: calcWeight(dev.earth),
+    light: calcWeight(dev.light),
+    dark: calcWeight(dev.dark),
+  };
+
+  const sum = ELEMENT_KEYS.reduce((acc, key) => acc + weights[key], 0);
+  const rawEntries = ELEMENT_KEYS.map((key) => {
+    const exact = (weights[key] / sum) * 100;
+    const floored = Math.floor(exact);
+    return { key, floored, remainder: exact - floored };
+  });
+
+  const baseSum = rawEntries.reduce((acc, e) => acc + e.floored, 0);
+  let remaining = 100 - baseSum;
+  const byRemainder = [...rawEntries].sort((a, b) => b.remainder - a.remainder);
+  const adjusted = new Map<ElementType, number>(
+    rawEntries.map((e) => [e.key, e.floored])
+  );
+  for (let i = 0; i < byRemainder.length && remaining > 0; i += 1) {
+    const targetKey = byRemainder[i].key;
+    adjusted.set(targetKey, (adjusted.get(targetKey) ?? 0) + 1);
+    remaining -= 1;
+  }
+
+  return {
+    weights,
+    sharesPct: {
+      fire: adjusted.get('fire') ?? 17,
+      water: adjusted.get('water') ?? 17,
+      wind: adjusted.get('wind') ?? 17,
+      earth: adjusted.get('earth') ?? 17,
+      light: adjusted.get('light') ?? 16,
+      dark: adjusted.get('dark') ?? 16,
+    },
+  };
+}
+
+export function getTroubleChanceForDevelopment(
+  currentThreat: number,
+  dev: TownDevelopment
+): number {
+  const base = currentThreat >= 50 ? 0.3 : 0.2;
+  const avg = getTotalProsperity(dev) / ELEMENT_KEYS.length;
+  const securityLead = Math.max(0, dev.dark - avg);
+  return Math.max(0.06, base - securityLead * 0.0025);
+}
+
+function pickWeightedQuestTemplate(
+  pool: QuestTemplate[],
+  dev: TownDevelopment
+): QuestTemplate {
+  if (pool.length <= 1) return pool[0];
+  const { weights } = getQuestCategoryWeights(dev);
+  const itemWeights = pool.map((q) => weights[q.category]);
+  const totalWeight = itemWeights.reduce((acc, w) => acc + w, 0);
+  if (totalWeight <= 0) {
+    return pool[Math.floor(Math.random() * pool.length)];
+  }
+  let roll = Math.random() * totalWeight;
+  for (let i = 0; i < pool.length; i += 1) {
+    roll -= itemWeights[i];
+    if (roll <= 0) return pool[i];
+  }
+  return pool[pool.length - 1];
+}
+
 export interface DrawQuestOptions {
   allowPersistent?: boolean;
   allowTrouble?: boolean;
   currentThreat?: number;
+  development?: TownDevelopment;
 }
 
 export function drawSingleQuest(
@@ -128,6 +243,7 @@ export function drawSingleQuest(
     allowPersistent = true,
     allowTrouble = true,
     currentThreat = 0,
+    development = INITIAL_TOWN_DEVELOPMENT,
   } = options;
   const stage = getTownStage(townLevel);
   const maxDiff = stage.maxQuestDifficulty;
@@ -146,10 +262,10 @@ export function drawSingleQuest(
     );
   }
 
-  const pick = eligible[Math.floor(Math.random() * eligible.length)];
+  const pick = pickWeightedQuestTemplate(eligible, development);
   const isPersistent =
     allowPersistent && Math.random() < PERSISTENT_QUEST_CHANCE;
-  const troubleChance = currentThreat >= 50 ? 0.32 : 0.22;
+  const troubleChance = getTroubleChanceForDevelopment(currentThreat, development) + 0.02;
   const isTrouble =
     !isPersistent && allowTrouble && Math.random() < troubleChance;
   const troubleMeta = isTrouble
@@ -171,7 +287,8 @@ export function generateDailyQuestHand(
   townLevel: number,
   activeParties: AdventurerParty[],
   carriedQuests: Quest[] = [],
-  currentThreat = 0
+  currentThreat = 0,
+  development: TownDevelopment = INITIAL_TOWN_DEVELOPMENT
 ): Quest[] {
   const stage = getTownStage(townLevel);
   const maxDiff = stage.maxQuestDifficulty;
@@ -198,11 +315,13 @@ export function generateDailyQuestHand(
     (q) =>
       q.difficulty <= Math.min(maxDiff, minPartyLv) && !usedTitles.has(q.title)
   );
-  const shuffledSafe = [...safePool].sort(() => Math.random() - 0.5);
-  for (const item of shuffledSafe.slice(0, 2)) {
+  for (let i = 0; i < 2; i += 1) {
     if (selectedTemplates.length >= slotsNeeded) break;
-    selectedTemplates.push(item);
-    usedTitles.add(item.title);
+    const availSafe = safePool.filter((q) => !usedTitles.has(q.title));
+    if (availSafe.length === 0) break;
+    const pick = pickWeightedQuestTemplate(availSafe, development);
+    selectedTemplates.push(pick);
+    usedTitles.add(pick.title);
   }
 
   // Guarantee a multi-day quest if town maxDiff >= 2
@@ -211,8 +330,7 @@ export function generateDailyQuestHand(
       (q) => q.durationDays > 1 && !usedTitles.has(q.title)
     );
     if (multiDayPool.length > 0) {
-      const pick =
-        multiDayPool[Math.floor(Math.random() * multiDayPool.length)];
+      const pick = pickWeightedQuestTemplate(multiDayPool, development);
       selectedTemplates.push(pick);
       usedTitles.add(pick.title);
     }
@@ -223,27 +341,22 @@ export function generateDailyQuestHand(
     (q) => q.difficulty === maxDiff && !usedTitles.has(q.title)
   );
   if (topTier.length > 0 && selectedTemplates.length < slotsNeeded) {
-    const pick = topTier[Math.floor(Math.random() * topTier.length)];
+    const pick = pickWeightedQuestTemplate(topTier, development);
     selectedTemplates.push(pick);
     usedTitles.add(pick.title);
   }
 
-  const shuffledRest = [...eligible].sort(() => Math.random() - 0.5);
-  for (const item of shuffledRest) {
-    if (selectedTemplates.length >= slotsNeeded) break;
-    if (usedTitles.has(item.title)) continue;
-    selectedTemplates.push(item);
-    usedTitles.add(item.title);
-  }
-
   while (selectedTemplates.length < slotsNeeded) {
-    const pick = eligible[Math.floor(Math.random() * eligible.length)];
+    const remainingPool = eligible.filter((q) => !usedTitles.has(q.title));
+    const drawPool = remainingPool.length > 0 ? remainingPool : eligible;
+    const pick = pickWeightedQuestTemplate(drawPool, development);
     selectedTemplates.push(pick);
+    usedTitles.add(pick.title);
   }
 
   selectedTemplates.sort((a, b) => a.difficulty - b.difficulty);
 
-  const troubleChance = currentThreat >= 50 ? 0.3 : 0.2;
+  const troubleChance = getTroubleChanceForDevelopment(currentThreat, development);
   const newlyDrawn: Quest[] = selectedTemplates.map((tpl, idx) => {
     const isPersistent = Math.random() < PERSISTENT_QUEST_CHANCE;
     const isTrouble = !isPersistent && Math.random() < troubleChance;
@@ -579,12 +692,13 @@ export function resolveDayDispatches(
   deskQuests: Quest[],
   partyAssignments: Record<string, Quest[]>,
   parties: AdventurerParty[],
-  currentTownProsperity: number,
+  currentDevelopment: TownDevelopment,
   currentTownLevel: number,
   currentReputation: number,
   currentThreat: number
 ): {
   updatedParties: AdventurerParty[];
+  nextDevelopment: TownDevelopment;
   nextProsperity: number;
   nextTownLevel: number;
   nextReputation: number;
@@ -600,6 +714,14 @@ export function resolveDayDispatches(
 
   let grossGoldEarned = 0;
   let totalProsperityGain = 0;
+  const developmentDeltas: TownDevelopment = {
+    fire: 0,
+    water: 0,
+    wind: 0,
+    earth: 0,
+    light: 0,
+    dark: 0,
+  };
   let totalReputationDelta = 0;
   let totalThreatDelta = 0;
   let troubleResolvedCount = 0;
@@ -608,6 +730,22 @@ export function resolveDayDispatches(
 
   const reputationNotes: string[] = [];
   const threatNotes: string[] = [];
+
+  const recordMissionDevelopment = (quests: Quest[], prosperityEarned: number) => {
+    const gain = Math.max(0, prosperityEarned);
+    if (gain === 0 || quests.length === 0) return;
+    const baseTotal = quests.reduce((s, q) => s + Math.max(1, q.rewardProsperity), 0);
+    let distributed = 0;
+    quests.forEach((q, idx) => {
+      const sector = QUEST_CATEGORY_META[q.category].sector;
+      const portion =
+        idx === quests.length - 1
+          ? gain - distributed
+          : Math.round((gain * Math.max(1, q.rewardProsperity)) / baseTotal);
+      developmentDeltas[sector] += Math.max(0, portion);
+      distributed += Math.max(0, portion);
+    });
+  };
 
   for (const party of workingParties) {
     // 1. Injured party rests
@@ -648,6 +786,7 @@ export function resolveDayDispatches(
       const resolved = finishMissionForParty(party, mission);
       grossGoldEarned += resolved.resolution.goldEarned;
       totalProsperityGain += Math.max(0, resolved.resolution.prosperityEarned);
+      recordMissionDevelopment(mission.quests, resolved.resolution.prosperityEarned);
       totalReputationDelta += resolved.resolution.reputationDelta;
       totalThreatDelta += resolved.resolution.threatDelta;
       if (
@@ -734,6 +873,7 @@ export function resolveDayDispatches(
       const resolved = finishMissionForParty(party, missionData);
       grossGoldEarned += resolved.resolution.goldEarned;
       totalProsperityGain += Math.max(0, resolved.resolution.prosperityEarned);
+      recordMissionDevelopment(assignedQuests, resolved.resolution.prosperityEarned);
       totalReputationDelta += resolved.resolution.reputationDelta;
       totalThreatDelta += resolved.resolution.threatDelta;
       if (
@@ -843,7 +983,15 @@ export function resolveDayDispatches(
   );
 
   // Town Prosperity is strictly irreversible (only goes up!)
-  const nextProsperity = currentTownProsperity + Math.max(0, totalProsperityGain);
+  const nextDevelopment: TownDevelopment = {
+    fire: currentDevelopment.fire + developmentDeltas.fire,
+    water: currentDevelopment.water + developmentDeltas.water,
+    wind: currentDevelopment.wind + developmentDeltas.wind,
+    earth: currentDevelopment.earth + developmentDeltas.earth,
+    light: currentDevelopment.light + developmentDeltas.light,
+    dark: currentDevelopment.dark + developmentDeltas.dark,
+  };
+  const nextProsperity = getTotalProsperity(nextDevelopment);
   const nextTownLevel = Math.max(
     currentTownLevel,
     getTownLevelFromProsperity(nextProsperity)
@@ -862,6 +1010,7 @@ export function resolveDayDispatches(
 
   return {
     updatedParties,
+    nextDevelopment,
     nextProsperity,
     nextTownLevel,
     nextReputation,
@@ -893,6 +1042,7 @@ export function resolveDayDispatches(
       threatNotes,
       totalGoldDelta,
       totalProsperityDelta: Math.max(0, totalProsperityGain),
+      developmentDeltas,
     },
   };
 }

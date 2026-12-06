@@ -43,22 +43,22 @@ export function RoundSummaryModal({ report, onProceed }: RoundSummaryModalProps)
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-start justify-center overscroll-contain bg-black/80 p-0 backdrop-blur-xs sm:items-center sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="round-summary-title"
     >
-      <div className="w-full max-w-3xl overflow-hidden rounded-xl border border-[#4A3B2F] bg-[#211A15] text-[#F5EFE6] shadow-2xl">
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#3A2E24] px-6 py-4">
+      <div className="flex h-dvh w-full max-w-3xl flex-col overflow-hidden bg-[#211A15] text-[#F5EFE6] shadow-2xl sm:h-auto sm:max-h-[90dvh] sm:rounded-xl sm:border sm:border-[#4A3B2F]">
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2.5 border-b border-[#3A2E24] px-4 py-3.5 sm:gap-4 sm:px-6 sm:py-4">
           <div>
             <p className="text-xs font-mono-tabular text-amber-300">
               {report.day}日目 · 夕方の帰還・経過報告
             </p>
-            <h2 id="round-summary-title" className="font-display text-xl font-bold">
+            <h2 id="round-summary-title" className="font-display text-lg font-bold sm:text-xl">
               本日の明細と受付日誌
             </h2>
           </div>
-          <div className="flex flex-wrap items-center gap-3 text-xs sm:text-sm font-mono-tabular">
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs sm:gap-3 sm:text-sm font-mono-tabular">
             <span>
               資金:{' '}
               <strong className="text-amber-300">
@@ -99,7 +99,7 @@ export function RoundSummaryModal({ report, onProceed }: RoundSummaryModalProps)
           </div>
         </div>
 
-        <div className="max-h-[68vh] space-y-4 overflow-y-auto p-6 desk-scroll">
+        <div className="flex-1 space-y-4 overflow-y-auto overscroll-contain p-4 desk-scroll sm:p-6">
           {/* Daily Receptionist Diary */}
           <div className="parchment-sheet rounded-lg border border-[#C6B193] p-4">
             <div className="mb-1.5 flex items-center gap-2 text-xs font-bold text-[#4A3828]">
@@ -385,8 +385,8 @@ export function RoundSummaryModal({ report, onProceed }: RoundSummaryModalProps)
           )}
         </div>
 
-        <div className="flex items-center justify-between border-t border-[#3A2E24] bg-[#1B1511] px-6 py-4">
-          <p className="text-xs text-[#A89681]">
+        <div className="flex shrink-0 flex-col gap-2.5 border-t border-[#3A2E24] bg-[#1B1511] px-4 pt-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:flex-row sm:items-center sm:justify-between sm:px-6 sm:py-4">
+          <p className="text-[11px] sm:text-xs text-[#A89681]">
             {report.carriedPersistentCount > 0
               ? `権力者からの依頼 ${report.carriedPersistentCount}枚は翌朝も残り、他 ${report.discardedDeskCount}枚は廃棄されます`
               : report.discardedDeskCount === 0
@@ -396,7 +396,7 @@ export function RoundSummaryModal({ report, onProceed }: RoundSummaryModalProps)
           <button
             type="button"
             onClick={onProceed}
-            className="inline-flex h-11 items-center gap-2 rounded-lg bg-amber-600 px-5 text-sm font-semibold text-white transition-colors hover:bg-amber-500 whitespace-nowrap shrink-0"
+            className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg bg-amber-600 px-5 text-sm font-semibold text-white transition-colors hover:bg-amber-500 sm:h-11 sm:min-h-0 sm:w-auto whitespace-nowrap shrink-0"
           >
             <span>次の日へ進む</span>
             <ArrowRight size={16} aria-hidden="true" />

@@ -38,15 +38,15 @@ export function ScoutModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-start justify-center overscroll-contain bg-black/80 p-0 backdrop-blur-xs sm:items-center sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="scout-modal-title"
     >
-      <div className="w-full max-w-4xl overflow-hidden rounded-xl border border-[#4A3B2F] bg-[#211A15] text-[#F5EFE6] shadow-2xl">
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#3A2E24] px-6 py-4">
-          <div>
-            <div className="flex flex-wrap items-center gap-2 text-xs text-[#BBA993] font-mono-tabular">
+      <div className="flex h-dvh w-full max-w-4xl flex-col overflow-hidden bg-[#211A15] text-[#F5EFE6] shadow-2xl sm:h-auto sm:max-h-[90dvh] sm:rounded-xl sm:border sm:border-[#4A3B2F]">
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[#3A2E24] px-4 py-3.5 sm:px-6 sm:py-4">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] sm:text-xs text-[#BBA993] font-mono-tabular">
               <span className={repRank.colorClass}>
                 ギルド評判 {reputation}（{repRank.label}）
               </span>
@@ -57,39 +57,34 @@ export function ScoutModal({
                 在籍枠 {partyCount}/{partyCap}組
               </span>
             </div>
-            <h2 id="scout-modal-title" className="mt-0.5 font-display text-xl font-bold">
-              冒険者パーティーの招集（4択）
+            <h2 id="scout-modal-title" className="mt-0.5 font-display text-lg font-bold sm:text-xl">
+              冒険者パーティーの招集
             </h2>
           </div>
 
           <button
             type="button"
             onClick={onClose}
-            className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-[#4A3B2F] px-3.5 text-sm font-medium text-[#E5D7C6] transition-colors hover:bg-[#31261E] whitespace-nowrap shrink-0"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-[#4A3B2F] px-3.5 text-sm font-medium text-[#E5D7C6] transition-colors hover:bg-[#31261E] sm:h-10 sm:min-h-0 whitespace-nowrap shrink-0"
           >
             <X size={16} aria-hidden="true" />
             <span>閉じる</span>
           </button>
         </div>
 
-        <div className="max-h-[68vh] space-y-4 overflow-y-auto p-6 desk-scroll">
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#3A2E24] bg-[#19130F] px-4 py-3 text-xs">
-            <p className="text-[#D8CBB9]">
-              ギルドの評判が高いほど実力の高いパーティーが名乗りを上げ、契約金も上がります。
-            </p>
-            {freeTickets > 0 && (
-              <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-300 whitespace-nowrap shrink-0">
-                <Ticket size={14} aria-hidden="true" />
-                <span>無料招待枠 残り {freeTickets}回（0Gで契約可能）</span>
-              </span>
-            )}
-          </div>
+        <div className="flex-1 space-y-4 overflow-y-auto overscroll-contain p-4 desk-scroll sm:p-6">
+          {freeTickets > 0 && (
+            <div className="flex items-center gap-2 rounded-lg border border-emerald-700/50 bg-emerald-950/25 px-4 py-2.5 text-xs font-semibold text-emerald-300">
+              <Ticket size={14} aria-hidden="true" />
+              <span>無料招待枠 残り {freeTickets}回（0Gで契約可能）</span>
+            </div>
+          )}
 
           {isRosterFull && (
             <div className="flex items-center gap-2 rounded-lg border border-orange-700/50 bg-orange-950/25 px-4 py-2.5 text-xs text-orange-200">
               <AlertTriangle size={14} className="shrink-0 text-orange-300" aria-hidden="true" />
               <span>
-                在籍上限（{partyCap}組）に達しています。契約するには既存のパーティーを追放して空きを作ってください。
+                在籍上限（{partyCap}組）に達しています。契約するには既存のパーティーと契約解除して空きを作ってください。
               </span>
             </div>
           )}
@@ -185,7 +180,7 @@ export function ScoutModal({
                       type="button"
                       disabled={!canHire}
                       onClick={() => onSelectCandidate(cand)}
-                      className="inline-flex h-9 items-center gap-1.5 rounded-md bg-amber-600 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-amber-500 disabled:cursor-not-allowed disabled:bg-[#352A21] disabled:text-[#8E7D6A] whitespace-nowrap shrink-0"
+                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-amber-600 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-amber-500 disabled:cursor-not-allowed disabled:bg-[#352A21] disabled:text-[#8E7D6A] sm:h-9 sm:min-h-0 whitespace-nowrap shrink-0"
                     >
                       <UserPlus size={13} aria-hidden="true" />
                       <span>
@@ -201,7 +196,7 @@ export function ScoutModal({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#3A2E24] bg-[#1B1511] px-6 py-4">
+        <div className="flex shrink-0 flex-col gap-2.5 border-t border-[#3A2E24] bg-[#1B1511] px-4 pt-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:flex-row sm:items-center sm:justify-between sm:px-6 sm:py-4">
           <span className="text-xs text-[#A89681]">
             候補の顔ぶれを入れ替えたい場合は再募集できます
           </span>
@@ -209,7 +204,7 @@ export function ScoutModal({
             type="button"
             disabled={gold < rerollCost}
             onClick={onRerollCandidates}
-            className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-[#4A3B2F] bg-[#251D17] px-4 text-xs font-semibold text-[#E5D7C6] transition-colors hover:bg-[#32271E] disabled:cursor-not-allowed disabled:opacity-45 whitespace-nowrap shrink-0"
+            className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-lg border border-[#4A3B2F] bg-[#251D17] px-4 text-xs font-semibold text-[#E5D7C6] transition-colors hover:bg-[#32271E] disabled:cursor-not-allowed disabled:opacity-45 sm:h-10 sm:min-h-0 sm:w-auto whitespace-nowrap shrink-0"
           >
             <RefreshCw size={13} aria-hidden="true" />
             <span>候補を入れ替える（{rerollCost}G）</span>
