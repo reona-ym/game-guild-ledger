@@ -6,30 +6,23 @@ import {
   BookOpen,
   Building2,
   CalendarDays,
-  Check,
-  Clock,
   Coins,
   Compass,
   Crown,
-  HeartPulse,
   HelpCircle,
-  Info,
   RefreshCw,
   RotateCcw,
   ScrollText,
   ShieldAlert,
-  Sparkles,
   Stamp,
   Ticket,
   TrendingUp,
-  UserPlus,
   Users,
   X,
 } from 'lucide-react';
 import {
   DifficultyStars,
   ElementSymbol,
-  PartyEmblem,
 } from './components/AttributeIcon';
 import {
   GuildInfoModal,
@@ -37,7 +30,10 @@ import {
   ReputationModal,
   SubModalKey,
 } from './components/GuildStatusModals';
+import { PartyAssignModal } from './components/PartyAssignModal';
 import { PartyDetailModal } from './components/PartyDetailModal';
+import { QuestDetailModal } from './components/QuestDetailModal';
+import { QuestFanDeck } from './components/QuestFanDeck';
 import { RoundSummaryModal } from './components/RoundSummaryModal';
 import { ScoutModal } from './components/ScoutModal';
 import { TownModal } from './components/TownModal';
@@ -47,7 +43,6 @@ import {
   DESK_TEXTURE_PATH,
   DEVELOPMENT_SECTOR_META,
   ELEMENT_INFO,
-  getGrowthMultiplierForMembers,
   MAX_QUESTS_PER_PARTY,
   QUEST_CATEGORY_META,
   TOWN_STAGES,
@@ -64,7 +59,6 @@ import {
 } from './types/game';
 import {
   drawSingleQuest,
-  evaluateSynthesizedQuests,
   generateDailyQuestHand,
   generateScoutCandidates,
   getDismissSeveranceCost,
@@ -115,6 +109,8 @@ export default function App() {
   const [activeSubModal, setActiveSubModal] = useState<SubModalKey | null>(null);
   const [isHelpOpen, setIsHelpOpen] = useState<boolean>(false);
   const [isScoutOpen, setIsScoutOpen] = useState<boolean>(false);
+  const [isQuestDetailOpen, setIsQuestDetailOpen] = useState<boolean>(false);
+  const [isPartyAssignOpen, setIsPartyAssignOpen] = useState<boolean>(false);
   const [scoutCandidates, setScoutCandidates] = useState<ScoutCandidate[]>([]);
   const [deskImgError, setDeskImgError] = useState<boolean>(false);
   const [heroImgError, setHeroImgError] = useState<boolean>(false);
@@ -123,6 +119,8 @@ export default function App() {
     Boolean(activeSubModal) ||
     isHelpOpen ||
     isScoutOpen ||
+    (isQuestDetailOpen && Boolean(selectedQuestId)) ||
+    isPartyAssignOpen ||
     Boolean(detailPartyId) ||
     gameState === 'ROUND_SUMMARY' ||
     gameState === 'VICTORY' ||
@@ -219,6 +217,8 @@ export default function App() {
     setActiveSubModal(null);
     setIsHelpOpen(false);
     setIsScoutOpen(false);
+    setIsQuestDetailOpen(false);
+    setIsPartyAssignOpen(false);
     setScoutCandidates([]);
     setGameState('PLAYING');
     sound.playPaperSelect();
@@ -227,6 +227,15 @@ export default function App() {
   function selectQuest(questId: string) {
     setSelectedQuestId(questId);
     sound.playPaperSelect();
+  }
+
+  function handleQuestCardClick(questId: string) {
+    if (selectedQuest?.id === questId) {
+      setIsQuestDetailOpen(true);
+      sound.playPaperSelect();
+    } else {
+      selectQuest(questId);
+    }
   }
 
   function handQuestToParty(partyId: string) {
@@ -249,6 +258,8 @@ export default function App() {
     }));
     setDeskQuests(remaining);
     setSelectedQuestId(nextSelected?.id ?? null);
+    setIsPartyAssignOpen(false);
+    setIsQuestDetailOpen(false);
     sound.playStamp();
   }
 
@@ -619,6 +630,8 @@ export default function App() {
       sound.playSkip();
     }
 
+    setIsPartyAssignOpen(false);
+    setIsQuestDetailOpen(false);
     setGameState('ROUND_SUMMARY');
   }
 
@@ -648,6 +661,8 @@ export default function App() {
     setSelectedQuestId(freshHand[0]?.id ?? null);
     setScoutCandidates([]);
     setDayReport(null);
+    setIsPartyAssignOpen(false);
+    setIsQuestDetailOpen(false);
     setGameState('PLAYING');
     sound.playPaperSelect();
   }
@@ -972,142 +987,293 @@ export default function App() {
             </div>
           </section>
 
-          {/* UPPER WORKSPACE: Selected Parchment (Left) + Party Roster (Right) */}
-          <div className="order-3 lg:order-2 grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-12 lg:gap-5">
-            {/* LEFT: Selected Quest Parchment */}
-            <section
-              aria-label="選択中の依頼書"
-              className="flex min-w-0 flex-col lg:col-span-5"
-            >
-              {selectedQuest ? (
-                <div className="parchment-sheet relative flex flex-1 flex-col justify-between rounded-xl border border-[#C6B193] p-4 sm:p-6 shadow-xl">
-                      <div className="space-y-3 sm:space-y-4">
-                    {selectedQuest.isPersistent && (
-                      <div className="flex items-center justify-between gap-2 rounded-md border border-rose-700/45 bg-rose-900/10 px-3 py-2 text-xs font-semibold text-rose-900">
-                        <span className="inline-flex items-center gap-1.5">
-                          <Crown size={14} aria-hidden="true" />
-                          <span>権力者からの依頼</span>
+          {/* QUEST HAND: Fanned Card Deck */}
+          <section
+            aria-label="手元の依頼カード"
+            className="order-2 min-w-0 rounded-xl border border-[#3B2F25] bg-[#1E1712]/95 p-3 sm:p-4"
+          >
+            <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-[#33271E] pb-2 sm:mb-3">
+              <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+                <h2 className="font-display text-sm font-bold text-[#F5EFE6] sm:text-base">
+                  手元の依頼表（{deskQuests.length}/{DAILY_HAND_SIZE}枚）
+                </h2>
+                <span className="text-[11px] text-[#A89681] sm:hidden">
+                  選択中のカード再タップで詳細
+                </span>
+                <span className="hidden text-xs text-[#A89681] sm:inline">
+                  選択中のカードをもう一度クリックすると詳細ポップアップが開きます
+                </span>
+              </div>
+              {totalAssignedQuestsCount > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsPartyAssignOpen(true);
+                    sound.playPaperSelect();
+                  }}
+                  className="inline-flex min-h-[32px] items-center gap-1.5 rounded-md border border-amber-600/50 bg-[#271F18] px-2.5 text-xs font-semibold text-amber-200 transition-colors hover:bg-[#32271E] whitespace-nowrap shrink-0"
+                >
+                  <Users size={13} aria-hidden="true" />
+                  <span>割当済 {totalAssignedQuestsCount}件の確認・戻す</span>
+                </button>
+              ) : (
+                <span className="hidden text-xs text-[#9C8B77] lg:inline">
+                  通常カードは日を終えると廃棄されます（権力者の依頼は翌朝も残留）
+                </span>
+              )}
+            </div>
+
+            {deskQuests.length === 0 ? (
+              <div className="space-y-3 rounded-lg border border-dashed border-[#3B2F25] bg-[#18120E] px-4 py-6 text-center text-xs text-[#9C8B77] sm:py-8">
+                <p>
+                  手元の依頼カードはすべてパーティーへ渡されました。そのまま派遣を実行するか、割当を調整できます。
+                </p>
+                {totalAssignedQuestsCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsPartyAssignOpen(true);
+                      sound.playPaperSelect();
+                    }}
+                    className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg border border-[#4A3B2F] bg-[#241C16] px-4 text-xs font-semibold text-[#F5EFE6] transition-colors hover:border-amber-500/60 hover:text-amber-200 whitespace-nowrap"
+                  >
+                    <Users size={14} aria-hidden="true" />
+                    <span>割り振り済みを確認・戻す</span>
+                  </button>
+                )}
+              </div>
+            ) : (
+              <QuestFanDeck
+                quests={deskQuests}
+                selectedQuestId={selectedQuest?.id ?? null}
+                onSelectQuest={handleQuestCardClick}
+              />
+            )}
+          </section>
+
+          {/* MOBILE: Read-Only Contracted Party List (up to 6) + DESKTOP: Full Parchment */}
+          <section
+            aria-label="契約パーティー一覧と選択中の依頼書"
+            className="order-3 min-w-0"
+          >
+            <div className="rounded-xl border border-[#3B2F25] bg-[#1E1712]/95 px-3 py-2.5 lg:hidden">
+              <div className="mb-1.5 flex items-center justify-between border-b border-[#33271E] pb-1.5 text-xs">
+                <span className="font-display font-bold text-[#F5EFE6]">
+                  契約パーティー（{parties.length}/{currentStage.partyCap}組）
+                </span>
+                <span className="font-mono-tabular text-[11px] text-[#A89681]">
+                  最大6組
+                </span>
+              </div>
+              <ul className="divide-y divide-[#2D231B]">
+                {parties.map((party) => {
+                  const assignedCount = (partyAssignments[party.id] ?? []).length;
+                  const isOnMission = party.condition === 'on_mission';
+                  const isInjured = party.condition === 'injured';
+                  const repShort = reputation < party.requiredReputation;
+                  return (
+                    <li
+                      key={party.id}
+                      className="flex min-h-[28px] items-center justify-between gap-2 py-1 text-xs"
+                    >
+                      <div className="flex min-w-0 items-center gap-1.5">
+                        <ElementSymbol
+                          element={party.element}
+                          size={13}
+                          showLabel={false}
+                        />
+                        <span className="truncate font-semibold text-[#F5EFE6]">
+                          {party.name}
                         </span>
-                        <span className="font-normal text-rose-950/90">
-                          翌日や失敗時も手元に残り続けます
+                        <span className="font-mono-tabular text-[11px] font-bold text-amber-300 shrink-0">
+                          Lv.{party.level}
+                        </span>
+                        {repShort && (
+                          <span className="text-[10px] font-semibold text-orange-300 shrink-0">
+                            評判不足
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1.5 font-mono-tabular text-[11px] shrink-0">
+                        {assignedCount > 0 && (
+                          <span className="font-semibold text-amber-300">
+                            割当{assignedCount}/{MAX_QUESTS_PER_PARTY}
+                          </span>
+                        )}
+                        <span
+                          className={
+                            isOnMission
+                              ? 'text-sky-300'
+                              : isInjured
+                                ? 'text-rose-300'
+                                : party.patienceDays <= 1
+                                  ? 'font-semibold text-rose-300'
+                                  : 'text-[#C8B9A6]'
+                          }
+                        >
+                          {isOnMission && party.activeMission
+                            ? `遠征あと${party.activeMission.daysRemaining}日`
+                            : isInjured
+                              ? `療養あと${party.recoveryDays}日`
+                              : `待機${party.patienceDays}日`}
                         </span>
                       </div>
-                    )}
+                    </li>
+                  );
+                })}
+                {Array.from({
+                  length: Math.max(0, currentStage.partyCap - parties.length),
+                }).map((_, idx) => (
+                  <li
+                    key={`empty-slot-${idx}`}
+                    className="flex min-h-[28px] items-center justify-between py-1 text-[11px] text-[#7D6D5C]"
+                  >
+                    <span>未契約枠</span>
+                    <span>募集中</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
 
-                    {selectedQuest.isTrouble && (
-                      <div className="flex items-center justify-between gap-2 rounded-md border border-orange-700/50 bg-orange-900/15 px-3 py-2 text-xs font-semibold text-orange-950">
-                        <span className="inline-flex items-center gap-1.5">
-                          <AlertTriangle size={14} className="text-orange-700" aria-hidden="true" />
-                          <span>町の厄介ごと</span>
-                        </span>
-                        <span className="font-mono-tabular font-normal text-orange-950">
-                          放置・失敗で脅威度 +{selectedQuest.troubleThreatValue ?? 14}%
-                        </span>
-                      </div>
-                    )}
+            {selectedQuest && (
+              <div className="parchment-sheet mx-auto hidden w-full max-w-2xl flex-col justify-between rounded-xl border border-[#C6B193] p-6 shadow-xl lg:flex">
+                <div className="space-y-4">
+                  {selectedQuest.isPersistent && (
+                    <div className="flex items-center justify-between gap-2 rounded-md border border-rose-700/45 bg-rose-900/10 px-3 py-2 text-xs font-semibold text-rose-900">
+                      <span className="inline-flex items-center gap-1.5">
+                        <Crown size={14} aria-hidden="true" />
+                        <span>権力者からの依頼</span>
+                      </span>
+                      <span className="font-normal text-rose-950/90">
+                        翌日や失敗時も手元に残り続けます
+                      </span>
+                    </div>
+                  )}
 
-                    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[#5E4D3E]">
-                      <span className="inline-flex items-center gap-1.5 font-semibold text-[#3B2C20]">
-                        単体難易度{' '}
-                        <DifficultyStars
-                          difficulty={selectedQuest.difficulty}
+                  {selectedQuest.isTrouble && (
+                    <div className="flex items-center justify-between gap-2 rounded-md border border-orange-700/50 bg-orange-900/15 px-3 py-2 text-xs font-semibold text-orange-950">
+                      <span className="inline-flex items-center gap-1.5">
+                        <AlertTriangle size={14} className="text-orange-700" aria-hidden="true" />
+                        <span>町の厄介ごと</span>
+                      </span>
+                      <span className="font-mono-tabular font-normal text-orange-950">
+                        放置・失敗で脅威度 +{selectedQuest.troubleThreatValue ?? 14}%
+                      </span>
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[#5E4D3E]">
+                    <span className="inline-flex items-center gap-1.5 font-semibold text-[#3B2C20]">
+                      単体難易度{' '}
+                      <DifficultyStars
+                        difficulty={selectedQuest.difficulty}
+                        variant="parchment"
+                      />
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span className="font-semibold text-[#4A3828]">
+                      {QUEST_CATEGORY_META[selectedQuest.category].label}
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span className="inline-flex items-center gap-1 font-mono-tabular font-semibold text-[#3B2C20]">
+                      <CalendarDays size={13} aria-hidden="true" />
+                      <span>所要 {selectedQuest.durationDays}日</span>
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span>依頼主: {selectedQuest.client}</span>
+                  </div>
+
+                  <div>
+                    <p className="text-xs text-[#6B5847]">
+                      現場: {selectedQuest.location}
+                    </p>
+                    <h2 className="mt-1 font-display text-2xl font-bold leading-snug text-[#1E1610] [text-wrap:balance]">
+                      {selectedQuest.title}
+                    </h2>
+                  </div>
+
+                  <p className="text-sm leading-relaxed text-[#33271D]">
+                    {selectedQuest.description}
+                  </p>
+
+                  <div className="rounded-lg border border-[#CBB89C] bg-[#EDE2CE]/80 p-3.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#4A3828]">
+                        <Compass size={14} aria-hidden="true" />
+                        <span>現地の調査メモ</span>
+                      </span>
+                      <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#2E2218]">
+                        向いている性格:{' '}
+                        <ElementSymbol
+                          element={selectedQuest.weakness}
+                          size={14}
                           variant="parchment"
                         />
                       </span>
-                      <span aria-hidden="true">·</span>
-                      <span className="font-semibold text-[#4A3828]">
-                        {QUEST_CATEGORY_META[selectedQuest.category].label}
-                      </span>
-                      <span aria-hidden="true">·</span>
-                      <span className="inline-flex items-center gap-1 font-mono-tabular font-semibold text-[#3B2C20]">
-                        <CalendarDays size={13} aria-hidden="true" />
-                        <span>所要 {selectedQuest.durationDays}日</span>
-                      </span>
-                      <span aria-hidden="true">·</span>
-                      <span>依頼主: {selectedQuest.client}</span>
                     </div>
-
-                    <div>
-                      <p className="text-xs text-[#6B5847]">
-                        現場: {selectedQuest.location}
-                      </p>
-                      <h2 className="mt-1 font-display text-xl font-bold leading-snug text-[#1E1610] sm:text-2xl [text-wrap:balance]">
-                        {selectedQuest.title}
-                      </h2>
-                    </div>
-
-                    <p className="text-sm leading-relaxed text-[#33271D]">
-                      {selectedQuest.description}
+                    <p className="mt-1.5 text-xs leading-relaxed text-[#463628]">
+                      {selectedQuest.hint}（{ELEMENT_INFO[selectedQuest.weakness].specialty}）
                     </p>
-
-                    {/* Client Hint & Temperament Match Box */}
-                    <div className="rounded-lg border border-[#CBB89C] bg-[#EDE2CE]/80 p-3 sm:p-3.5">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#4A3828]">
-                          <Compass size={14} aria-hidden="true" />
-                          <span>現地の調査メモ</span>
-                        </span>
-                        <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#2E2218]">
-                          向いている性格:{' '}
-                          <ElementSymbol
-                            element={selectedQuest.weakness}
-                            size={14}
-                            variant="parchment"
-                          />
-                        </span>
-                      </div>
-                      <p className="mt-1.5 text-xs leading-relaxed text-[#463628]">
-                        {selectedQuest.hint}（{ELEMENT_INFO[selectedQuest.weakness].specialty}）
-                      </p>
-                    </div>
-
-                    {/* Reward Row */}
-                    <div className="grid grid-cols-3 gap-2 border-y border-[#D3C2A8] py-2.5 text-center sm:gap-3 sm:py-3">
-                      <div>
-                        <p className="text-[11px] text-[#6B5847]">
-                          ギルドの取り分
-                        </p>
-                        <p className="font-mono-tabular text-base font-bold text-[#2B1F16]">
-                          +{selectedQuest.rewardGold} G
-                        </p>
-                      </div>
-                      <div className="border-x border-[#D3C2A8]">
-                        <p className="text-[11px] text-[#6B5847]">
-                          街の発展度
-                        </p>
-                        <p className="font-mono-tabular text-base font-bold text-[#2B1F16]">
-                          +{selectedQuest.rewardProsperity}
-                        </p>
-                      </div>
-                      <div>
-                        <p className="text-[11px] text-[#6B5847]">
-                          基本経験値
-                        </p>
-                        <p className="font-mono-tabular text-base font-bold text-[#2B1F16]">
-                          +{selectedQuest.rewardExp} EXP
-                        </p>
-                      </div>
-                    </div>
                   </div>
 
-                  {(() => {
-                    const swapCost = selectedQuest.isTrouble
-                      ? (selectedQuest.hushCost ?? 90)
-                      : SWAP_QUEST_COST;
-                    return (
-                      <div className="mt-3.5 flex flex-col gap-2.5 border-t border-[#D3C2A8] pt-3 sm:mt-4 sm:flex-row sm:items-center sm:justify-between">
-                        <span className="text-xs text-[#5E4D3E]">
-                          {selectedQuest.isTrouble
-                            ? '高額なもみ消し費を払えば、脅威を広げず別件へ差し替えられます'
-                            : selectedQuest.isPersistent
-                              ? '権力者からの依頼は「他の依頼を探す」でのみ回避できます'
-                              : 'パーティーへ手渡すか、資金で他の依頼を探せます'}
-                        </span>
+                  <div className="grid grid-cols-3 gap-3 border-y border-[#D3C2A8] py-3 text-center">
+                    <div>
+                      <p className="text-[11px] text-[#6B5847]">
+                        ギルドの取り分
+                      </p>
+                      <p className="font-mono-tabular text-base font-bold text-[#2B1F16]">
+                        +{selectedQuest.rewardGold} G
+                      </p>
+                    </div>
+                    <div className="border-x border-[#D3C2A8]">
+                      <p className="text-[11px] text-[#6B5847]">
+                        街の発展度
+                      </p>
+                      <p className="font-mono-tabular text-base font-bold text-[#2B1F16]">
+                        +{selectedQuest.rewardProsperity}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-[11px] text-[#6B5847]">
+                        基本経験値
+                      </p>
+                      <p className="font-mono-tabular text-base font-bold text-[#2B1F16]">
+                        +{selectedQuest.rewardExp} EXP
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                {(() => {
+                  const swapCost = selectedQuest.isTrouble
+                    ? (selectedQuest.hushCost ?? 90)
+                    : SWAP_QUEST_COST;
+                  return (
+                    <div className="mt-4 space-y-2.5 border-t border-[#D3C2A8] pt-3">
+                      <p className="text-xs text-[#5E4D3E]">
+                        {selectedQuest.isTrouble
+                          ? '契約パーティーへ割り振るか、高額なもみ消し費で別件へ差し替えられます'
+                          : selectedQuest.isPersistent
+                            ? '権力者からの依頼は契約パーティーへ任せるか、「他の依頼を探す」でのみ回避できます'
+                            : '契約パーティーへ依頼するか、資金を払って別の依頼書と入れ替えられます'}
+                      </p>
+                      <div className="flex flex-col gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsPartyAssignOpen(true);
+                            sound.playPaperSelect();
+                          }}
+                          className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-amber-600 px-4 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-amber-500 whitespace-nowrap"
+                        >
+                          <Users size={16} aria-hidden="true" />
+                          <span>契約パーティーに依頼する</span>
+                        </button>
                         <button
                           type="button"
                           disabled={gold < swapCost}
                           onClick={swapSelectedQuest}
-                          className={`inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-md border px-3 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45 sm:h-9 sm:min-h-0 sm:w-auto whitespace-nowrap shrink-0 ${
+                          className={`inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-md border px-3 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45 whitespace-nowrap ${
                             selectedQuest.isTrouble
                               ? 'border-orange-700/70 bg-orange-900/15 text-orange-950 hover:bg-orange-900/25'
                               : 'border-[#9E876A] bg-[#EDE2CE] text-[#2E2218] hover:bg-[#E2D2B7]'
@@ -1121,488 +1287,10 @@ export default function App() {
                           </span>
                         </button>
                       </div>
-                    );
-                  })()}
-                </div>
-              ) : (
-                <div className="flex flex-1 items-center justify-center rounded-xl border border-[#3B2F25] bg-[#1E1712] p-6 text-center text-sm text-[#BBA993] sm:p-8">
-                  {deskQuests.length === 0
-                    ? '手元の依頼カードをすべて割り振りました。「戻す」で手元に戻すか、派遣を実行してください。'
-                    : '手元の依頼カードから1枚選択してください。'}
-                </div>
-              )}
-            </section>
-
-            {/* RIGHT: Adventurer Party Roster */}
-            <section
-              aria-label="在籍冒険者パーティー"
-              className="flex min-w-0 flex-col rounded-xl border border-[#3B2F25] bg-[#1E1712]/95 p-3.5 sm:p-4 lg:col-span-7"
-            >
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-[#33271E] pb-2.5">
-                <h2 className="font-display text-base font-bold text-[#F5EFE6]">
-                  冒険者パーティー（{parties.length} / {currentStage.partyCap}組）
-                </h2>
-                <span className="text-[11px] sm:text-xs text-[#A89681]">
-                  「詳細」から経緯確認・契約解除が可能
-                </span>
-              </div>
-
-              <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
-                {parties.map((party) => {
-                  const isInjured = party.condition === 'injured';
-                  const isOnMission = party.condition === 'on_mission';
-                  const assignedList = partyAssignments[party.id] ?? [];
-                  const isFull = assignedList.length >= MAX_QUESTS_PER_PARTY;
-                  const canAddHere =
-                    party.condition === 'ready' && !isFull && Boolean(selectedQuest);
-
-                  const currentBundleEval =
-                    assignedList.length > 0
-                      ? evaluateSynthesizedQuests(assignedList, party)
-                      : null;
-
-                  const withSelectedEval =
-                    canAddHere && selectedQuest
-                      ? evaluateSynthesizedQuests(
-                          [...assignedList, selectedQuest],
-                          party
-                        )
-                      : null;
-
-                  const expPct = Math.min(
-                    100,
-                    Math.round((party.exp / party.nextExp) * 100)
-                  );
-                  const growthMult = getGrowthMultiplierForMembers(
-                    party.memberCount
-                  );
-
-                  const previewRiskStyles = withSelectedEval
-                    ? {
-                        safe: { textClass: 'text-emerald-300', icon: Check },
-                        moderate: { textClass: 'text-amber-300', icon: Sparkles },
-                        risky: { textClass: 'text-orange-300', icon: AlertTriangle },
-                        lethal: { textClass: 'text-rose-400', icon: ShieldAlert },
-                      }[withSelectedEval.riskTag]
-                    : null;
-                  const PreviewIcon = previewRiskStyles?.icon;
-
-                  return (
-                    <div
-                      key={party.id}
-                      className={`flex flex-col justify-between rounded-lg border p-3.5 transition-all duration-150 ${
-                        isInjured || isOnMission
-                          ? 'border-[#2E241C] bg-[#17120E]'
-                          : assignedList.length > 0
-                            ? 'border-amber-500/70 bg-[#271E17]'
-                            : 'border-[#3B2F25] bg-[#241C16]'
-                      }`}
-                    >
-                      <div>
-                        <div className="flex items-start gap-3">
-                          <PartyEmblem element={party.element} size={38} />
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-center justify-between gap-2">
-                              <p className="truncate text-sm font-bold text-[#F5EFE6]">
-                                {party.name}
-                              </p>
-                              <button
-                                type="button"
-                                onClick={() => setDetailPartyId(party.id)}
-                                className="inline-flex min-h-[40px] min-w-[44px] items-center justify-center gap-1 rounded-md border border-[#4A3B2F] px-3 text-xs font-medium text-[#E5D7C6] hover:border-amber-500/70 hover:text-amber-200 sm:h-7 sm:min-h-0 sm:px-2 sm:text-[11px] whitespace-nowrap shrink-0"
-                              >
-                                <Info size={12} aria-hidden="true" />
-                                <span>詳細</span>
-                              </button>
-                            </div>
-
-                            <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[#C2B29F]">
-                              <span className="font-mono-tabular font-bold text-amber-300">
-                                Lv.{party.level}
-                              </span>
-                              <span aria-hidden="true">·</span>
-                              <ElementSymbol element={party.element} size={12} />
-                              <span aria-hidden="true">·</span>
-                              <span className="font-mono-tabular text-[#E8DBC9]">
-                                {party.memberCount}名（成長 {growthMult.toFixed(2)}x）
-                              </span>
-                              <span aria-hidden="true">·</span>
-                              <span
-                                className={`font-mono-tabular ${
-                                  reputation < party.requiredReputation
-                                    ? 'font-semibold text-orange-300'
-                                    : 'text-[#B8A792]'
-                                }`}
-                              >
-                                要求評判 {party.requiredReputation}
-                                {reputation < party.requiredReputation
-                                  ? '（不足 · 離脱恐れ）'
-                                  : ''}
-                              </span>
-                            </div>
-
-                            <p className="mt-1 text-[11px] text-[#B8A792]">
-                              <span className="text-[#9E8C77]">{party.originTag}</span>
-                              <span className="mx-1.5 text-[#5C4B3C]">·</span>
-                              <span
-                                className={
-                                  party.patienceDays <= 1 && party.condition === 'ready'
-                                    ? 'font-semibold text-rose-400'
-                                    : 'text-[#D8CBB9]'
-                                }
-                              >
-                                仕事せずともあと {party.patienceDays}日は暮らせる（待機 {party.patienceDays}/{party.maxPatienceDays}）
-                              </span>
-                            </p>
-
-                            {/* EXP Bar */}
-                            <div className="mt-2 flex items-center gap-2">
-                              <div className="h-1.5 flex-1 overflow-hidden rounded-sm bg-[#16110E]">
-                                <div
-                                  className="h-full bg-amber-500/85"
-                                  style={{ width: `${expPct}%` }}
-                                />
-                              </div>
-                              <span className="font-mono-tabular text-[11px] text-[#A89681]">
-                                {party.exp}/{party.nextExp}
-                              </span>
-                            </div>
-                          </div>
-                        </div>
-
-                        {/* Active Multi-Day Mission Banner */}
-                        {isOnMission && party.activeMission && (
-                          <div className="mt-3 rounded-md border border-sky-800/40 bg-sky-950/25 p-2.5 text-xs">
-                            <div className="flex items-center justify-between gap-2 font-semibold text-sky-300">
-                              <span className="inline-flex items-center gap-1">
-                                <Compass size={13} aria-hidden="true" />
-                                <span>遠征中（{party.activeMission.quests.length}件）</span>
-                              </span>
-                              <span className="font-mono-tabular">
-                                帰還まであと {party.activeMission.daysRemaining}日
-                              </span>
-                            </div>
-                            <p className="mt-1 truncate text-[11px] text-[#C8D8E6]">
-                              {party.activeMission.quests.map((q) => q.title).join(' / ')}
-                            </p>
-                          </div>
-                        )}
-
-                        {/* Assigned Quest Slots (up to 3) */}
-                        {assignedList.length > 0 && (
-                          <div className="mt-3 space-y-1.5 rounded-md border border-[#3B2F25] bg-[#1A1410] p-2.5">
-                            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                              <span className="font-semibold text-amber-300 font-mono-tabular">
-                                合成 {assignedList.length}/{MAX_QUESTS_PER_PARTY}枚 · ★{currentBundleEval?.combinedDifficulty} · {currentBundleEval?.totalDays}日
-                              </span>
-                              {currentBundleEval && (
-                                <span
-                                  className={`font-mono-tabular font-semibold ${
-                                    currentBundleEval.riskTag === 'lethal'
-                                      ? 'text-rose-400'
-                                      : currentBundleEval.riskTag === 'risky'
-                                        ? 'text-orange-300'
-                                        : 'text-emerald-300'
-                                  }`}
-                                >
-                                  成功 {currentBundleEval.successRate}%
-                                  {currentBundleEval.wipeoutRiskPercent > 0
-                                    ? ` · 全滅危険 ${currentBundleEval.wipeoutRiskPercent}%`
-                                    : ''}
-                                </span>
-                              )}
-                            </div>
-                            <ul className="space-y-1">
-                              {assignedList.map((q) => (
-                                <li
-                                  key={q.id}
-                                  className="flex items-center justify-between gap-2 text-xs text-[#E5D7C6]"
-                                >
-                                  <span className="flex min-w-0 items-center gap-1.5">
-                                    {q.isPersistent && (
-                                      <Crown
-                                        size={12}
-                                        className="text-rose-400 shrink-0"
-                                        aria-label="権力者からの依頼"
-                                      />
-                                    )}
-                                    <span className="font-mono-tabular text-amber-300 shrink-0">
-                                      ★{q.difficulty}
-                                    </span>
-                                    <ElementSymbol
-                                      element={q.weakness}
-                                      size={11}
-                                      showLabel={false}
-                                    />
-                                    <span className="truncate">{q.title}</span>
-                                  </span>
-                                  <button
-                                    type="button"
-                                    onClick={() => discardQuestFromParty(party.id, q.id)}
-                                    title="この依頼を外して手元に戻す"
-                                    className="inline-flex min-h-[38px] items-center gap-1 rounded border border-[#4A3B2F] px-2.5 text-xs text-[#CBBAA5] hover:border-amber-500/60 hover:text-amber-200 sm:h-6 sm:min-h-0 sm:px-1.5 sm:text-[11px] whitespace-nowrap shrink-0"
-                                  >
-                                    <X size={11} aria-hidden="true" />
-                                    <span>戻す</span>
-                                  </button>
-                                </li>
-                              ))}
-                            </ul>
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Bottom Action / Preview Row */}
-                      <div className="mt-3 flex flex-col gap-2.5 border-t border-[#342920] pt-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
-                        {isInjured ? (
-                          <>
-                            <span className="text-xs font-medium text-rose-400">
-                              負傷療養中（あと {party.recoveryDays} 日で復帰）
-                            </span>
-                            <button
-                              type="button"
-                              disabled={gold < HEAL_INJURY_COST}
-                              onClick={() => healPartyInjury(party.id)}
-                              className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-md border border-emerald-700/60 bg-emerald-950/35 px-3 text-xs font-semibold text-emerald-200 transition-colors hover:bg-emerald-900/50 disabled:cursor-not-allowed disabled:opacity-45 sm:h-8 sm:min-h-0 sm:w-auto sm:px-2.5 sm:text-[11px] whitespace-nowrap shrink-0"
-                            >
-                              <HeartPulse size={13} aria-hidden="true" />
-                              <span>治療薬（-1日 · {HEAL_INJURY_COST}G）</span>
-                            </button>
-                          </>
-                        ) : isOnMission ? (
-                          <span className="text-xs text-sky-300">
-                            本日の新たな派遣はできません
-                          </span>
-                        ) : (
-                          <>
-                            <div className="min-w-0 text-xs">
-                              {isFull ? (
-                                <span className="text-[#A89681]">
-                                  割当上限（{MAX_QUESTS_PER_PARTY}枚）に到達
-                                </span>
-                              ) : withSelectedEval && previewRiskStyles && PreviewIcon ? (
-                                <span
-                                  className={`inline-flex items-center gap-1 font-mono-tabular font-semibold ${previewRiskStyles.textClass}`}
-                                >
-                                  <PreviewIcon size={13} aria-hidden="true" />
-                                  <span>
-                                    追加時: ★{withSelectedEval.combinedDifficulty} · {withSelectedEval.totalDays}日 · {withSelectedEval.successRate}%
-                                    {withSelectedEval.wipeoutRiskPercent > 0
-                                      ? ` · 危険${withSelectedEval.wipeoutRiskPercent}%`
-                                      : ''}
-                                  </span>
-                                </span>
-                              ) : (
-                                <span className="text-[#B8A792]">依頼を追加可能</span>
-                              )}
-                            </div>
-
-                            <div className="flex items-center gap-2 shrink-0">
-                              {party.patienceDays < party.maxPatienceDays && (
-                                <button
-                                  type="button"
-                                  disabled={gold < SUPPORT_PATIENCE_COST}
-                                  onClick={() => supportPartyPatience(party.id)}
-                                  title="生活費を援助して待機可能日数を+2日回復"
-                                  className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1 rounded-md border border-[#4A3B2F] bg-[#251D17] px-2.5 text-xs font-semibold text-[#E5D7C6] transition-colors hover:border-amber-500/60 hover:text-amber-200 disabled:cursor-not-allowed disabled:opacity-45 sm:h-9 sm:min-h-0 sm:flex-none sm:text-[11px] whitespace-nowrap shrink-0"
-                                >
-                                  <Coins size={12} aria-hidden="true" />
-                                  <span>援助 +2日（{SUPPORT_PATIENCE_COST}G）</span>
-                                </button>
-                              )}
-                              <button
-                                type="button"
-                                disabled={!canAddHere}
-                                onClick={() => handQuestToParty(party.id)}
-                                className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-md bg-amber-600 px-3 text-xs font-semibold text-white transition-colors hover:bg-amber-500 disabled:cursor-not-allowed disabled:bg-[#352A21] disabled:text-[#8E7D6A] sm:h-9 sm:min-h-0 sm:flex-none whitespace-nowrap shrink-0"
-                              >
-                                <span>
-                                  {assignedList.length > 0
-                                    ? 'この依頼を合成追加'
-                                    : 'この依頼を渡す'}
-                                </span>
-                              </button>
-                            </div>
-                          </>
-                        )}
-                      </div>
                     </div>
                   );
-                })}
+                })()}
               </div>
-
-              {/* 4-Choice Party Scouting Footer */}
-              <div className="mt-4 border-t border-[#33271E] pt-3">
-                <button
-                  type="button"
-                  onClick={openScoutModal}
-                  className={`flex min-h-[48px] w-full items-center justify-between gap-2 rounded-lg border px-3.5 text-xs font-semibold transition-colors sm:h-11 sm:min-h-0 sm:px-4 ${
-                    freeRecruitTickets > 0
-                      ? 'border-emerald-600/60 bg-emerald-950/30 text-emerald-200 hover:bg-emerald-900/40'
-                      : 'border-amber-700/50 bg-[#271F18] text-amber-200 hover:bg-[#32271E]'
-                  }`}
-                >
-                  <span className="inline-flex min-w-0 items-center gap-2">
-                    {freeRecruitTickets > 0 ? (
-                      <Ticket size={15} className="shrink-0 text-emerald-300" aria-hidden="true" />
-                    ) : (
-                      <UserPlus size={15} className="shrink-0" aria-hidden="true" />
-                    )}
-                    <span className="truncate">
-                      {parties.length < currentStage.partyCap
-                        ? '新たな冒険者パーティーを呼ぶ（4択）'
-                        : 'パーティー候補を見る（4択 · 在籍上限中）'}
-                    </span>
-                  </span>
-                  <span className="font-mono-tabular whitespace-nowrap shrink-0">
-                    {freeRecruitTickets > 0
-                      ? `無料招待枠 ${freeRecruitTickets}回`
-                      : `評判 ${reputation} 相応`}
-                  </span>
-                </button>
-              </div>
-            </section>
-          </div>
-
-          {/* QUEST HAND: Top Swipe Strip on Mobile (order-2), Bottom 8-Card Grid on Desktop (lg:order-3) */}
-          <section
-            aria-label="手元の依頼カード"
-            className="order-2 lg:order-3 min-w-0 rounded-xl border border-[#3B2F25] bg-[#1E1712]/95 p-3 sm:p-4"
-          >
-            <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-[#33271E] pb-2 sm:mb-3">
-              <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-                <h2 className="font-display text-sm font-bold text-[#F5EFE6] sm:text-base">
-                  手元の依頼表（{deskQuests.length}/{DAILY_HAND_SIZE}枚）
-                </h2>
-                <span className="text-[11px] text-[#A89681] sm:hidden">
-                  横にスワイプしてカード選択
-                </span>
-                <span className="hidden text-xs text-[#A89681] sm:inline">
-                  パーティーへ渡したカードは手元から減り、「戻す」で束に戻せます
-                </span>
-              </div>
-              <span className="hidden text-xs text-[#9C8B77] lg:inline">
-                通常カードは日を終えると廃棄されます（権力者の依頼は翌朝も残留）
-              </span>
-            </div>
-
-            {deskQuests.length === 0 ? (
-              <div className="rounded-lg border border-dashed border-[#3B2F25] bg-[#18120E] py-6 text-center text-xs text-[#9C8B77] sm:py-8">
-                手元の依頼カードはすべてパーティーへ渡されました。パーティー欄の「戻す」で手元に戻せます。
-              </div>
-            ) : (
-            <div className="flex gap-2.5 overflow-x-auto pb-1.5 snap-x snap-mandatory desk-scroll sm:grid sm:grid-cols-4 sm:overflow-visible sm:pb-0 xl:grid-cols-8">
-              {deskQuests.map((q, index) => {
-                const isSelected = selectedQuest?.id === q.id;
-                return (
-                  <button
-                    key={q.id}
-                    type="button"
-                    onClick={() => selectQuest(q.id)}
-                    className={`flex min-h-[114px] w-[148px] shrink-0 snap-start flex-col justify-between rounded-lg border p-2.5 text-left transition-all duration-150 sm:min-h-[124px] sm:w-auto sm:p-3 ${
-                      isSelected
-                        ? q.isPersistent
-                          ? 'parchment-sheet -translate-y-1 border-rose-700 shadow-lg'
-                          : q.isTrouble
-                            ? 'parchment-sheet -translate-y-1 border-orange-700 shadow-lg'
-                            : 'parchment-sheet -translate-y-1 border-amber-400 shadow-lg'
-                        : q.isPersistent
-                          ? 'border-rose-700/75 bg-[#2A191A] text-[#F5EFE6] hover:-translate-y-0.5 hover:border-rose-500'
-                          : q.isTrouble
-                            ? 'border-orange-600/75 bg-[#291D14] text-[#F5EFE6] hover:-translate-y-0.5 hover:border-orange-400'
-                            : 'border-[#3B2F25] bg-[#251D17] text-[#F5EFE6] hover:-translate-y-0.5 hover:border-amber-500/60'
-                    }`}
-                  >
-                    <div>
-                      <div className="flex items-center justify-between gap-1 text-[11px]">
-                        <span
-                          className={`inline-flex items-center gap-1 font-mono-tabular ${
-                            q.isPersistent
-                              ? isSelected
-                                ? 'font-bold text-rose-800'
-                                : 'font-semibold text-rose-300'
-                              : q.isTrouble
-                                ? isSelected
-                                  ? 'font-bold text-orange-800'
-                                  : 'font-semibold text-orange-300'
-                                : isSelected
-                                  ? 'text-[#5E4D3E]'
-                                  : 'text-[#A89681]'
-                          }`}
-                        >
-                          {q.isPersistent ? (
-                            <>
-                              <Crown size={11} aria-hidden="true" />
-                              <span>権力者</span>
-                            </>
-                          ) : q.isTrouble ? (
-                            <>
-                              <AlertTriangle size={11} aria-hidden="true" />
-                              <span>厄介+{q.troubleThreatValue ?? 14}%</span>
-                            </>
-                          ) : (
-                            `#${index + 1}`
-                          )}
-                        </span>
-                        <div className="flex items-center gap-1">
-                          {q.durationDays > 1 && (
-                            <span
-                              className={`font-mono-tabular font-semibold ${
-                                isSelected ? 'text-sky-800' : 'text-sky-300'
-                              }`}
-                            >
-                              {q.durationDays}日
-                            </span>
-                          )}
-                          <ElementSymbol
-                            element={q.weakness}
-                            size={13}
-                            showLabel={false}
-                            variant={isSelected ? 'parchment' : 'dark'}
-                          />
-                        </div>
-                      </div>
-
-                      <div className="mt-1">
-                        <DifficultyStars
-                          difficulty={q.difficulty}
-                          variant={isSelected ? 'parchment' : 'dark'}
-                        />
-                      </div>
-
-                      <p
-                        className={`mt-1.5 line-clamp-2 text-xs font-semibold leading-snug ${
-                          isSelected ? 'text-[#1E1610]' : 'text-[#F5EFE6]'
-                        }`}
-                      >
-                        {q.title}
-                      </p>
-                    </div>
-
-                    <div
-                      className={`mt-2 flex items-center justify-between gap-1 border-t pt-1.5 font-mono-tabular text-[11px] ${
-                        isSelected
-                          ? 'border-[#CBB89C] text-[#4A3828]'
-                          : 'border-[#342920] text-[#BBA993]'
-                      }`}
-                    >
-                      <span
-                        className={
-                          isSelected
-                            ? 'font-bold text-amber-800'
-                            : 'font-semibold text-amber-300'
-                        }
-                      >
-                        +{q.rewardGold}G
-                      </span>
-                      <span>
-                        +{q.rewardProsperity} · +{q.rewardExp}
-                      </span>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
             )}
           </section>
         </main>
@@ -1627,6 +1315,42 @@ export default function App() {
       {gameState === 'ROUND_SUMMARY' && (
         <RoundSummaryModal report={dayReport} onProceed={proceedToNextDay} />
       )}
+
+      {/* QUEST DETAIL POPUP MODAL */}
+      <QuestDetailModal
+        quest={selectedQuest}
+        isOpen={isQuestDetailOpen}
+        gold={gold}
+        swapCost={
+          selectedQuest?.isTrouble
+            ? (selectedQuest.hushCost ?? 90)
+            : SWAP_QUEST_COST
+        }
+        onOpenAssign={() => {
+          setIsPartyAssignOpen(true);
+          sound.playPaperSelect();
+        }}
+        onSwapQuest={swapSelectedQuest}
+        onClose={() => setIsQuestDetailOpen(false)}
+      />
+
+      {/* PARTY ASSIGNMENT MODAL (Fanned Party Deck -> Party Details -> Assign Button) */}
+      <PartyAssignModal
+        isOpen={isPartyAssignOpen}
+        quest={selectedQuest}
+        parties={parties}
+        partyAssignments={partyAssignments}
+        reputation={reputation}
+        gold={gold}
+        supportCost={SUPPORT_PATIENCE_COST}
+        healCost={HEAL_INJURY_COST}
+        onAssignQuest={handQuestToParty}
+        onDiscardQuest={discardQuestFromParty}
+        onSupportPatience={supportPartyPatience}
+        onHealInjury={healPartyInjury}
+        onOpenPartyDetail={(partyId) => setDetailPartyId(partyId)}
+        onClose={() => setIsPartyAssignOpen(false)}
+      />
 
       {/* PARTY DETAIL MODAL */}
       <PartyDetailModal

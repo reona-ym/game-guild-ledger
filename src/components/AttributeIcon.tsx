@@ -66,9 +66,11 @@ export function ElementSymbol({
 export function DifficultyStars({
   difficulty,
   variant = 'parchment',
+  size = 13,
 }: {
   difficulty: number;
   variant?: 'parchment' | 'dark';
+  size?: number;
 }) {
   return (
     <span
@@ -78,7 +80,7 @@ export function DifficultyStars({
       {[1, 2, 3, 4, 5].map((n) => (
         <Star
           key={n}
-          size={13}
+          size={size}
           className={
             n <= difficulty
               ? variant === 'parchment'
