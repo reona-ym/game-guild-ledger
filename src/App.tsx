@@ -73,6 +73,13 @@ import {
   resolveDayDispatches,
 } from './utils/gameLogic';
 import { sortQuests } from './utils/questSort';
+import {
+  clearSavedGame,
+  loadSavedGame,
+  ResumableGameState,
+  SavedGameData,
+  saveGame,
+} from './utils/saveGame';
 import { sound } from './utils/sound';
 
 const INITIAL_REPUTATION = 30;
@@ -115,11 +122,16 @@ export default function App() {
   const [chronicle, setChronicle] = useState<ChronicleEntry[]>([]);
   const [victoryAcknowledged, setVictoryAcknowledged] = useState<boolean>(false);
 
+  const [savedGame, setSavedGame] = useState<SavedGameData | null>(() =>
+    loadSavedGame()
+  );
   const [activeSubModal, setActiveSubModal] = useState<SubModalKey | null>(null);
   const [isHelpOpen, setIsHelpOpen] = useState<boolean>(false);
   const [isScoutOpen, setIsScoutOpen] = useState<boolean>(false);
   const [isQuestDetailOpen, setIsQuestDetailOpen] = useState<boolean>(false);
   const [isPartyAssignOpen, setIsPartyAssignOpen] = useState<boolean>(false);
+  const [isConfirmNextDayOpen, setIsConfirmNextDayOpen] = useState<boolean>(false);
+  const [isConfirmNewGameOpen, setIsConfirmNewGameOpen] = useState<boolean>(false);
   const [scoutCandidates, setScoutCandidates] = useState<ScoutCandidate[]>([]);
   const [deskImgError, setDeskImgError] = useState<boolean>(false);
   const [heroImgError, setHeroImgError] = useState<boolean>(false);
@@ -130,6 +142,8 @@ export default function App() {
     isScoutOpen ||
     (isQuestDetailOpen && Boolean(selectedQuestId)) ||
     isPartyAssignOpen ||
+    isConfirmNextDayOpen ||
+    isConfirmNewGameOpen ||
     Boolean(detailPartyId) ||
     gameState === 'DISPATCH_ANIMATION' ||
     gameState === 'ROUND_SUMMARY' ||
@@ -150,6 +164,54 @@ export default function App() {
       bodyEl.style.overflow = prevBodyOverflow;
     };
   }, [anyModalOpen]);
+
+  useEffect(() => {
+    if (gameState === 'TITLE_MENU') return;
+    if (gameState === 'GAME_OVER') {
+      clearSavedGame();
+      setSavedGame(null);
+      return;
+    }
+    const resumeState: ResumableGameState =
+      gameState === 'DISPATCH_ANIMATION' ? 'ROUND_SUMMARY' : gameState;
+    saveGame({
+      version: 1,
+      savedAt: Date.now(),
+      resumeState,
+      day,
+      gold,
+      development,
+      townLevel,
+      reputation,
+      threat,
+      freeRecruitTickets,
+      parties,
+      deskQuests,
+      handCapacity,
+      partyAssignments,
+      selectedQuestId,
+      dayReport,
+      chronicle,
+      victoryAcknowledged,
+    });
+  }, [
+    gameState,
+    day,
+    gold,
+    development,
+    townLevel,
+    reputation,
+    threat,
+    freeRecruitTickets,
+    parties,
+    deskQuests,
+    handCapacity,
+    partyAssignments,
+    selectedQuestId,
+    dayReport,
+    chronicle,
+    victoryAcknowledged,
+  ]);
 
   const prosperity = getTotalProsperity(development);
   const currentStage = getTownStage(townLevel);
@@ -246,9 +308,62 @@ export default function App() {
     setIsScoutOpen(false);
     setIsQuestDetailOpen(false);
     setIsPartyAssignOpen(false);
+    setIsConfirmNextDayOpen(false);
+    setIsConfirmNewGameOpen(false);
     setScoutCandidates([]);
     setGameState('PLAYING');
     sound.playPaperSelect();
+  }
+
+  function resumeSavedGame() {
+    const data = loadSavedGame() ?? savedGame;
+    if (!data) {
+      startNewGame();
+      return;
+    }
+    const sortedLoaded = sortQuests(data.deskQuests);
+    const validSelectedId =
+      data.selectedQuestId &&
+      data.deskQuests.some((q) => q.id === data.selectedQuestId)
+        ? data.selectedQuestId
+        : (sortedLoaded[0]?.id ?? null);
+
+    setDay(data.day);
+    setGold(data.gold);
+    setDevelopment(data.development);
+    setTownLevel(data.townLevel);
+    setReputation(data.reputation);
+    setThreat(data.threat);
+    setFreeRecruitTickets(data.freeRecruitTickets);
+    setParties(data.parties);
+    setDeskQuests(data.deskQuests);
+    setHandCapacity(data.handCapacity);
+    setPartyAssignments(data.partyAssignments);
+    setSelectedQuestId(validSelectedId);
+    setDetailPartyId(null);
+    setDayReport(data.dayReport);
+    setDispatchTransition(null);
+    setChronicle(data.chronicle);
+    setVictoryAcknowledged(data.victoryAcknowledged);
+    setActiveSubModal(null);
+    setIsHelpOpen(false);
+    setIsScoutOpen(false);
+    setIsQuestDetailOpen(false);
+    setIsPartyAssignOpen(false);
+    setIsConfirmNextDayOpen(false);
+    setIsConfirmNewGameOpen(false);
+    setScoutCandidates([]);
+    setGameState(data.resumeState);
+    sound.playPaperSelect();
+  }
+
+  function handleStartFromBeginningClick() {
+    if (savedGame) {
+      setIsConfirmNewGameOpen(true);
+      sound.playPaperSelect();
+      return;
+    }
+    startNewGame();
   }
 
   function selectQuest(questId: string) {
@@ -673,6 +788,7 @@ export default function App() {
 
     setIsPartyAssignOpen(false);
     setIsQuestDetailOpen(false);
+    setIsConfirmNextDayOpen(false);
     setDispatchTransition({
       pattern: dispatchPattern,
       day,
@@ -717,8 +833,19 @@ export default function App() {
     setDayReport(null);
     setIsPartyAssignOpen(false);
     setIsQuestDetailOpen(false);
+    setIsConfirmNextDayOpen(false);
     setGameState('PLAYING');
     sound.playPaperSelect();
+  }
+
+  function handleNextDayClick() {
+    if (gameState !== 'PLAYING') return;
+    if (totalAssignedQuestsCount === 0 && readyPartyCount > 0) {
+      setIsConfirmNextDayOpen(true);
+      sound.playPaperSelect();
+      return;
+    }
+    executeDayDispatch();
   }
 
   function proceedToNextDay() {
@@ -746,10 +873,8 @@ export default function App() {
 
   const ctaLabel =
     activeDispatchedPartiesCount > 0
-      ? `派遣を実行する（${activeDispatchedPartiesCount}組 · ${totalAssignedQuestsCount}件）`
-      : ongoingPartyCount > 0 && readyPartyCount === 0
-        ? '次の日へ進める（遠征経過）'
-        : '派遣せず日を終える';
+      ? `次の日へ（${activeDispatchedPartiesCount}組 · ${totalAssignedQuestsCount}件）`
+      : '次の日へ';
 
   return (
     <div className="relative flex min-h-dvh w-full flex-col overflow-x-clip bg-[#16110E] text-[#F5EFE6]">
@@ -778,56 +903,6 @@ export default function App() {
             </span>
           </div>
 
-          <nav
-            aria-label="ギルドメニュー"
-            className="hidden lg:flex items-center gap-5 text-sm font-medium text-[#D5C5B2]"
-          >
-            <button
-              type="button"
-              onClick={() => setActiveSubModal('town')}
-              disabled={gameState === 'TITLE_MENU'}
-              className="inline-flex items-center gap-1.5 hover:text-white disabled:opacity-40 transition-colors whitespace-nowrap shrink-0"
-            >
-              <Building2 size={15} aria-hidden="true" />
-              <span>村の様子</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveSubModal('guild')}
-              disabled={gameState === 'TITLE_MENU'}
-              className="inline-flex items-center gap-1.5 hover:text-white disabled:opacity-40 transition-colors whitespace-nowrap shrink-0"
-            >
-              <ScrollText size={15} aria-hidden="true" />
-              <span>ギルド情報</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveSubModal('party')}
-              disabled={gameState === 'TITLE_MENU'}
-              className="inline-flex items-center gap-1.5 hover:text-white disabled:opacity-40 transition-colors whitespace-nowrap shrink-0"
-            >
-              <Users size={15} aria-hidden="true" />
-              <span>パーティー情報</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveSubModal('reputation')}
-              disabled={gameState === 'TITLE_MENU'}
-              className="inline-flex items-center gap-1.5 hover:text-white disabled:opacity-40 transition-colors whitespace-nowrap shrink-0"
-            >
-              <Award size={15} aria-hidden="true" />
-              <span>ギルドの評判</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setIsHelpOpen(true)}
-              className="inline-flex items-center gap-1.5 hover:text-white transition-colors whitespace-nowrap shrink-0"
-            >
-              <HelpCircle size={15} aria-hidden="true" />
-              <span>遊び方</span>
-            </button>
-          </nav>
-
           {gameState !== 'TITLE_MENU' && (
             <div className="flex items-center gap-2 shrink-0">
               <button
@@ -840,7 +915,7 @@ export default function App() {
               </button>
               <button
                 type="button"
-                onClick={executeDayDispatch}
+                onClick={handleNextDayClick}
                 disabled={gameState !== 'PLAYING'}
                 className="hidden lg:inline-flex h-10 items-center gap-2 rounded-lg bg-amber-600 px-4 text-sm font-semibold text-white transition-colors hover:bg-amber-500 disabled:opacity-50 whitespace-nowrap shrink-0"
               >
@@ -869,24 +944,60 @@ export default function App() {
                 </p>
               </div>
 
-              <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:gap-4">
-                <button
-                  type="button"
-                  onClick={startNewGame}
-                  className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg bg-amber-600 px-6 text-base font-semibold text-white transition-colors hover:bg-amber-500 sm:h-12 sm:w-auto whitespace-nowrap shrink-0"
-                >
-                  <span>受付業務を始める</span>
-                  <ArrowRight size={18} aria-hidden="true" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setIsHelpOpen(true)}
-                  className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg border border-[#4A3B2F] px-5 text-sm font-medium text-[#E5D7C6] transition-colors hover:bg-[#241C16] sm:h-12 sm:w-auto whitespace-nowrap shrink-0"
-                >
-                  <BookOpen size={16} aria-hidden="true" />
-                  <span>ルール詳細を見る</span>
-                </button>
-              </div>
+              {savedGame ? (
+                <div className="space-y-2.5">
+                  <p className="text-xs font-mono-tabular text-[#BBA993]">
+                    自動保存 · {savedGame.day}日目 · Lv.{savedGame.townLevel}{' '}
+                    {getTownStage(savedGame.townLevel).title} · 所持金{' '}
+                    {savedGame.gold}G
+                  </p>
+                  <div className="grid grid-cols-2 gap-2.5 sm:flex sm:flex-wrap sm:items-center sm:gap-3">
+                    <button
+                      type="button"
+                      onClick={resumeSavedGame}
+                      className="col-span-2 inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg bg-amber-600 px-6 text-base font-semibold text-white transition-colors hover:bg-amber-500 sm:h-12 sm:w-auto whitespace-nowrap shrink-0"
+                    >
+                      <span>続きから</span>
+                      <ArrowRight size={18} aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleStartFromBeginningClick}
+                      className="inline-flex min-h-[48px] w-full items-center justify-center gap-1.5 rounded-lg border border-[#4A3B2F] px-3 text-xs font-medium text-[#E5D7C6] transition-colors hover:bg-[#241C16] sm:h-12 sm:w-auto sm:px-5 sm:text-sm whitespace-nowrap shrink-0"
+                    >
+                      <RotateCcw size={15} aria-hidden="true" />
+                      <span>はじめから</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setIsHelpOpen(true)}
+                      className="inline-flex min-h-[48px] w-full items-center justify-center gap-1.5 rounded-lg border border-[#4A3B2F] px-3 text-xs font-medium text-[#E5D7C6] transition-colors hover:bg-[#241C16] sm:h-12 sm:w-auto sm:px-5 sm:text-sm whitespace-nowrap shrink-0"
+                    >
+                      <BookOpen size={15} aria-hidden="true" />
+                      <span>ルール詳細を見る</span>
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:gap-4">
+                  <button
+                    type="button"
+                    onClick={startNewGame}
+                    className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg bg-amber-600 px-6 text-base font-semibold text-white transition-colors hover:bg-amber-500 sm:h-12 sm:w-auto whitespace-nowrap shrink-0"
+                  >
+                    <span>はじめから</span>
+                    <ArrowRight size={18} aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsHelpOpen(true)}
+                    className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg border border-[#4A3B2F] px-5 text-sm font-medium text-[#E5D7C6] transition-colors hover:bg-[#241C16] sm:h-12 sm:w-auto whitespace-nowrap shrink-0"
+                  >
+                    <BookOpen size={16} aria-hidden="true" />
+                    <span>ルール詳細を見る</span>
+                  </button>
+                </div>
+              )}
             </div>
 
             <div className="lg:col-span-6">
@@ -1047,43 +1158,132 @@ export default function App() {
             </div>
           </section>
 
-          {/* QUEST HAND: Fanned Card Deck */}
-          <section
-            aria-label="手元の依頼カード"
-            className="order-2 min-w-0 rounded-xl border border-[#3B2F25] bg-[#1E1712]/95 p-3 sm:p-4"
-          >
-            <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-[#33271E] pb-2 sm:mb-3">
-              <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-                <h2 className="font-display text-sm font-bold text-[#F5EFE6] sm:text-base">
+          {/* DESKTOP: Left Sidebar Menu + Right Quest Workspace (Mobile unchanged) */}
+          <div className="order-2 flex min-w-0 flex-col gap-3 sm:gap-4 lg:flex-row lg:items-start lg:gap-5">
+            <aside
+              aria-label="ギルドメニュー"
+              className="hidden lg:flex lg:w-60 lg:shrink-0 lg:flex-col rounded-xl border border-[#3B2F25] bg-[#1E1712]/95 p-3.5"
+            >
+              <h2 className="mb-2.5 border-b border-[#33271E] pb-2 font-display text-sm font-bold text-[#F5EFE6]">
+                ギルドメニュー
+              </h2>
+              <nav className="flex flex-col gap-2">
+                <button
+                  type="button"
+                  onClick={() => setActiveSubModal('town')}
+                  className="flex min-h-[44px] items-center justify-between gap-2 rounded-lg border border-[#3E3126] bg-[#241C16] px-3 text-sm font-medium text-[#F5EFE6] transition-colors hover:border-amber-500/60 hover:bg-[#2E241C]"
+                >
+                  <span className="inline-flex items-center gap-2 whitespace-nowrap">
+                    <Building2 size={16} className="text-amber-400" aria-hidden="true" />
+                    <span>村の様子</span>
+                  </span>
+                  <span className="font-mono-tabular text-xs text-[#BBA993]">
+                    Lv.{townLevel}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveSubModal('guild')}
+                  className="flex min-h-[44px] items-center justify-between gap-2 rounded-lg border border-[#3E3126] bg-[#241C16] px-3 text-sm font-medium text-[#F5EFE6] transition-colors hover:border-amber-500/60 hover:bg-[#2E241C]"
+                >
+                  <span className="inline-flex items-center gap-2 whitespace-nowrap">
+                    <ScrollText size={16} className="text-amber-400" aria-hidden="true" />
+                    <span>ギルド情報</span>
+                  </span>
+                  <span className="font-mono-tabular text-xs text-[#BBA993]">
+                    {day}日目
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveSubModal('party')}
+                  className="flex min-h-[44px] items-center justify-between gap-2 rounded-lg border border-[#3E3126] bg-[#241C16] px-3 text-sm font-medium text-[#F5EFE6] transition-colors hover:border-amber-500/60 hover:bg-[#2E241C]"
+                >
+                  <span className="inline-flex items-center gap-2 whitespace-nowrap">
+                    <Users size={16} className="text-amber-400" aria-hidden="true" />
+                    <span>パーティー情報</span>
+                  </span>
+                  <span
+                    className={`font-mono-tabular text-xs ${
+                      freeRecruitTickets > 0
+                        ? 'font-semibold text-emerald-300'
+                        : 'text-[#BBA993]'
+                    }`}
+                  >
+                    {parties.length}/{currentStage.partyCap}組
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveSubModal('reputation')}
+                  className="flex min-h-[44px] items-center justify-between gap-2 rounded-lg border border-[#3E3126] bg-[#241C16] px-3 text-sm font-medium text-[#F5EFE6] transition-colors hover:border-amber-500/60 hover:bg-[#2E241C]"
+                >
+                  <span className="inline-flex items-center gap-2 whitespace-nowrap">
+                    <Award size={16} className="text-amber-400" aria-hidden="true" />
+                    <span>ギルドの評判</span>
+                  </span>
+                  <span className={`font-mono-tabular text-xs font-semibold ${repRank.colorClass}`}>
+                    {reputation}
+                  </span>
+                </button>
+                <div className="mt-1 border-t border-[#33271E] pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setIsHelpOpen(true)}
+                    className="flex min-h-[42px] w-full items-center gap-2 rounded-lg border border-[#3E3126] bg-[#1B1510] px-3 text-sm font-medium text-[#D8CBB9] transition-colors hover:border-amber-500/50 hover:text-white"
+                  >
+                    <HelpCircle size={16} className="text-amber-400" aria-hidden="true" />
+                    <span>遊び方</span>
+                  </button>
+                </div>
+              </nav>
+            </aside>
+
+            <div className="flex min-w-0 flex-1 flex-col gap-3 sm:gap-4">
+              {/* QUEST HAND: Fanned Card Deck */}
+              <section
+                aria-label="手元の依頼カード"
+                className="min-w-0 rounded-xl border border-[#3B2F25] bg-[#1E1712]/95 p-3 sm:p-4"
+              >
+            <div className="mb-2.5 flex items-center justify-between gap-2 border-b border-[#33271E] pb-2 sm:mb-3">
+              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5 sm:gap-x-3">
+                <h2 className="font-display text-sm font-bold text-[#F5EFE6] sm:text-base whitespace-nowrap">
                   手元の依頼表（{deskQuests.length}/{handCapacity}枚）
                 </h2>
-                <span className="inline-flex items-center rounded border border-[#4A3B2F] bg-[#241C16] px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-[#C8B9A6]">
+                <span className="inline-flex items-center rounded border border-[#4A3B2F] bg-[#241C16] px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-[#C8B9A6] whitespace-nowrap">
                   難易度順
                 </span>
                 <span className="text-[11px] text-[#A89681] sm:hidden">
-                  選択中のカード再タップで詳細
+                  再タップで詳細
                 </span>
                 <span className="hidden text-xs text-[#A89681] sm:inline">
                   選択中のカードをもう一度クリックすると詳細ポップアップが開きます
                 </span>
               </div>
-              {totalAssignedQuestsCount > 0 ? (
+              <div className="flex items-center gap-1.5 shrink-0">
+                {totalAssignedQuestsCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsPartyAssignOpen(true);
+                      sound.playPaperSelect();
+                    }}
+                    className="inline-flex min-h-[36px] items-center gap-1 rounded-md border border-amber-600/50 bg-[#271F18] px-2 text-[11px] font-semibold text-amber-200 transition-colors hover:bg-[#32271E] sm:px-2.5 sm:text-xs whitespace-nowrap shrink-0"
+                  >
+                    <Users size={12} aria-hidden="true" />
+                    <span>割当 {totalAssignedQuestsCount}件</span>
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={() => {
-                    setIsPartyAssignOpen(true);
-                    sound.playPaperSelect();
-                  }}
-                  className="inline-flex min-h-[32px] items-center gap-1.5 rounded-md border border-amber-600/50 bg-[#271F18] px-2.5 text-xs font-semibold text-amber-200 transition-colors hover:bg-[#32271E] whitespace-nowrap shrink-0"
+                  onClick={handleNextDayClick}
+                  disabled={gameState !== 'PLAYING'}
+                  className="inline-flex min-h-[36px] items-center gap-1 rounded-lg bg-amber-600 px-3 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-amber-500 disabled:opacity-50 sm:h-9 sm:px-3.5 whitespace-nowrap shrink-0"
                 >
-                  <Users size={13} aria-hidden="true" />
-                  <span>割当済 {totalAssignedQuestsCount}件の確認・戻す</span>
+                  <Stamp size={13} aria-hidden="true" />
+                  <span>次の日へ</span>
                 </button>
-              ) : (
-                <span className="hidden text-xs text-[#9C8B77] lg:inline">
-                  通常カードは日を終えると廃棄されます（権力者の依頼は翌朝も残留）
-                </span>
-              )}
+              </div>
             </div>
 
             {deskQuests.length === 0 ? (
@@ -1117,10 +1317,10 @@ export default function App() {
           {/* MOBILE: Read-Only Contracted Party List (up to 6) + DESKTOP: Full Parchment */}
           <section
             aria-label="契約パーティー一覧と選択中の依頼書"
-            className="order-3 min-w-0"
+            className="min-w-0"
           >
-            <div className="rounded-xl border border-[#3B2F25] bg-[#1E1712]/95 px-3 py-2.5 lg:hidden">
-              <div className="mb-1.5 flex items-center justify-between border-b border-[#33271E] pb-1.5 text-xs">
+            <div className="rounded-xl border border-[#3B2F25] bg-[#1E1712]/95 px-3 py-2 lg:hidden">
+              <div className="mb-1.5 flex items-center justify-between border-b border-[#33271E] pb-1 text-xs">
                 <span className="font-display font-bold text-[#F5EFE6]">
                   契約パーティー（{parties.length}/{currentStage.partyCap}組）
                 </span>
@@ -1128,7 +1328,7 @@ export default function App() {
                   最大6組
                 </span>
               </div>
-              <ul className="divide-y divide-[#2D231B]">
+              <ul className="grid grid-cols-2 gap-1.5">
                 {parties.map((party) => {
                   const assignedCount = (partyAssignments[party.id] ?? []).length;
                   const isOnMission = party.condition === 'on_mission';
@@ -1137,49 +1337,48 @@ export default function App() {
                   return (
                     <li
                       key={party.id}
-                      className="flex min-h-[28px] items-center justify-between gap-2 py-1 text-xs"
+                      className="rounded-md border border-[#2D231B] bg-[#17120E] px-2 py-1.5"
                     >
-                      <div className="flex min-w-0 items-center gap-1.5">
-                        <ElementSymbol
-                          element={party.element}
-                          size={13}
-                          showLabel={false}
-                        />
-                        <span className="truncate font-semibold text-[#F5EFE6]">
-                          {party.name}
-                        </span>
-                        <span className="font-mono-tabular text-[11px] font-bold text-amber-300 shrink-0">
+                      <div className="flex items-center justify-between gap-1">
+                        <div className="flex min-w-0 items-center gap-1">
+                          <ElementSymbol
+                            element={party.element}
+                            size={12}
+                            showLabel={false}
+                          />
+                          <span className="truncate text-[11px] font-semibold text-[#F5EFE6]">
+                            {party.name}
+                          </span>
+                        </div>
+                        <span className="font-mono-tabular text-[10px] font-bold text-amber-300 shrink-0">
                           Lv.{party.level}
                         </span>
-                        {repShort && (
-                          <span className="text-[10px] font-semibold text-orange-300 shrink-0">
-                            評判不足
-                          </span>
-                        )}
                       </div>
-                      <div className="flex items-center gap-1.5 font-mono-tabular text-[11px] shrink-0">
-                        {assignedCount > 0 && (
-                          <span className="font-semibold text-amber-300">
-                            割当{assignedCount}/{MAX_QUESTS_PER_PARTY}
-                          </span>
-                        )}
+                      <div className="mt-0.5 flex items-center justify-between gap-1 font-mono-tabular text-[10px]">
                         <span
                           className={
                             isOnMission
                               ? 'text-sky-300'
                               : isInjured
                                 ? 'text-rose-300'
-                                : party.patienceDays <= 1
-                                  ? 'font-semibold text-rose-300'
-                                  : 'text-[#C8B9A6]'
+                                : assignedCount > 0
+                                  ? 'font-semibold text-amber-300'
+                                  : 'text-[#A89681]'
                           }
                         >
                           {isOnMission && party.activeMission
                             ? `遠征あと${party.activeMission.daysRemaining}日`
                             : isInjured
                               ? `療養あと${party.recoveryDays}日`
-                              : `待機${party.patienceDays}日`}
+                              : assignedCount > 0
+                                ? `割当 ${assignedCount}/${MAX_QUESTS_PER_PARTY}`
+                                : '待機中'}
                         </span>
+                        {repShort && (
+                          <span className="font-semibold text-orange-300 shrink-0">
+                            評判不足
+                          </span>
+                        )}
                       </div>
                     </li>
                   );
@@ -1189,9 +1388,9 @@ export default function App() {
                 }).map((_, idx) => (
                   <li
                     key={`empty-slot-${idx}`}
-                    className="flex min-h-[28px] items-center justify-between py-1 text-[11px] text-[#7D6D5C]"
+                    className="flex flex-col justify-center rounded-md border border-dashed border-[#2D231B] bg-[#14100C] px-2 py-1.5 text-[10px] text-[#7D6D5C]"
                   >
-                    <span>未契約枠</span>
+                    <span className="truncate">未契約枠</span>
                     <span>募集中</span>
                   </li>
                 ))}
@@ -1356,21 +1555,106 @@ export default function App() {
               </div>
             )}
           </section>
+            </div>
+          </div>
         </main>
       )}
 
-      {/* MOBILE STICKY BOTTOM DISPATCH BAR (Natural Thumb Zone, < 10% viewport height) */}
+      {/* MOBILE STICKY BOTTOM BAR: Quest Detail Shortcut */}
       {gameState !== 'TITLE_MENU' && (
         <div className="fixed inset-x-0 bottom-0 z-30 border-t border-[#3B2F25] bg-[#16110E]/95 px-4 pt-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] backdrop-blur-md lg:hidden">
           <button
             type="button"
-            onClick={executeDayDispatch}
-            disabled={gameState !== 'PLAYING'}
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-amber-600 px-4 text-sm font-semibold text-white shadow-lg transition-colors hover:bg-amber-500 active:scale-[0.99] disabled:opacity-50 whitespace-nowrap"
+            onClick={() => {
+              if (!selectedQuest) return;
+              setIsQuestDetailOpen(true);
+              sound.playPaperSelect();
+            }}
+            disabled={gameState !== 'PLAYING' || !selectedQuest}
+            className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-amber-600 px-4 text-sm font-semibold text-white shadow-lg transition-colors hover:bg-amber-500 active:scale-[0.99] disabled:bg-[#352A21] disabled:text-[#8E7D6A] whitespace-nowrap"
           >
-            <Stamp size={16} aria-hidden="true" />
-            <span>{ctaLabel}</span>
+            <ScrollText size={16} aria-hidden="true" />
+            <span>クエスト明細</span>
           </button>
+        </div>
+      )}
+
+      {/* CONFIRM NEXT DAY WITHOUT ASSIGNMENT MODAL */}
+      {isConfirmNextDayOpen && (
+        <div
+          className="fixed inset-0 z-[65] flex items-center justify-center bg-black/80 p-4 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="confirm-next-day-title"
+        >
+          <div className="w-full max-w-sm overflow-hidden rounded-xl border border-[#4A3B2F] bg-[#211A15] p-5 text-[#F5EFE6] shadow-2xl">
+            <h2
+              id="confirm-next-day-title"
+              className="font-display text-base font-bold text-amber-200"
+            >
+              確認
+            </h2>
+            <p className="mt-2.5 text-sm leading-relaxed text-[#E5D7C6]">
+              パーティーへの依頼書を割り振らずに１日を終わります。よろしいですか？
+            </p>
+            <div className="mt-5 flex items-center justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={() => setIsConfirmNextDayOpen(false)}
+                className="inline-flex min-h-[42px] items-center justify-center rounded-lg border border-[#4A3B2F] px-4 text-xs font-medium text-[#E5D7C6] transition-colors hover:bg-[#31261E] whitespace-nowrap"
+              >
+                キャンセル
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsConfirmNextDayOpen(false);
+                  executeDayDispatch();
+                }}
+                className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-lg bg-amber-600 px-4 text-xs font-semibold text-white transition-colors hover:bg-amber-500 whitespace-nowrap"
+              >
+                <span>次の日へ</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* CONFIRM START NEW GAME OVERWRITING SAVE MODAL */}
+      {isConfirmNewGameOpen && savedGame && (
+        <div
+          className="fixed inset-0 z-[65] flex items-center justify-center bg-black/80 p-4 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="confirm-new-game-title"
+        >
+          <div className="w-full max-w-sm overflow-hidden rounded-xl border border-[#4A3B2F] bg-[#211A15] p-5 text-[#F5EFE6] shadow-2xl">
+            <h2
+              id="confirm-new-game-title"
+              className="font-display text-base font-bold text-amber-200"
+            >
+              確認
+            </h2>
+            <p className="mt-2.5 text-sm leading-relaxed text-[#E5D7C6]">
+              自動保存された進行データ（{savedGame.day}日目 · Lv.{savedGame.townLevel}）があります。はじめから新しく開始しますか？
+            </p>
+            <div className="mt-5 flex items-center justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={() => setIsConfirmNewGameOpen(false)}
+                className="inline-flex min-h-[42px] items-center justify-center rounded-lg border border-[#4A3B2F] px-4 text-xs font-medium text-[#E5D7C6] transition-colors hover:bg-[#31261E] whitespace-nowrap"
+              >
+                キャンセル
+              </button>
+              <button
+                type="button"
+                onClick={startNewGame}
+                className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-lg bg-amber-600 px-4 text-xs font-semibold text-white transition-colors hover:bg-amber-500 whitespace-nowrap"
+              >
+                <span>はじめから開始</span>
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
