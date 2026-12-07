@@ -1,3 +1,4 @@
+import { EXP_TO_NEXT } from './balance';
 import { AdventurerParty, DevelopmentSector, ElementType, QuestCategory } from '../types/game';
 
 export interface TownStageInfo {
@@ -15,7 +16,6 @@ export interface TownStageInfo {
 export const DESK_TEXTURE_PATH =
   '/src/assets/images/guild_desk_surface_1796436749584.jpg';
 
-export const DAILY_HAND_SIZE = 8;
 export const MAX_QUESTS_PER_PARTY = 3;
 
 export function getMaxPatienceForMembers(memberCount: number): number {
@@ -27,18 +27,8 @@ export function getGrowthMultiplierForMembers(memberCount: number): number {
 }
 
 export function getExpForNextLevel(level: number, isHeroParty = false): number {
-  const base = 120 + level * 80;
-  if (isHeroParty) return base;
-  const multipliers: Record<number, number> = {
-    1: 1,
-    2: 10,
-    3: 40,
-    4: 100,
-    5: 180,
-    6: 300,
-    7: 500,
-  };
-  return base * (multipliers[level] ?? 500);
+  if (isHeroParty) return 120 + level * 80;
+  return EXP_TO_NEXT[level] ?? 7400;
 }
 
 export function getRequiredReputationForLevel(level: number): number {
@@ -86,7 +76,7 @@ export const TOWN_STAGES: TownStageInfo[] = [
     title: '辺境の開拓村',
     subtitle: '木造の小さなギルド出張所から始まる一歩',
     minProsperity: 0,
-    nextProsperity: 110,
+    nextProsperity: 400,
     maxQuestDifficulty: 2,
     partyCap: 2,
     imagePath: '/src/assets/images/village_stage_one_1796436751200.jpg',
@@ -96,8 +86,8 @@ export const TOWN_STAGES: TownStageInfo[] = [
     level: 2,
     title: '活気ある宿場町',
     subtitle: '商隊と鍛冶屋が集い、依頼の数も増え始めた',
-    minProsperity: 110,
-    nextProsperity: 270,
+    minProsperity: 400,
+    nextProsperity: 1650,
     maxQuestDifficulty: 3,
     partyCap: 3,
     imagePath: '/src/assets/images/village_stage_two_1796436749858.jpg',
@@ -107,8 +97,8 @@ export const TOWN_STAGES: TownStageInfo[] = [
     level: 3,
     title: '交易の拠点都市',
     subtitle: '石畳の広場が賑わい、腕利きが噂を聞いて訪れる',
-    minProsperity: 270,
-    nextProsperity: 480,
+    minProsperity: 1650,
+    nextProsperity: 4300,
     maxQuestDifficulty: 4,
     partyCap: 4,
     imagePath: '/src/assets/images/village_stage_two_1796436749858.jpg',
@@ -118,8 +108,8 @@ export const TOWN_STAGES: TownStageInfo[] = [
     level: 4,
     title: '城壁の要塞都市',
     subtitle: '魔物討伐の要衝として王国からも注目される街',
-    minProsperity: 480,
-    nextProsperity: 750,
+    minProsperity: 4300,
+    nextProsperity: 8000,
     maxQuestDifficulty: 5,
     partyCap: 5,
     imagePath: '/src/assets/images/village_stage_three_1796436750354.jpg',
@@ -129,7 +119,7 @@ export const TOWN_STAGES: TownStageInfo[] = [
     level: 5,
     title: '王都級ギルド都市',
     subtitle: '数多の英雄が集う、大陸随一の冒険者ギルド',
-    minProsperity: 750,
+    minProsperity: 8000,
     nextProsperity: null,
     maxQuestDifficulty: 5,
     partyCap: 6,

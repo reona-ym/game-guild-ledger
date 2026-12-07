@@ -16,6 +16,7 @@ import {
   getGrowthMultiplierForMembers,
   MAX_QUESTS_PER_PARTY,
 } from '../data/guildData';
+import { getSynthesisBatchBonus } from '../data/balance';
 import { AdventurerParty, Quest } from '../types/game';
 import { evaluateSynthesizedQuests } from '../utils/gameLogic';
 import { DifficultyStars, ElementSymbol, PartyEmblem } from './AttributeIcon';
@@ -324,6 +325,15 @@ export function PartyAssignModal({
                         </span>
                       )}
                     </div>
+                    {assignedList.length >= 2 && (
+                      <p className="text-[10px] text-[#9E8C77]">
+                        報酬 +
+                        {Math.round(
+                          (getSynthesisBatchBonus(assignedList.length) - 1) * 100
+                        )}
+                        %（{assignedList.length}枚） · 合成で所要日数は増えません
+                      </p>
+                    )}
                     <ul className="space-y-1">
                       {assignedList.map((q) => (
                         <li

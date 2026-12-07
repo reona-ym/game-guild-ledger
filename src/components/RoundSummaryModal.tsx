@@ -13,6 +13,7 @@ import {
   Ticket,
   UserMinus,
 } from 'lucide-react';
+import { motion, useReducedMotion } from 'motion/react';
 import { DayReport, DispatchOutcome } from '../types/game';
 import { getThreatStage, getTownStage } from '../utils/gameLogic';
 import { ElementSymbol, PartyEmblem } from './AttributeIcon';
@@ -33,6 +34,8 @@ const OUTCOME_LABEL: Record<
 };
 
 export function RoundSummaryModal({ report, onProceed }: RoundSummaryModalProps) {
+  const reduceMotion = useReducedMotion();
+
   if (!report) return null;
 
   const leveledTown = report.townLevelAfter > report.townLevelBefore;
@@ -48,7 +51,12 @@ export function RoundSummaryModal({ report, onProceed }: RoundSummaryModalProps)
       aria-modal="true"
       aria-labelledby="round-summary-title"
     >
-      <div className="flex h-dvh w-full max-w-3xl flex-col overflow-hidden bg-[#211A15] text-[#F5EFE6] shadow-2xl sm:h-auto sm:max-h-[90dvh] sm:rounded-xl sm:border sm:border-[#4A3B2F]">
+      <motion.div
+        className="flex h-dvh w-full max-w-3xl flex-col overflow-hidden bg-[#211A15] text-[#F5EFE6] shadow-2xl sm:h-auto sm:max-h-[90dvh] sm:rounded-xl sm:border sm:border-[#4A3B2F]"
+        initial={reduceMotion ? false : { opacity: 0, y: 16 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: reduceMotion ? 0 : 0.18, ease: 'easeOut' }}
+      >
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-2.5 border-b border-[#3A2E24] px-4 py-3.5 sm:gap-4 sm:px-6 sm:py-4">
           <div>
             <p className="text-xs font-mono-tabular text-amber-300">
@@ -402,7 +410,7 @@ export function RoundSummaryModal({ report, onProceed }: RoundSummaryModalProps)
             <ArrowRight size={16} aria-hidden="true" />
           </button>
         </div>
-      </div>
+      </motion.div>
     </div>
   );
 }

@@ -80,6 +80,13 @@ class SoundController {
     this.playTone(230, 0.16, 'sawtooth', 0.05, 0);
     this.playTone(175, 0.24, 'triangle', 0.07, 0.12);
   }
+
+  playSunrise() {
+    this.playTone(392, 0.18, 'sine', 0.06, 0);
+    this.playTone(523.25, 0.2, 'sine', 0.07, 0.12);
+    this.playTone(659.25, 0.24, 'triangle', 0.07, 0.24);
+    this.playTone(783.99, 0.4, 'sine', 0.08, 0.36);
+  }
 }
 
 export const sound = new SoundController();

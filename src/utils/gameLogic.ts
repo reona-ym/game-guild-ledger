@@ -1,5 +1,4 @@
 import {
-  DAILY_HAND_SIZE,
   getExpForNextLevel,
   getGrowthMultiplierForMembers,
   getMaxPatienceForMembers,
@@ -12,6 +11,13 @@ import {
   TOWN_STAGES,
   TownStageInfo,
 } from '../data/guildData';
+import {
+  ELEMENT_SUCCESS_BONUS,
+  getBaseSuccessRate,
+  getDailyHandSize,
+  getSynthesisBatchBonus,
+  SYNTHESIS_FODDER_COUNT,
+} from '../data/balance';
 import {
   AdventurerParty,
   DayReport,
@@ -298,28 +304,33 @@ export function generateDailyQuestHand(
     (q) => q.difficulty >= minDiff && q.difficulty <= maxDiff
   );
 
-  const kept = carriedQuests.slice(0, DAILY_HAND_SIZE);
-  const slotsNeeded = Math.max(0, DAILY_HAND_SIZE - kept.length);
+  const handSize = getDailyHandSize(activeParties.length);
+  const kept = carriedQuests.slice(0, handSize);
+  const slotsNeeded = Math.max(0, handSize - kept.length);
 
   const selectedTemplates: typeof eligible = [];
   const usedTitles = new Set<string>(kept.map((q) => q.title));
 
-  const readyParties = activeParties.filter((p) => p.condition === 'ready');
   const minPartyLv =
-    readyParties.length > 0
-      ? Math.min(...readyParties.map((p) => p.level))
+    activeParties.length > 0
+      ? Math.min(...activeParties.map((p) => p.level))
       : 1;
 
-  // Guarantee at least two safe/low-tier quests for combining
-  const safePool = eligible.filter(
-    (q) =>
-      q.difficulty <= Math.min(maxDiff, minPartyLv) && !usedTitles.has(q.title)
+  const fodderDiff = Math.max(
+    minDiff,
+    Math.min(maxDiff, minPartyLv - 2)
   );
-  for (let i = 0; i < 2; i += 1) {
+  for (let i = 0; i < SYNTHESIS_FODDER_COUNT; i += 1) {
     if (selectedTemplates.length >= slotsNeeded) break;
-    const availSafe = safePool.filter((q) => !usedTitles.has(q.title));
-    if (availSafe.length === 0) break;
-    const pick = pickWeightedQuestTemplate(availSafe, development);
+    const exactPool = eligible.filter(
+      (q) => q.difficulty === fodderDiff && !usedTitles.has(q.title)
+    );
+    const fallbackPool = eligible.filter(
+      (q) => q.difficulty <= fodderDiff && !usedTitles.has(q.title)
+    );
+    const pool = exactPool.length > 0 ? exactPool : fallbackPool;
+    if (pool.length === 0) break;
+    const pick = pickWeightedQuestTemplate(pool, development);
     selectedTemplates.push(pick);
     usedTitles.add(pick.title);
   }
@@ -403,11 +414,13 @@ export function evaluateSynthesizedQuests(
   party: AdventurerParty
 ): RiskAssessment {
   const questCount = quests.length;
-  const combinedDifficulty = quests.reduce((sum, q) => sum + q.difficulty, 0);
+  const combinedDifficulty =
+    questCount > 0
+      ? Math.max(...quests.map((q) => q.difficulty)) + (questCount - 1)
+      : 0;
   const maxBaseDays =
     questCount > 0 ? Math.max(...quests.map((q) => q.durationDays)) : 1;
-  const totalDays =
-    questCount > 0 ? maxBaseDays + Math.max(0, questCount - 1) : 1;
+  const totalDays = questCount > 0 ? maxBaseDays : 1;
 
   const matchedElementsCount = quests.filter(
     (q) => q.weakness === party.element
@@ -415,25 +428,10 @@ export function evaluateSynthesizedQuests(
 
   const diffGap = combinedDifficulty - party.level;
 
-  let baseRate: number;
-  if (diffGap <= -2) {
-    baseRate = 97;
-  } else if (diffGap === -1) {
-    baseRate = 90;
-  } else if (diffGap === 0) {
-    baseRate = 76;
-  } else if (diffGap === 1) {
-    baseRate = 50;
-  } else if (diffGap === 2) {
-    baseRate = 25;
-  } else if (diffGap === 3) {
-    baseRate = 13;
-  } else {
-    baseRate = 6;
-  }
+  const baseRate = getBaseSuccessRate(diffGap);
 
   const elementRatio = questCount > 0 ? matchedElementsCount / questCount : 0;
-  const elementBonus = Math.round(22 * elementRatio);
+  const elementBonus = Math.round(ELEMENT_SUCCESS_BONUS * elementRatio);
   const successRate = Math.max(5, Math.min(99, baseRate + elementBonus));
 
   let wipeoutChanceOnFail = 0;
@@ -447,7 +445,7 @@ export function evaluateSynthesizedQuests(
   const failRate = (100 - successRate) / 100;
   const wipeoutRiskPercent = Math.round(failRate * wipeoutChanceOnFail * 100);
 
-  const batchBonus = questCount === 3 ? 1.2 : questCount === 2 ? 1.1 : 1.0;
+  const batchBonus = getSynthesisBatchBonus(questCount);
   const totalGold = Math.round(
     quests.reduce((s, q) => s + q.rewardGold, 0) * batchBonus
   );

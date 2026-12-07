@@ -30,6 +30,7 @@ import {
   ReputationModal,
   SubModalKey,
 } from './components/GuildStatusModals';
+import { DayTransitionOverlay } from './components/DayTransitionOverlay';
 import { PartyAssignModal } from './components/PartyAssignModal';
 import { PartyDetailModal } from './components/PartyDetailModal';
 import { QuestDetailModal } from './components/QuestDetailModal';
@@ -39,7 +40,6 @@ import { ScoutModal } from './components/ScoutModal';
 import { TownModal } from './components/TownModal';
 import {
   createStarterParties,
-  DAILY_HAND_SIZE,
   DESK_TEXTURE_PATH,
   DEVELOPMENT_SECTOR_META,
   ELEMENT_INFO,
@@ -47,11 +47,13 @@ import {
   QUEST_CATEGORY_META,
   TOWN_STAGES,
 } from './data/guildData';
+import { getDailyHandSize } from './data/balance';
 import {
   AdventurerParty,
   ChronicleEntry,
   DayReport,
   DevelopmentSector,
+  DispatchTransitionData,
   GameState,
   Quest,
   ScoutCandidate,
@@ -70,6 +72,7 @@ import {
   INITIAL_TOWN_DEVELOPMENT,
   resolveDayDispatches,
 } from './utils/gameLogic';
+import { sortQuests } from './utils/questSort';
 import { sound } from './utils/sound';
 
 const INITIAL_REPUTATION = 30;
@@ -79,7 +82,8 @@ const SUPPORT_PATIENCE_COST = 30;
 const HEAL_INJURY_COST = 35;
 const SWAP_QUEST_COST = 25;
 const INVEST_TOWN_COST = 100;
-const INVEST_PROSPERITY_GAIN = 35;
+const INVEST_PROSPERITY_GAIN_MIN = 35;
+const INVEST_PROSPERITY_GAIN_MAX = 500;
 const APP_VERSION = 'V0.1.2';
 
 export default function App() {
@@ -97,12 +101,17 @@ export default function App() {
     createStarterParties()
   );
   const [deskQuests, setDeskQuests] = useState<Quest[]>([]);
+  const [handCapacity, setHandCapacity] = useState<number>(() =>
+    getDailyHandSize(2)
+  );
   const [partyAssignments, setPartyAssignments] = useState<
     Record<string, Quest[]>
   >({});
   const [selectedQuestId, setSelectedQuestId] = useState<string | null>(null);
   const [detailPartyId, setDetailPartyId] = useState<string | null>(null);
   const [dayReport, setDayReport] = useState<DayReport | null>(null);
+  const [dispatchTransition, setDispatchTransition] =
+    useState<DispatchTransitionData | null>(null);
   const [chronicle, setChronicle] = useState<ChronicleEntry[]>([]);
   const [victoryAcknowledged, setVictoryAcknowledged] = useState<boolean>(false);
 
@@ -122,7 +131,9 @@ export default function App() {
     (isQuestDetailOpen && Boolean(selectedQuestId)) ||
     isPartyAssignOpen ||
     Boolean(detailPartyId) ||
+    gameState === 'DISPATCH_ANIMATION' ||
     gameState === 'ROUND_SUMMARY' ||
+    gameState === 'SUNRISE' ||
     gameState === 'VICTORY' ||
     gameState === 'GAME_OVER';
 
@@ -143,13 +154,27 @@ export default function App() {
   const prosperity = getTotalProsperity(development);
   const currentStage = getTownStage(townLevel);
   const nextStage = TOWN_STAGES.find((s) => s.level === townLevel + 1) ?? null;
+  const investProsperityGain = useMemo(() => {
+    if (!nextStage) return INVEST_PROSPERITY_GAIN_MIN;
+    return Math.max(
+      INVEST_PROSPERITY_GAIN_MIN,
+      Math.min(
+        INVEST_PROSPERITY_GAIN_MAX,
+        Math.round((nextStage.minProsperity - prosperity) * 0.08)
+      )
+    );
+  }, [nextStage, prosperity]);
   const repRank = getReputationRank(reputation);
   const threatStage = getThreatStage(threat);
 
+  const sortedDeskQuests = useMemo(() => sortQuests(deskQuests), [deskQuests]);
+
   const selectedQuest = useMemo(
     () =>
-      deskQuests.find((q) => q.id === selectedQuestId) ?? deskQuests[0] ?? null,
-    [deskQuests, selectedQuestId]
+      deskQuests.find((q) => q.id === selectedQuestId) ??
+      sortedDeskQuests[0] ??
+      null,
+    [deskQuests, sortedDeskQuests, selectedQuestId]
   );
 
   const detailParty = useMemo(
@@ -201,10 +226,12 @@ export default function App() {
     setFreeRecruitTickets(0);
     setParties(starterParties);
     setDeskQuests(initialHand);
+    setHandCapacity(getDailyHandSize(starterParties.length));
     setPartyAssignments({});
-    setSelectedQuestId(initialHand[0]?.id ?? null);
+    setSelectedQuestId(sortQuests(initialHand)[0]?.id ?? null);
     setDetailPartyId(null);
     setDayReport(null);
+    setDispatchTransition(null);
     setChronicle([
       {
         day: 1,
@@ -247,10 +274,13 @@ export default function App() {
     if (currentList.length >= MAX_QUESTS_PER_PARTY) return;
 
     const handedQuest = selectedQuest;
-    const remainingIdx = deskQuests.findIndex((q) => q.id === handedQuest.id);
     const remaining = deskQuests.filter((q) => q.id !== handedQuest.id);
+    const sortedRemaining = sortQuests(remaining);
+    const sortedIdx = sortQuests(deskQuests).findIndex(
+      (q) => q.id === handedQuest.id
+    );
     const nextSelected =
-      remaining[remainingIdx] ?? remaining[remainingIdx - 1] ?? null;
+      sortedRemaining[sortedIdx] ?? sortedRemaining[sortedIdx - 1] ?? null;
 
     setPartyAssignments((prev) => ({
       ...prev,
@@ -472,9 +502,10 @@ export default function App() {
 
   function investInSector(sector: DevelopmentSector) {
     if (gold < INVEST_TOWN_COST) return;
+    const gain = investProsperityGain;
     const nextDev: TownDevelopment = {
       ...development,
-      [sector]: development[sector] + INVEST_PROSPERITY_GAIN,
+      [sector]: development[sector] + gain,
     };
     const nextProsperity = getTotalProsperity(nextDev);
     const nextLevel = Math.max(
@@ -488,7 +519,7 @@ export default function App() {
     const logs: ChronicleEntry[] = [
       {
         day,
-        message: `${meta.investLabel}へ ${INVEST_TOWN_COST}G を投資し、「${meta.label}」が +${INVEST_PROSPERITY_GAIN} 上昇した（${meta.effectText}）。`,
+        message: `${meta.investLabel}へ ${INVEST_TOWN_COST}G を投資し、「${meta.label}」が +${gain} 上昇した（${meta.effectText}）。`,
         kind: 'growth',
       },
     ];
@@ -512,6 +543,16 @@ export default function App() {
   }
 
   function executeDayDispatch() {
+    const injuredPartyCount = parties.filter(
+      (p) => p.condition === 'injured'
+    ).length;
+    const dispatchPattern =
+      totalAssignedQuestsCount > 0
+        ? 'dispatched'
+        : readyPartyCount === 0
+          ? 'all_busy'
+          : 'no_dispatch';
+
     const {
       updatedParties,
       nextDevelopment,
@@ -632,10 +673,25 @@ export default function App() {
 
     setIsPartyAssignOpen(false);
     setIsQuestDetailOpen(false);
+    setDispatchTransition({
+      pattern: dispatchPattern,
+      day,
+      assignedParties: activeDispatchedPartiesCount,
+      assignedQuests: totalAssignedQuestsCount,
+      readyParties: readyPartyCount,
+      ongoingParties: ongoingPartyCount,
+      injuredParties: injuredPartyCount,
+    });
+    setGameState('DISPATCH_ANIMATION');
+  }
+
+  function completeDispatchAnimation() {
+    setDispatchTransition(null);
     setGameState('ROUND_SUMMARY');
   }
 
   function dealNextDayHand(nextDayNumber: number) {
+    const capacity = getDailyHandSize(parties.length);
     const carriedMap = new Map<string, Quest>();
     for (const q of deskQuests) {
       if (q.isPersistent) carriedMap.set(q.id, q);
@@ -643,10 +699,7 @@ export default function App() {
     for (const q of dayReport?.returnedPersistentQuests ?? []) {
       carriedMap.set(q.id, q);
     }
-    const carriedQuests = Array.from(carriedMap.values()).slice(
-      0,
-      DAILY_HAND_SIZE
-    );
+    const carriedQuests = Array.from(carriedMap.values()).slice(0, capacity);
     const freshHand = generateDailyQuestHand(
       nextDayNumber,
       townLevel,
@@ -657,8 +710,9 @@ export default function App() {
     );
     setDay(nextDayNumber);
     setDeskQuests(freshHand);
+    setHandCapacity(capacity);
     setPartyAssignments({});
-    setSelectedQuestId(freshHand[0]?.id ?? null);
+    setSelectedQuestId(sortQuests(freshHand)[0]?.id ?? null);
     setScoutCandidates([]);
     setDayReport(null);
     setIsPartyAssignOpen(false);
@@ -677,11 +731,17 @@ export default function App() {
       setGameState('VICTORY');
       return;
     }
+    sound.playSunrise();
+    setGameState('SUNRISE');
+  }
+
+  function completeSunrise() {
     dealNextDayHand(day + 1);
   }
 
   function continueEndlessAfterVictory() {
-    dealNextDayHand(day + 1);
+    sound.playSunrise();
+    setGameState('SUNRISE');
   }
 
   const ctaLabel =
@@ -995,8 +1055,11 @@ export default function App() {
             <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-[#33271E] pb-2 sm:mb-3">
               <div className="flex flex-wrap items-center gap-2 sm:gap-3">
                 <h2 className="font-display text-sm font-bold text-[#F5EFE6] sm:text-base">
-                  手元の依頼表（{deskQuests.length}/{DAILY_HAND_SIZE}枚）
+                  手元の依頼表（{deskQuests.length}/{handCapacity}枚）
                 </h2>
+                <span className="inline-flex items-center rounded border border-[#4A3B2F] bg-[#241C16] px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-[#C8B9A6]">
+                  難易度順
+                </span>
                 <span className="text-[11px] text-[#A89681] sm:hidden">
                   選択中のカード再タップで詳細
                 </span>
@@ -1044,7 +1107,7 @@ export default function App() {
               </div>
             ) : (
               <QuestFanDeck
-                quests={deskQuests}
+                quests={sortedDeskQuests}
                 selectedQuestId={selectedQuest?.id ?? null}
                 onSelectQuest={handleQuestCardClick}
               />
@@ -1311,6 +1374,26 @@ export default function App() {
         </div>
       )}
 
+      {/* DISPATCH / SUNRISE TRANSITION OVERLAYS */}
+      {gameState === 'DISPATCH_ANIMATION' && dispatchTransition && (
+        <DayTransitionOverlay
+          key="dispatch"
+          kind="dispatch"
+          day={day}
+          transition={dispatchTransition}
+          onComplete={completeDispatchAnimation}
+        />
+      )}
+      {gameState === 'SUNRISE' && (
+        <DayTransitionOverlay
+          key="sunrise"
+          kind="sunrise"
+          day={day}
+          nextDay={day + 1}
+          onComplete={completeSunrise}
+        />
+      )}
+
       {/* EVENING ROUND SUMMARY MODAL */}
       {gameState === 'ROUND_SUMMARY' && (
         <RoundSummaryModal report={dayReport} onProceed={proceedToNextDay} />
@@ -1393,7 +1476,7 @@ export default function App() {
         day={day}
         gold={gold}
         investCost={INVEST_TOWN_COST}
-        investProsperityGain={INVEST_PROSPERITY_GAIN}
+        investProsperityGain={investProsperityGain}
         onInvestSector={investInSector}
       />
 

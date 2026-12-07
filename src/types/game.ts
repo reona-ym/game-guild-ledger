@@ -9,9 +9,23 @@ export type TownDevelopment = Record<ElementType, number>;
 export type GameState =
   | 'TITLE_MENU'
   | 'PLAYING'
+  | 'DISPATCH_ANIMATION'
   | 'ROUND_SUMMARY'
+  | 'SUNRISE'
   | 'VICTORY'
   | 'GAME_OVER';
+
+export type DispatchPattern = 'dispatched' | 'all_busy' | 'no_dispatch';
+
+export interface DispatchTransitionData {
+  pattern: DispatchPattern;
+  day: number;
+  assignedParties: number;
+  assignedQuests: number;
+  readyParties: number;
+  ongoingParties: number;
+  injuredParties: number;
+}
 
 export interface Quest {
   id: string;
