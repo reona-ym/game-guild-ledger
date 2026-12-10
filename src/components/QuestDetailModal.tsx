@@ -3,12 +3,20 @@ import {
   CalendarDays,
   Compass,
   Crown,
+  Flag,
+  Flame,
   RefreshCw,
+  Repeat,
   ScrollText,
+  Swords,
   Users,
   X,
 } from 'lucide-react';
-import { ELEMENT_INFO, QUEST_CATEGORY_META } from '../data/guildData';
+import {
+  DEVELOPMENT_SECTOR_META,
+  ELEMENT_INFO,
+  QUEST_CATEGORY_META,
+} from '../data/guildData';
 import { Quest } from '../types/game';
 import { DifficultyStars, ElementSymbol } from './AttributeIcon';
 
@@ -64,17 +72,81 @@ export function QuestDetailModal({
         <div className="flex-1 overflow-y-auto overscroll-contain p-3.5 pb-[max(1rem,env(safe-area-inset-bottom))] desk-scroll sm:p-5">
           <div className="parchment-sheet rounded-xl border border-[#C6B193] p-4 shadow-lg sm:p-6">
             <div className="space-y-3 sm:space-y-4">
-              {quest.isPersistent && (
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-rose-700/45 bg-rose-900/10 px-3 py-2 text-xs font-semibold text-rose-900">
+              {quest.isBoss && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-red-700/60 bg-red-900/15 px-3 py-2 text-xs font-semibold text-red-950">
                   <span className="inline-flex items-center gap-1.5">
-                    <Crown size={14} aria-hidden="true" />
-                    <span>権力者からの依頼</span>
+                    <Swords size={14} className="text-red-700" aria-hidden="true" />
+                    <span>
+                      {quest.scenarioStepLabel ?? '討伐目標（ボス）'}
+                      {quest.bossTargetLevel ? ` · 推奨Lv.${quest.bossTargetLevel}` : ''}
+                    </span>
                   </span>
-                  <span className="font-normal text-rose-950/90">
-                    翌日や失敗時も手元に残り続けます
+                  <span className="font-mono-tabular font-normal text-red-950">
+                    放置・失敗で街発展 -{quest.bossTownDamage ?? 150}（街Lv低下恐れ）
                   </span>
                 </div>
               )}
+
+              {quest.isScenario && !quest.isBoss && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-emerald-700/50 bg-emerald-900/10 px-3 py-2 text-xs font-semibold text-emerald-950">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Flag size={14} className="text-emerald-700" aria-hidden="true" />
+                    <span>{quest.scenarioStepLabel ?? '連続任務'}</span>
+                  </span>
+                  <span className="font-normal text-emerald-950/90">
+                    達成で章の討伐目標へ近づきます
+                  </span>
+                </div>
+              )}
+
+              {!quest.isScenario && quest.isPersistent && (() => {
+                const sector = quest.persistenceSector ?? QUEST_CATEGORY_META[quest.category].sector;
+                const sectorMeta = DEVELOPMENT_SECTOR_META[sector];
+                const kind = quest.persistenceKind ?? 'patron';
+                const bannerStyle =
+                  kind === 'escalating'
+                    ? 'border-rose-700/55 bg-rose-900/15 text-rose-950'
+                    : kind === 'recurring'
+                      ? 'border-sky-700/45 bg-sky-900/10 text-sky-950'
+                      : 'border-purple-700/45 bg-purple-900/10 text-purple-950';
+                const reasonText =
+                  quest.persistenceReason ??
+                  (kind === 'escalating'
+                    ? sectorMeta.escalatingReason
+                    : kind === 'recurring'
+                      ? sectorMeta.recurringReason
+                      : sectorMeta.patronReason);
+                return (
+                  <div className={`space-y-1 rounded-md border px-3 py-2 text-xs ${bannerStyle}`}>
+                    <div className="flex flex-wrap items-center justify-between gap-2 font-semibold">
+                      <span className="inline-flex items-center gap-1.5">
+                        {kind === 'escalating' ? (
+                          <Flame size={14} className="text-rose-700" aria-hidden="true" />
+                        ) : kind === 'recurring' ? (
+                          <Repeat size={14} className="text-sky-700" aria-hidden="true" />
+                        ) : (
+                          <Crown size={14} className="text-purple-700" aria-hidden="true" />
+                        )}
+                        <span>
+                          {kind === 'escalating'
+                            ? `放置悪化 · ${quest.boardDaysStayed ?? 1}日目（${sectorMeta.label}）`
+                            : kind === 'recurring'
+                              ? `連日再掲 · ${quest.boardDaysStayed ?? 1}/${quest.maxBoardDays ?? 3}日目（${sectorMeta.label}）`
+                              : `有力者からの依頼（${sectorMeta.label}）`}
+                        </span>
+                      </span>
+                      <span className="font-mono-tabular font-normal opacity-90">
+                        {kind === 'escalating'
+                          ? '放置で翌日さらに悪化'
+                          : kind === 'recurring'
+                            ? `最大${quest.maxBoardDays ?? 3}日間掲示`
+                            : '完了・差替まで継続'}
+                      </span>
+                    </div>
+                    <p className="text-[11px] leading-snug opacity-90">{reasonText}</p>
+                  </div>
+                );
+              })()}
 
               {quest.isTrouble && (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-orange-700/50 bg-orange-900/15 px-3 py-2 text-xs font-semibold text-orange-950">
@@ -135,6 +207,21 @@ export function QuestDetailModal({
                 <p className="mt-1.5 text-xs leading-relaxed text-[#463628]">
                   {quest.hint}（{ELEMENT_INFO[quest.weakness].specialty}）
                 </p>
+                {(() => {
+                  const primarySector = QUEST_CATEGORY_META[quest.category].sector;
+                  const meta = DEVELOPMENT_SECTOR_META[primarySector];
+                  const boostMeta = DEVELOPMENT_SECTOR_META[meta.rippleBoostSector];
+                  const strainMeta = DEVELOPMENT_SECTOR_META[meta.rippleStrainSector];
+                  return (
+                    <p className="mt-1.5 border-t border-[#D3C2A8]/80 pt-1.5 text-[11px] text-[#5E4D3E]">
+                      発展波及: <strong className="text-[#2E2218]">{meta.label}++</strong>
+                      {' · '}
+                      <span className="text-emerald-800">{boostMeta.label}+</span>
+                      {' · '}
+                      <span className="text-rose-800">{strainMeta.label}-</span>
+                    </p>
+                  );
+                })()}
               </div>
 
               <div className="grid grid-cols-3 gap-2 border-y border-[#D3C2A8] py-2.5 text-center sm:gap-3 sm:py-3">
@@ -171,7 +258,7 @@ export function QuestDetailModal({
                 </button>
                 <button
                   type="button"
-                  disabled={gold < swapCost}
+                  disabled={Boolean(quest.isScenario) || gold < swapCost}
                   onClick={onSwapQuest}
                   className={`inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-md border px-3 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45 sm:h-10 sm:min-h-0 whitespace-nowrap ${
                     quest.isTrouble
@@ -181,9 +268,11 @@ export function QuestDetailModal({
                 >
                   <RefreshCw size={13} aria-hidden="true" />
                   <span>
-                    {quest.isTrouble
-                      ? `もみ消し費で別件へ（${swapCost}G）`
-                      : `他の依頼を探す（${swapCost}G）`}
+                    {quest.isScenario
+                      ? '重要任務のため差し替え不可'
+                      : quest.isTrouble
+                        ? `もみ消し費で別件へ（${swapCost}G）`
+                        : `他の依頼を探す（${swapCost}G）`}
                   </span>
                 </button>
               </div>

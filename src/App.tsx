@@ -9,12 +9,16 @@ import {
   Coins,
   Compass,
   Crown,
+  Flag,
+  Flame,
   HelpCircle,
   RefreshCw,
+  Repeat,
   RotateCcw,
   ScrollText,
   ShieldAlert,
   Stamp,
+  Swords,
   Ticket,
   TrendingUp,
   Users,
@@ -48,6 +52,7 @@ import {
   TOWN_STAGES,
 } from './data/guildData';
 import { getDailyHandSize } from './data/balance';
+import { getScenarioProgress, getTutorialTip } from './data/scenarioData';
 import {
   AdventurerParty,
   ChronicleEntry,
@@ -89,7 +94,7 @@ const SUPPORT_PATIENCE_COST = 30;
 const HEAL_INJURY_COST = 35;
 const SWAP_QUEST_COST = 25;
 const INVEST_TOWN_COST = 100;
-const INVEST_PROSPERITY_GAIN_MIN = 35;
+const INVEST_PROSPERITY_GAIN_MIN = 25;
 const INVEST_PROSPERITY_GAIN_MAX = 500;
 const APP_VERSION = 'V0.1.2';
 
@@ -120,6 +125,11 @@ export default function App() {
   const [dispatchTransition, setDispatchTransition] =
     useState<DispatchTransitionData | null>(null);
   const [chronicle, setChronicle] = useState<ChronicleEntry[]>([]);
+  const [completedScenarioKeys, setCompletedScenarioKeys] = useState<string[]>(
+    []
+  );
+  const [highestTownLevel, setHighestTownLevel] = useState<number>(1);
+  const [tutorialDismissed, setTutorialDismissed] = useState<boolean>(false);
   const [victoryAcknowledged, setVictoryAcknowledged] = useState<boolean>(false);
 
   const [savedGame, setSavedGame] = useState<SavedGameData | null>(() =>
@@ -192,6 +202,9 @@ export default function App() {
       selectedQuestId,
       dayReport,
       chronicle,
+      completedScenarioKeys,
+      highestTownLevel,
+      tutorialDismissed,
       victoryAcknowledged,
     });
   }, [
@@ -210,6 +223,9 @@ export default function App() {
     selectedQuestId,
     dayReport,
     chronicle,
+    completedScenarioKeys,
+    highestTownLevel,
+    tutorialDismissed,
     victoryAcknowledged,
   ]);
 
@@ -269,6 +285,41 @@ export default function App() {
     [parties]
   );
 
+  const scenarioProgress = useMemo(
+    () => getScenarioProgress(completedScenarioKeys, townLevel),
+    [completedScenarioKeys, townLevel]
+  );
+
+  const activeBossInDesk = useMemo(
+    () => deskQuests.find((q) => q.isBoss) ?? null,
+    [deskQuests]
+  );
+
+  const activeBossInProgress = useMemo(() => {
+    const assignedBoss = Object.values(partyAssignments)
+      .flat()
+      .some((q) => q.isBoss);
+    const missionBoss = parties.some(
+      (p) =>
+        p.condition === 'on_mission' &&
+        p.activeMission?.quests.some((q) => q.isBoss)
+    );
+    return Boolean(activeBossInDesk || assignedBoss || missionBoss);
+  }, [activeBossInDesk, partyAssignments, parties]);
+
+  const tutorialTip = useMemo(() => {
+    if (tutorialDismissed) return null;
+    const hasAnyLv2Plus = parties.some((p) => p.level >= 2);
+    const hasTroubleInHand = deskQuests.some((q) => q.isTrouble);
+    return getTutorialTip(
+      day,
+      parties,
+      hasAnyLv2Plus,
+      hasTroubleInHand,
+      Boolean(activeBossInDesk)
+    );
+  }, [tutorialDismissed, parties, deskQuests, day, activeBossInDesk]);
+
   function startNewGame() {
     const starterParties = createStarterParties();
     const initialHand = generateDailyQuestHand(
@@ -277,7 +328,8 @@ export default function App() {
       starterParties,
       [],
       0,
-      INITIAL_TOWN_DEVELOPMENT
+      INITIAL_TOWN_DEVELOPMENT,
+      []
     );
     setDay(1);
     setGold(100);
@@ -298,10 +350,13 @@ export default function App() {
       {
         day: 1,
         message:
-          '辺境の開拓村にギルド出張所を開設。評判を高め、地域の脅威を抑えながら部隊を率いよう。',
+          '辺境の開拓村にギルド出張所を開設。連続任務をこなしながら街を発展させ、各地の脅威を討伐しよう。',
         kind: 'info',
       },
     ]);
+    setCompletedScenarioKeys([]);
+    setHighestTownLevel(1);
+    setTutorialDismissed(false);
     setVictoryAcknowledged(false);
     setActiveSubModal(null);
     setIsHelpOpen(false);
@@ -344,6 +399,11 @@ export default function App() {
     setDayReport(data.dayReport);
     setDispatchTransition(null);
     setChronicle(data.chronicle);
+    setCompletedScenarioKeys(data.completedScenarioKeys ?? []);
+    setHighestTownLevel(
+      Math.max(data.townLevel, data.highestTownLevel ?? data.townLevel)
+    );
+    setTutorialDismissed(Boolean(data.tutorialDismissed));
     setVictoryAcknowledged(data.victoryAcknowledged);
     setActiveSubModal(null);
     setIsHelpOpen(false);
@@ -426,7 +486,9 @@ export default function App() {
 
   function openScoutModal() {
     if (scoutCandidates.length === 0) {
-      setScoutCandidates(generateScoutCandidates(parties, reputation));
+      setScoutCandidates(
+        generateScoutCandidates(parties, reputation, townLevel)
+      );
     }
     setIsScoutOpen(true);
     sound.playPaperSelect();
@@ -435,7 +497,9 @@ export default function App() {
   function rerollScoutCandidates() {
     if (gold < REROLL_SCOUT_COST) return;
     setGold((g) => g - REROLL_SCOUT_COST);
-    setScoutCandidates(generateScoutCandidates(parties, reputation));
+    setScoutCandidates(
+      generateScoutCandidates(parties, reputation, townLevel)
+    );
     sound.playPaperSelect();
   }
 
@@ -578,7 +642,7 @@ export default function App() {
   }
 
   function swapSelectedQuest() {
-    if (!selectedQuest) return;
+    if (!selectedQuest || selectedQuest.isScenario) return;
     const swapCost = selectedQuest.isTrouble
       ? (selectedQuest.hushCost ?? 90)
       : SWAP_QUEST_COST;
@@ -627,6 +691,9 @@ export default function App() {
       townLevel,
       getTownLevelFromProsperity(nextProsperity)
     );
+    const priorPeak = Math.max(townLevel, highestTownLevel);
+    const nextHighest = Math.max(priorPeak, nextLevel);
+    const gainedTickets = Math.max(0, nextLevel - priorPeak);
     const meta = DEVELOPMENT_SECTOR_META[sector];
     setGold((g) => g - INVEST_TOWN_COST);
     setDevelopment(nextDev);
@@ -640,13 +707,19 @@ export default function App() {
     ];
 
     if (nextLevel > townLevel) {
-      const gainedTickets = nextLevel - townLevel;
       setTownLevel(nextLevel);
-      setFreeRecruitTickets((t) => t + gainedTickets);
+      setHighestTownLevel(nextHighest);
+      setScoutCandidates([]);
+      if (gainedTickets > 0) {
+        setFreeRecruitTickets((t) => t + gainedTickets);
+      }
       const newStage = getTownStage(nextLevel);
       logs.unshift({
         day,
-        message: `投資により街が「${newStage.title}（Lv.${newStage.level}）」へ発展！ パーティー無料招待枠 +${gainedTickets} を獲得。`,
+        message:
+          gainedTickets > 0
+            ? `投資により街が「${newStage.title}（Lv.${newStage.level}）」へ発展！ パーティー無料招待枠 +${gainedTickets} を獲得。`
+            : `投資により街が「${newStage.title}（Lv.${newStage.level}）」へ復興した。`,
         kind: 'growth',
       });
       sound.playLevelUp();
@@ -672,8 +745,10 @@ export default function App() {
       updatedParties,
       nextDevelopment,
       nextTownLevel,
+      nextHighestTownLevel,
       nextReputation,
       nextThreat,
+      newlyCompletedScenarioKeys,
       report,
     } = resolveDayDispatches(
       day,
@@ -683,15 +758,23 @@ export default function App() {
       development,
       townLevel,
       reputation,
-      threat
+      threat,
+      highestTownLevel,
+      completedScenarioKeys
     );
 
     setParties(updatedParties);
     setGold((g) => Math.max(0, g + report.totalGoldDelta));
     setDevelopment(nextDevelopment);
     setTownLevel(nextTownLevel);
+    setHighestTownLevel(nextHighestTownLevel);
     setReputation(nextReputation);
     setThreat(nextThreat);
+    if (newlyCompletedScenarioKeys.length > 0) {
+      setCompletedScenarioKeys((prev) =>
+        Array.from(new Set([...prev, ...newlyCompletedScenarioKeys]))
+      );
+    }
     if (report.freeTicketsGained > 0) {
       setFreeRecruitTickets((t) => t + report.freeTicketsGained);
     }
@@ -702,7 +785,47 @@ export default function App() {
       const stage = getTownStage(report.townLevelAfter);
       newLogs.push({
         day,
-        message: `街が発展し「${stage.title}（Lv.${stage.level}）」へ昇格！ 無料招待枠 +${report.freeTicketsGained} を獲得。`,
+        message:
+          report.freeTicketsGained > 0
+            ? `街が発展し「${stage.title}（Lv.${stage.level}）」へ昇格！ 無料招待枠 +${report.freeTicketsGained} を獲得。`
+            : `街が「${stage.title}（Lv.${stage.level}）」へ復興した。`,
+        kind: 'growth',
+      });
+    } else if (report.townLevelAfter < report.townLevelBefore) {
+      const stage = getTownStage(report.townLevelAfter);
+      newLogs.push({
+        day,
+        message: `【街Lv低下】敵の襲撃により街が「${stage.title}（Lv.${stage.level}）」へ後退した！`,
+        kind: 'warning',
+      });
+    }
+    for (const ev of report.enemyRaidEvents ?? []) {
+      newLogs.push({
+        day,
+        message: `【敵襲】「${ev.enemyTitle}」の${
+          ev.reason === 'ignored' ? '放置' : '討伐失敗'
+        }により、街の発展度が ${ev.prosperityLost} 失われた！`,
+        kind: 'warning',
+      });
+    }
+    for (const title of report.completedScenarioTitles ?? []) {
+      newLogs.push({
+        day,
+        message: `【連続任務達成】「${title}」を完了した。`,
+        kind: 'growth',
+      });
+    }
+    if (report.unlockedBossTitle) {
+      newLogs.push({
+        day,
+        message: `【討伐目標出現】「${report.unlockedBossTitle}」が迫っている！`,
+        kind: 'warning',
+      });
+    }
+    if (report.finalBossDefeated) {
+      newLogs.push({
+        day,
+        message: '【祝・完全討伐】最終ボス「災厄の古龍・イグニヴァル」を討ち果たした！',
         kind: 'growth',
       });
     }
@@ -755,10 +878,17 @@ export default function App() {
         kind: 'warning',
       });
     }
+    for (const eq of report.escalatedQuests ?? []) {
+      newLogs.push({
+        day,
+        message: `【放置悪化】「${eq.title}」の放置により脅威度 +${eq.threatAdded}%・分野発展 -2。`,
+        kind: 'warning',
+      });
+    }
     if (report.returnedPersistentQuests.length > 0) {
       newLogs.push({
         day,
-        message: `失敗により「権力者からの依頼」${report.returnedPersistentQuests.length}件が翌日の依頼束に残された。`,
+        message: `未完・失敗により残留依頼 ${report.returnedPersistentQuests.length}件が翌日の依頼束に残された。`,
         kind: 'warning',
       });
     }
@@ -767,9 +897,12 @@ export default function App() {
     }
 
     const hasLevelOrTown =
+      Boolean(report.finalBossDefeated) ||
       report.townLevelAfter > report.townLevelBefore ||
       report.resolutions.some((r) => r.leveledUp);
     const hasLoss =
+      (report.enemyRaidEvents?.length ?? 0) > 0 ||
+      report.townLevelAfter < report.townLevelBefore ||
       report.reputationDepartures.length > 0 ||
       report.idleUpdates.some((u) => u.departed) ||
       report.resolutions.some((r) => r.outcome === 'wiped_out') ||
@@ -809,20 +942,26 @@ export default function App() {
   function dealNextDayHand(nextDayNumber: number) {
     const capacity = getDailyHandSize(parties.length);
     const carriedMap = new Map<string, Quest>();
-    for (const q of deskQuests) {
-      if (q.isPersistent) carriedMap.set(q.id, q);
+    const carriedSource =
+      dayReport?.updatedCarriedDeskQuests ??
+      deskQuests.filter((q) => q.isPersistent);
+    for (const q of carriedSource) {
+      carriedMap.set(q.id, q);
     }
     for (const q of dayReport?.returnedPersistentQuests ?? []) {
       carriedMap.set(q.id, q);
     }
-    const carriedQuests = Array.from(carriedMap.values()).slice(0, capacity);
+    const carriedQuests = Array.from(carriedMap.values())
+      .sort((a, b) => Number(Boolean(b.isScenario)) - Number(Boolean(a.isScenario)))
+      .slice(0, capacity);
     const freshHand = generateDailyQuestHand(
       nextDayNumber,
       townLevel,
       parties,
       carriedQuests,
       threat,
-      development
+      development,
+      completedScenarioKeys
     );
     setDay(nextDayNumber);
     setDeskQuests(freshHand);
@@ -853,7 +992,10 @@ export default function App() {
       setGameState('GAME_OVER');
       return;
     }
-    if (townLevel >= 5 && !victoryAcknowledged) {
+    const isFinalBossCleared =
+      completedScenarioKeys.includes('ch5_final_boss') ||
+      Boolean(dayReport?.finalBossDefeated);
+    if (isFinalBossCleared && !victoryAcknowledged) {
       setVictoryAcknowledged(true);
       setGameState('VICTORY');
       return;
@@ -937,10 +1079,10 @@ export default function App() {
                   ギルド運営・依頼合成シミュレーション
                 </p>
                 <h1 className="font-display text-2xl font-bold leading-tight text-[#FBF6EE] sm:text-4xl [text-wrap:balance]">
-                  依頼カードを見極めて渡し、小さな開拓村を大都市へ育てよう。
+                  依頼カードを見極めて渡し、街を育てて災厄の古龍を討伐しよう。
                 </h1>
                 <p className="text-sm leading-relaxed text-[#CFC0AE] sm:text-base">
-                  あなたは辺境ギルドの受付担当です。手元の8枚の依頼カードから依頼の気質や長期日程を見抜き、各パーティーの性格と暮らしの余裕に目を配りながら派遣を組み立てましょう。
+                  あなたは辺境ギルドの受付担当です。全5章の連続任務と討伐目標を乗り越えて街を王都級都市へ導き、最終ボス「災厄の古龍・イグニヴァル」の討伐を目指しましょう。
                 </p>
               </div>
 
@@ -1103,7 +1245,7 @@ export default function App() {
                 </button>
                 <span className="text-[#5C4B3C]" aria-hidden="true">·</span>
                 <span
-                  title="街の発展度は下がらない不可逆の成長軸です"
+                  title="街の発展度です。発展で街Lvが上がりますが、ボス敵の放置や討伐失敗で発展度や街Lvが低下することがあります"
                   className="inline-flex items-center gap-1.5 font-mono-tabular text-[#D8CBB9]"
                 >
                   <TrendingUp size={15} className="text-emerald-400" aria-hidden="true" />
@@ -1161,85 +1303,221 @@ export default function App() {
           {/* DESKTOP: Left Sidebar Menu + Right Quest Workspace (Mobile unchanged) */}
           <div className="order-2 flex min-w-0 flex-col gap-3 sm:gap-4 lg:flex-row lg:items-start lg:gap-5">
             <aside
-              aria-label="ギルドメニュー"
-              className="hidden lg:flex lg:w-60 lg:shrink-0 lg:flex-col rounded-xl border border-[#3B2F25] bg-[#1E1712]/95 p-3.5"
+              aria-label="目標とギルドメニュー"
+              className="hidden lg:flex lg:w-64 lg:shrink-0 lg:flex-col lg:gap-3"
             >
-              <h2 className="mb-2.5 border-b border-[#33271E] pb-2 font-display text-sm font-bold text-[#F5EFE6]">
-                ギルドメニュー
-              </h2>
-              <nav className="flex flex-col gap-2">
-                <button
-                  type="button"
-                  onClick={() => setActiveSubModal('town')}
-                  className="flex min-h-[44px] items-center justify-between gap-2 rounded-lg border border-[#3E3126] bg-[#241C16] px-3 text-sm font-medium text-[#F5EFE6] transition-colors hover:border-amber-500/60 hover:bg-[#2E241C]"
-                >
-                  <span className="inline-flex items-center gap-2 whitespace-nowrap">
-                    <Building2 size={16} className="text-amber-400" aria-hidden="true" />
-                    <span>村の様子</span>
+              {/* Current Chapter Objective Card */}
+              <div
+                className={`rounded-xl border p-3.5 ${
+                  activeBossInProgress
+                    ? 'border-red-500/60 bg-[#271515]/95'
+                    : 'border-[#3B2F25] bg-[#1E1712]/95'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2 border-b border-[#33271E] pb-2">
+                  <span className="inline-flex items-center gap-1.5 font-display text-sm font-bold text-[#F5EFE6]">
+                    {activeBossInProgress ? (
+                      <Swords size={15} className="text-red-400" aria-hidden="true" />
+                    ) : scenarioProgress.isCampaignCompleted ? (
+                      <Crown size={15} className="text-amber-300" aria-hidden="true" />
+                    ) : (
+                      <Flag size={15} className="text-emerald-400" aria-hidden="true" />
+                    )}
+                    <span>現在の目標</span>
                   </span>
-                  <span className="font-mono-tabular text-xs text-[#BBA993]">
-                    Lv.{townLevel}
+                  <span className="font-mono-tabular text-[11px] font-semibold text-amber-300">
+                    {scenarioProgress.isCampaignCompleted
+                      ? '全章制覇'
+                      : `第${scenarioProgress.currentChapterDef.chapter}章 / 全5章`}
                   </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveSubModal('guild')}
-                  className="flex min-h-[44px] items-center justify-between gap-2 rounded-lg border border-[#3E3126] bg-[#241C16] px-3 text-sm font-medium text-[#F5EFE6] transition-colors hover:border-amber-500/60 hover:bg-[#2E241C]"
-                >
-                  <span className="inline-flex items-center gap-2 whitespace-nowrap">
-                    <ScrollText size={16} className="text-amber-400" aria-hidden="true" />
-                    <span>ギルド情報</span>
-                  </span>
-                  <span className="font-mono-tabular text-xs text-[#BBA993]">
-                    {day}日目
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveSubModal('party')}
-                  className="flex min-h-[44px] items-center justify-between gap-2 rounded-lg border border-[#3E3126] bg-[#241C16] px-3 text-sm font-medium text-[#F5EFE6] transition-colors hover:border-amber-500/60 hover:bg-[#2E241C]"
-                >
-                  <span className="inline-flex items-center gap-2 whitespace-nowrap">
-                    <Users size={16} className="text-amber-400" aria-hidden="true" />
-                    <span>パーティー情報</span>
-                  </span>
-                  <span
-                    className={`font-mono-tabular text-xs ${
-                      freeRecruitTickets > 0
-                        ? 'font-semibold text-emerald-300'
-                        : 'text-[#BBA993]'
-                    }`}
-                  >
-                    {parties.length}/{currentStage.partyCap}組
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveSubModal('reputation')}
-                  className="flex min-h-[44px] items-center justify-between gap-2 rounded-lg border border-[#3E3126] bg-[#241C16] px-3 text-sm font-medium text-[#F5EFE6] transition-colors hover:border-amber-500/60 hover:bg-[#2E241C]"
-                >
-                  <span className="inline-flex items-center gap-2 whitespace-nowrap">
-                    <Award size={16} className="text-amber-400" aria-hidden="true" />
-                    <span>ギルドの評判</span>
-                  </span>
-                  <span className={`font-mono-tabular text-xs font-semibold ${repRank.colorClass}`}>
-                    {reputation}
-                  </span>
-                </button>
-                <div className="mt-1 border-t border-[#33271E] pt-2">
+                </div>
+                <p className="mt-2 text-xs font-bold leading-snug text-[#F5EFE6]">
+                  {scenarioProgress.currentChapterDef.title}
+                </p>
+                <p className="mt-1 text-[11px] leading-relaxed text-[#C7B6A1]">
+                  {scenarioProgress.currentChapterDef.goalSummary}
+                </p>
+                <div className="mt-2.5 rounded-lg border border-[#3B2F25] bg-[#16110D] px-2.5 py-2 text-[11px] leading-snug">
+                  {scenarioProgress.isCampaignCompleted ? (
+                    <span className="font-semibold text-amber-300">
+                      災厄の古龍を討伐済み · 自由運営中
+                    </span>
+                  ) : scenarioProgress.waitingForTownLevel ? (
+                    <span className="font-semibold text-amber-300">
+                      次の章の条件：街Lv.{scenarioProgress.waitingForTownLevel} に発展させる
+                    </span>
+                  ) : scenarioProgress.isBossUnlocked ? (
+                    <span className="font-semibold text-red-300">
+                      討伐目標出現中：{scenarioProgress.currentChapterDef.enemyName}
+                    </span>
+                  ) : (
+                    <span className="text-emerald-300">
+                      連続任務 {scenarioProgress.completedPrereqCount}/
+                      {scenarioProgress.totalPrereqCount} ·{' '}
+                      {scenarioProgress.activeQuestTemplate?.title}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {/* Tutorial Tip Card (Days 1-6 or active Boss) */}
+              {tutorialTip && (
+                <div className="rounded-xl border border-amber-500/40 bg-[#231B13]/95 p-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="text-xs font-bold text-amber-300">
+                      {tutorialTip.title}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setTutorialDismissed(true)}
+                      aria-label="ヒントを閉じる"
+                      className="rounded p-0.5 text-[#9C8B77] hover:bg-[#31261E] hover:text-white"
+                    >
+                      <X size={13} aria-hidden="true" />
+                    </button>
+                  </div>
+                  <p className="mt-1 text-[11px] leading-relaxed text-[#D8CBB9]">
+                    {tutorialTip.body}
+                  </p>
+                </div>
+              )}
+
+              <div className="rounded-xl border border-[#3B2F25] bg-[#1E1712]/95 p-3.5">
+                <h2 className="mb-2.5 border-b border-[#33271E] pb-2 font-display text-sm font-bold text-[#F5EFE6]">
+                  ギルドメニュー
+                </h2>
+                <nav className="flex flex-col gap-2">
                   <button
                     type="button"
-                    onClick={() => setIsHelpOpen(true)}
-                    className="flex min-h-[42px] w-full items-center gap-2 rounded-lg border border-[#3E3126] bg-[#1B1510] px-3 text-sm font-medium text-[#D8CBB9] transition-colors hover:border-amber-500/50 hover:text-white"
+                    onClick={() => setActiveSubModal('town')}
+                    className="flex min-h-[44px] items-center justify-between gap-2 rounded-lg border border-[#3E3126] bg-[#241C16] px-3 text-sm font-medium text-[#F5EFE6] transition-colors hover:border-amber-500/60 hover:bg-[#2E241C]"
                   >
-                    <HelpCircle size={16} className="text-amber-400" aria-hidden="true" />
-                    <span>遊び方</span>
+                    <span className="inline-flex items-center gap-2 whitespace-nowrap">
+                      <Building2 size={16} className="text-amber-400" aria-hidden="true" />
+                      <span>村の様子</span>
+                    </span>
+                    <span className="font-mono-tabular text-xs text-[#BBA993]">
+                      Lv.{townLevel}
+                    </span>
                   </button>
-                </div>
-              </nav>
+                  <button
+                    type="button"
+                    onClick={() => setActiveSubModal('guild')}
+                    className="flex min-h-[44px] items-center justify-between gap-2 rounded-lg border border-[#3E3126] bg-[#241C16] px-3 text-sm font-medium text-[#F5EFE6] transition-colors hover:border-amber-500/60 hover:bg-[#2E241C]"
+                  >
+                    <span className="inline-flex items-center gap-2 whitespace-nowrap">
+                      <ScrollText size={16} className="text-amber-400" aria-hidden="true" />
+                      <span>ギルド情報</span>
+                    </span>
+                    <span className="font-mono-tabular text-xs text-[#BBA993]">
+                      {day}日目
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveSubModal('party')}
+                    className="flex min-h-[44px] items-center justify-between gap-2 rounded-lg border border-[#3E3126] bg-[#241C16] px-3 text-sm font-medium text-[#F5EFE6] transition-colors hover:border-amber-500/60 hover:bg-[#2E241C]"
+                  >
+                    <span className="inline-flex items-center gap-2 whitespace-nowrap">
+                      <Users size={16} className="text-amber-400" aria-hidden="true" />
+                      <span>パーティー情報</span>
+                    </span>
+                    <span
+                      className={`font-mono-tabular text-xs ${
+                        freeRecruitTickets > 0
+                          ? 'font-semibold text-emerald-300'
+                          : 'text-[#BBA993]'
+                      }`}
+                    >
+                      {parties.length}/{currentStage.partyCap}組
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveSubModal('reputation')}
+                    className="flex min-h-[44px] items-center justify-between gap-2 rounded-lg border border-[#3E3126] bg-[#241C16] px-3 text-sm font-medium text-[#F5EFE6] transition-colors hover:border-amber-500/60 hover:bg-[#2E241C]"
+                  >
+                    <span className="inline-flex items-center gap-2 whitespace-nowrap">
+                      <Award size={16} className="text-amber-400" aria-hidden="true" />
+                      <span>ギルドの評判</span>
+                    </span>
+                    <span className={`font-mono-tabular text-xs font-semibold ${repRank.colorClass}`}>
+                      {reputation}
+                    </span>
+                  </button>
+                  <div className="mt-1 border-t border-[#33271E] pt-2">
+                    <button
+                      type="button"
+                      onClick={() => setIsHelpOpen(true)}
+                      className="flex min-h-[42px] w-full items-center gap-2 rounded-lg border border-[#3E3126] bg-[#1B1510] px-3 text-sm font-medium text-[#D8CBB9] transition-colors hover:border-amber-500/50 hover:text-white"
+                    >
+                      <HelpCircle size={16} className="text-amber-400" aria-hidden="true" />
+                      <span>遊び方</span>
+                    </button>
+                  </div>
+                </nav>
+              </div>
             </aside>
 
             <div className="flex min-w-0 flex-1 flex-col gap-3 sm:gap-4">
+              {/* MOBILE: Compact Scenario Objective & Tutorial Strip */}
+              <div
+                className={`rounded-xl border px-3 py-2 text-xs lg:hidden ${
+                  activeBossInProgress
+                    ? 'border-red-500/55 bg-[#271515]/95'
+                    : 'border-[#3B2F25] bg-[#1E1712]/95'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex min-w-0 items-center gap-1.5 font-bold text-[#F5EFE6]">
+                    {activeBossInProgress ? (
+                      <Swords size={13} className="shrink-0 text-red-400" aria-hidden="true" />
+                    ) : scenarioProgress.isCampaignCompleted ? (
+                      <Crown size={13} className="shrink-0 text-amber-300" aria-hidden="true" />
+                    ) : (
+                      <Flag size={13} className="shrink-0 text-emerald-400" aria-hidden="true" />
+                    )}
+                    <span className="truncate">
+                      {scenarioProgress.currentChapterDef.title}
+                    </span>
+                  </span>
+                  <span className="shrink-0 font-mono-tabular text-[11px] font-semibold text-amber-300">
+                    {scenarioProgress.isCampaignCompleted
+                      ? '全章制覇'
+                      : scenarioProgress.waitingForTownLevel
+                        ? `街Lv.${scenarioProgress.waitingForTownLevel}待ち`
+                        : scenarioProgress.isBossUnlocked
+                          ? '討伐目標'
+                          : `${scenarioProgress.completedPrereqCount}/${scenarioProgress.totalPrereqCount}`}
+                  </span>
+                </div>
+                <p className="mt-1 truncate text-[11px] text-[#D8CBB9]">
+                  {scenarioProgress.isCampaignCompleted
+                    ? '最終ボス討伐済み · ギルド自由運営中'
+                    : scenarioProgress.waitingForTownLevel
+                      ? `次の章の解放条件：街Lv.${scenarioProgress.waitingForTownLevel} に発展させる`
+                      : scenarioProgress.isBossUnlocked
+                        ? `出現中：${scenarioProgress.currentChapterDef.enemyName}（放置・失敗で街発展低下）`
+                        : `次の任務：${scenarioProgress.activeQuestTemplate?.title ?? ''}`}
+                </p>
+                {tutorialTip && (
+                  <div className="mt-1.5 flex items-start justify-between gap-2 border-t border-[#33271E] pt-1.5 text-[11px] text-amber-200/95">
+                    <p className="leading-snug">
+                      <span className="font-bold">{tutorialTip.title}：</span>
+                      {tutorialTip.body}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setTutorialDismissed(true)}
+                      aria-label="ヒントを閉じる"
+                      className="shrink-0 rounded p-0.5 text-[#9C8B77] hover:text-white"
+                    >
+                      <X size={12} aria-hidden="true" />
+                    </button>
+                  </div>
+                )}
+              </div>
+
               {/* QUEST HAND: Fanned Card Deck */}
               <section
                 aria-label="手元の依頼カード"
@@ -1400,17 +1678,85 @@ export default function App() {
             {selectedQuest && (
               <div className="parchment-sheet mx-auto hidden w-full max-w-2xl flex-col justify-between rounded-xl border border-[#C6B193] p-6 shadow-xl lg:flex">
                 <div className="space-y-4">
-                  {selectedQuest.isPersistent && (
-                    <div className="flex items-center justify-between gap-2 rounded-md border border-rose-700/45 bg-rose-900/10 px-3 py-2 text-xs font-semibold text-rose-900">
+                  {selectedQuest.isBoss && (
+                    <div className="flex items-center justify-between gap-2 rounded-md border border-red-700/60 bg-red-900/15 px-3 py-2 text-xs font-semibold text-red-950">
                       <span className="inline-flex items-center gap-1.5">
-                        <Crown size={14} aria-hidden="true" />
-                        <span>権力者からの依頼</span>
+                        <Swords size={14} className="text-red-700" aria-hidden="true" />
+                        <span>
+                          {selectedQuest.scenarioStepLabel ?? '討伐目標（ボス）'}
+                          {selectedQuest.bossTargetLevel
+                            ? ` · 推奨Lv.${selectedQuest.bossTargetLevel}`
+                            : ''}
+                        </span>
                       </span>
-                      <span className="font-normal text-rose-950/90">
-                        翌日や失敗時も手元に残り続けます
+                      <span className="font-mono-tabular font-normal text-red-950">
+                        放置・失敗で街発展 -{selectedQuest.bossTownDamage ?? 150}（街Lv低下恐れ）
                       </span>
                     </div>
                   )}
+
+                  {selectedQuest.isScenario && !selectedQuest.isBoss && (
+                    <div className="flex items-center justify-between gap-2 rounded-md border border-emerald-700/50 bg-emerald-900/10 px-3 py-2 text-xs font-semibold text-emerald-950">
+                      <span className="inline-flex items-center gap-1.5">
+                        <Flag size={14} className="text-emerald-700" aria-hidden="true" />
+                        <span>{selectedQuest.scenarioStepLabel ?? '連続任務'}</span>
+                      </span>
+                      <span className="font-normal text-emerald-950/90">
+                        達成で章の討伐目標へ近づきます
+                      </span>
+                    </div>
+                  )}
+
+                  {!selectedQuest.isScenario && selectedQuest.isPersistent && (() => {
+                    const sector =
+                      selectedQuest.persistenceSector ??
+                      QUEST_CATEGORY_META[selectedQuest.category].sector;
+                    const sectorMeta = DEVELOPMENT_SECTOR_META[sector];
+                    const kind = selectedQuest.persistenceKind ?? 'patron';
+                    const bannerStyle =
+                      kind === 'escalating'
+                        ? 'border-rose-700/55 bg-rose-900/15 text-rose-950'
+                        : kind === 'recurring'
+                          ? 'border-sky-700/45 bg-sky-900/10 text-sky-950'
+                          : 'border-purple-700/45 bg-purple-900/10 text-purple-950';
+                    const reasonText =
+                      selectedQuest.persistenceReason ??
+                      (kind === 'escalating'
+                        ? sectorMeta.escalatingReason
+                        : kind === 'recurring'
+                          ? sectorMeta.recurringReason
+                          : sectorMeta.patronReason);
+                    return (
+                      <div className={`space-y-1 rounded-md border px-3 py-2 text-xs ${bannerStyle}`}>
+                        <div className="flex items-center justify-between gap-2 font-semibold">
+                          <span className="inline-flex items-center gap-1.5">
+                            {kind === 'escalating' ? (
+                              <Flame size={14} className="text-rose-700" aria-hidden="true" />
+                            ) : kind === 'recurring' ? (
+                              <Repeat size={14} className="text-sky-700" aria-hidden="true" />
+                            ) : (
+                              <Crown size={14} className="text-purple-700" aria-hidden="true" />
+                            )}
+                            <span>
+                              {kind === 'escalating'
+                                ? `放置悪化 · ${selectedQuest.boardDaysStayed ?? 1}日目（${sectorMeta.label}）`
+                                : kind === 'recurring'
+                                  ? `連日再掲 · ${selectedQuest.boardDaysStayed ?? 1}/${selectedQuest.maxBoardDays ?? 3}日目（${sectorMeta.label}）`
+                                  : `有力者からの依頼（${sectorMeta.label}）`}
+                            </span>
+                          </span>
+                          <span className="font-mono-tabular font-normal opacity-90">
+                            {kind === 'escalating'
+                              ? '放置で翌日さらに悪化'
+                              : kind === 'recurring'
+                                ? `最大${selectedQuest.maxBoardDays ?? 3}日間掲示`
+                                : '完了・差替まで継続'}
+                          </span>
+                        </div>
+                        <p className="text-[11px] leading-snug opacity-90">{reasonText}</p>
+                      </div>
+                    );
+                  })()}
 
                   {selectedQuest.isTrouble && (
                     <div className="flex items-center justify-between gap-2 rounded-md border border-orange-700/50 bg-orange-900/15 px-3 py-2 text-xs font-semibold text-orange-950">
@@ -1476,6 +1822,21 @@ export default function App() {
                     <p className="mt-1.5 text-xs leading-relaxed text-[#463628]">
                       {selectedQuest.hint}（{ELEMENT_INFO[selectedQuest.weakness].specialty}）
                     </p>
+                    {(() => {
+                      const primarySector = QUEST_CATEGORY_META[selectedQuest.category].sector;
+                      const meta = DEVELOPMENT_SECTOR_META[primarySector];
+                      const boostMeta = DEVELOPMENT_SECTOR_META[meta.rippleBoostSector];
+                      const strainMeta = DEVELOPMENT_SECTOR_META[meta.rippleStrainSector];
+                      return (
+                        <p className="mt-1.5 border-t border-[#D3C2A8]/80 pt-1.5 text-[11px] text-[#5E4D3E]">
+                          発展波及: <strong className="text-[#2E2218]">{meta.label}++</strong>
+                          {' · '}
+                          <span className="text-emerald-800">{boostMeta.label}+</span>
+                          {' · '}
+                          <span className="text-rose-800">{strainMeta.label}-</span>
+                        </p>
+                      );
+                    })()}
                   </div>
 
                   <div className="grid grid-cols-3 gap-3 border-y border-[#D3C2A8] py-3 text-center">
@@ -1513,11 +1874,15 @@ export default function App() {
                   return (
                     <div className="mt-4 space-y-2.5 border-t border-[#D3C2A8] pt-3">
                       <p className="text-xs text-[#5E4D3E]">
-                        {selectedQuest.isTrouble
-                          ? '契約パーティーへ割り振るか、高額なもみ消し費で別件へ差し替えられます'
-                          : selectedQuest.isPersistent
-                            ? '権力者からの依頼は契約パーティーへ任せるか、「他の依頼を探す」でのみ回避できます'
-                            : '契約パーティーへ依頼するか、資金を払って別の依頼書と入れ替えられます'}
+                        {selectedQuest.isBoss
+                          ? '討伐目標のボスは単独パーティーでのみ出撃でき、放置や失敗で街の発展が損なわれます'
+                          : selectedQuest.isScenario
+                            ? 'シナリオの連続任務は差し替えできません。達成して次の目標を解放しましょう'
+                            : selectedQuest.isTrouble
+                              ? '契約パーティーへ割り振るか、高額なもみ消し費で別件へ差し替えられます'
+                              : selectedQuest.isPersistent
+                                ? '権力者からの依頼は契約パーティーへ任せるか、「他の依頼を探す」でのみ回避できます'
+                                : '契約パーティーへ依頼するか、資金を払って別の依頼書と入れ替えられます'}
                       </p>
                       <div className="flex flex-col gap-2">
                         <button
@@ -1533,7 +1898,7 @@ export default function App() {
                         </button>
                         <button
                           type="button"
-                          disabled={gold < swapCost}
+                          disabled={Boolean(selectedQuest.isScenario) || gold < swapCost}
                           onClick={swapSelectedQuest}
                           className={`inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-md border px-3 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45 whitespace-nowrap ${
                             selectedQuest.isTrouble
@@ -1543,9 +1908,11 @@ export default function App() {
                         >
                           <RefreshCw size={13} aria-hidden="true" />
                           <span>
-                            {selectedQuest.isTrouble
-                              ? `もみ消し費で別件へ（${swapCost}G）`
-                              : `他の依頼を探す（${swapCost}G）`}
+                            {selectedQuest.isScenario
+                              ? '重要任務のため差し替え不可'
+                              : selectedQuest.isTrouble
+                                ? `もみ消し費で別件へ（${swapCost}G）`
+                                : `他の依頼を探す（${swapCost}G）`}
                           </span>
                         </button>
                       </div>
@@ -1839,10 +2206,10 @@ export default function App() {
             <div className="flex-1 space-y-4 overflow-y-auto overscroll-contain p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] text-sm leading-relaxed text-[#DDD0BF] desk-scroll sm:p-6">
               <div>
                 <h3 className="font-semibold text-amber-300">
-                  1. 不可逆の「街の発展度」と上下する「ギルドの評判」
+                  1. 街の発展度・敵襲による「街Lv低下」と「ギルドの評判」
                 </h3>
                 <p className="mt-1 text-xs">
-                  街の発展度は下がらない成長軸で、街Lvが上がるたびに「パーティー無料招待枠」が1回付与されます。一方「ギルドの評判」は任務成功で上がり、失敗・全軍未派遣・高脅威・手切れ金なしの契約解除で低下します。評判が各部隊の要求評判を下回ると確率で離脱します。
+                  街Lvが初めて上がるたびに「パーティー無料招待枠」が1回付与されます。ただし各章の「討伐目標（ボス）」を放置したり討伐に失敗したりすると、街の発展度が削られ街Lvが下がる危険があります。一方「ギルドの評判」は任務成功で上がり、失敗・全軍未派遣・高脅威・手切れ金なしの契約解除で低下します。
                 </p>
               </div>
               <div>
@@ -1863,10 +2230,18 @@ export default function App() {
               </div>
               <div>
                 <h3 className="font-semibold text-amber-300">
-                  4. 手元8枚の運用と「権力者からの依頼」
+                  4. 全5章の連続任務・ボス討伐と「最終ボス」
                 </h3>
                 <p className="mt-1 text-xs">
-                  パーティーへ渡したカードは手元の束から減り、「戻す」で束へ戻せます。約5%で現れる「権力者からの依頼」は翌日・失敗時も残り続け、「他の依頼を探す（25G）」でのみ回避できます。
+                  各章の連続任務（緑枠）を順番に達成すると、その章の「討伐目標（赤枠ボス）」が出現します。ボス戦は1部隊での単独出撃となり、第5章の最終ボス「災厄の古龍・イグニヴァル」を討伐するとゲームクリアです。最高Lv.8の部隊なら気質を問わず90%以上の勝率で討伐できます。
+                </p>
+              </div>
+              <div>
+                <h3 className="font-semibold text-amber-300">
+                  5. 街の投資バランスと「連日再掲・放置悪化」の依頼
+                </h3>
+                <p className="mt-1 text-xs">
+                  発展した分野ほどその系統の正規依頼が集まりやすくなり、報酬にもわずかな上乗せが付きます。反対に「村の様子」のグラフで平均より遅れている分野ほど、ボードに残り続ける「連日再掲（青枠）」や放置で難易度・脅威度が上がる「放置悪化（赤紫枠）」「町の厄介ごと」が発生しやすくなります。
                 </p>
               </div>
             </div>
@@ -1884,16 +2259,16 @@ export default function App() {
         >
           <div className="w-full max-w-lg overflow-hidden rounded-xl border border-amber-500/50 bg-[#211A15] p-6 text-center text-[#F5EFE6] shadow-2xl">
             <p className="text-xs font-mono-tabular text-amber-300">
-              達成 · {day}日目
+              最終目標達成 · {day}日目
             </p>
             <h2
               id="victory-modal-title"
               className="mt-1 font-display text-2xl font-bold text-amber-200"
             >
-              「王都級ギルド都市」へ発展しました！
+              「災厄の古龍・イグニヴァル」を討伐しました！
             </h2>
             <p className="mt-3 text-sm leading-relaxed text-[#D8CBB9]">
-              小さな開拓村から始まったギルドは、あなたの的確な采配によって大陸随一の冒険者拠点へと成長しました。
+              小さな開拓村から始まったギルドは、あなたの的確な采配によって王都級都市へと成長し、ついに大陸を脅かす古龍を打ち倒しました！
             </p>
             <div className="mt-5 grid grid-cols-3 gap-3 rounded-lg border border-[#3A2E24] bg-[#19130F] p-3 font-mono-tabular text-xs">
               <div>

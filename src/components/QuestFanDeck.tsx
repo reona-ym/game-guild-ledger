@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Crown } from 'lucide-react';
+import { AlertTriangle, Crown, Flag, Flame, Repeat, Swords } from 'lucide-react';
 import { Quest } from '../types/game';
 import { DifficultyStars, ElementSymbol } from './AttributeIcon';
 
@@ -56,19 +56,17 @@ export function QuestFanDeck({
 
   const safeSpan = Math.max(cardWidth, containerWidth - 14);
   const maxRegularStep = isWide ? 62 : 42;
-  const minRegularStep = isWide ? 36 : 24;
+  const minRegularStep = isWide ? 22 : 11;
 
   // Give the card immediately to the right of the selected card full clearance so it stays easy to tap
   const stepAfterSelected = hasRightNeighbor ? cardWidth + (isWide ? 6 : 2) : 0;
   const otherGapCount = Math.max(0, n - 1 - (hasRightNeighbor ? 1 : 0));
+  const availableForRegular = safeSpan - cardWidth - stepAfterSelected;
   const regularStep =
     otherGapCount > 0
       ? Math.max(
           minRegularStep,
-          Math.min(
-            maxRegularStep,
-            Math.floor((safeSpan - cardWidth - stepAfterSelected) / otherGapCount)
-          )
+          Math.min(maxRegularStep, Math.floor(availableForRegular / otherGapCount))
         )
       : 0;
 
@@ -111,25 +109,56 @@ export function QuestFanDeck({
           const xPx = xPositions[index] ?? 0;
           const yPx = baseTop + arcDrop - (isSelected ? selectedLift : 0);
 
+          const isEscalating =
+            !q.isScenario && q.isPersistent && q.persistenceKind === 'escalating';
+          const isRecurring =
+            !q.isScenario && q.isPersistent && q.persistenceKind === 'recurring';
+          const isPatron =
+            !q.isScenario && q.isPersistent && !isEscalating && !isRecurring;
+
           const surfaceClass = isSelected
-            ? q.isPersistent
-              ? 'parchment-sheet border-rose-600 shadow-[0_14px_28px_rgba(0,0,0,0.62)]'
-              : q.isTrouble
-                ? 'parchment-sheet border-orange-600 shadow-[0_14px_28px_rgba(0,0,0,0.62)]'
-                : 'parchment-sheet border-amber-300 shadow-[0_14px_28px_rgba(0,0,0,0.62)]'
-            : q.isPersistent
-              ? 'border-rose-400/85 bg-[#4D252C] text-[#FAF2E8] shadow-[0_6px_14px_rgba(0,0,0,0.45)] hover:border-rose-300 hover:bg-[#582B33]'
-              : q.isTrouble
-                ? 'border-orange-400/85 bg-[#4F2F1B] text-[#FAF2E8] shadow-[0_6px_14px_rgba(0,0,0,0.45)] hover:border-orange-300 hover:bg-[#5A3620]'
-                : 'border-[#8D765F] bg-[#3E3228] text-[#FAF2E8] shadow-[0_6px_14px_rgba(0,0,0,0.45)] hover:border-amber-300/80 hover:bg-[#493B2F]';
+            ? q.isBoss
+              ? 'parchment-sheet border-red-600 shadow-[0_14px_28px_rgba(0,0,0,0.62)]'
+              : q.isScenario
+                ? 'parchment-sheet border-emerald-600 shadow-[0_14px_28px_rgba(0,0,0,0.62)]'
+                : isEscalating
+                  ? 'parchment-sheet border-rose-600 shadow-[0_14px_28px_rgba(0,0,0,0.62)]'
+                  : isRecurring
+                    ? 'parchment-sheet border-sky-600 shadow-[0_14px_28px_rgba(0,0,0,0.62)]'
+                    : isPatron
+                      ? 'parchment-sheet border-purple-600 shadow-[0_14px_28px_rgba(0,0,0,0.62)]'
+                      : q.isTrouble
+                        ? 'parchment-sheet border-orange-600 shadow-[0_14px_28px_rgba(0,0,0,0.62)]'
+                        : 'parchment-sheet border-amber-300 shadow-[0_14px_28px_rgba(0,0,0,0.62)]'
+            : q.isBoss
+              ? 'border-red-400/90 bg-[#521A1A] text-[#FAF2E8] shadow-[0_6px_14px_rgba(0,0,0,0.45)] hover:border-red-300 hover:bg-[#5E1F1F]'
+              : q.isScenario
+                ? 'border-emerald-400/85 bg-[#1D3E32] text-[#FAF2E8] shadow-[0_6px_14px_rgba(0,0,0,0.45)] hover:border-emerald-300 hover:bg-[#234A3C]'
+                : isEscalating
+                  ? 'border-rose-400/85 bg-[#4D2227] text-[#FAF2E8] shadow-[0_6px_14px_rgba(0,0,0,0.45)] hover:border-rose-300 hover:bg-[#58282E]'
+                  : isRecurring
+                    ? 'border-sky-400/80 bg-[#1B3344] text-[#FAF2E8] shadow-[0_6px_14px_rgba(0,0,0,0.45)] hover:border-sky-300 hover:bg-[#213D52]'
+                    : isPatron
+                      ? 'border-purple-400/80 bg-[#3B2447] text-[#FAF2E8] shadow-[0_6px_14px_rgba(0,0,0,0.45)] hover:border-purple-300 hover:bg-[#462B54]'
+                      : q.isTrouble
+                        ? 'border-orange-400/85 bg-[#4F2F1B] text-[#FAF2E8] shadow-[0_6px_14px_rgba(0,0,0,0.45)] hover:border-orange-300 hover:bg-[#5A3620]'
+                        : 'border-[#8D765F] bg-[#3E3228] text-[#FAF2E8] shadow-[0_6px_14px_rgba(0,0,0,0.45)] hover:border-amber-300/80 hover:bg-[#493B2F]';
 
           const innerFrameClass = isSelected
             ? 'border-[#CBB89C]/75'
-            : q.isPersistent
-              ? 'border-rose-300/35'
-              : q.isTrouble
-                ? 'border-orange-300/35'
-                : 'border-[#A88F75]/35';
+            : q.isBoss
+              ? 'border-red-300/40'
+              : q.isScenario
+                ? 'border-emerald-300/35'
+                : isEscalating
+                  ? 'border-rose-300/35'
+                  : isRecurring
+                    ? 'border-sky-300/35'
+                    : isPatron
+                      ? 'border-purple-300/35'
+                      : q.isTrouble
+                        ? 'border-orange-300/35'
+                        : 'border-[#A88F75]/35';
 
           return (
             <button
@@ -159,7 +188,7 @@ export function QuestFanDeck({
               />
 
               {/* Top Icon Row: Horizontal when uncovered/selected, Vertical in left edge when overlapped */}
-              <div className="relative z-10 flex items-start justify-between">
+              <div className="relative z-10 flex items-start justify-between gap-1">
                 <div
                   className={
                     isCovered
@@ -173,11 +202,39 @@ export function QuestFanDeck({
                     showLabel={false}
                     variant={isSelected ? 'parchment' : 'dark'}
                   />
-                  {q.isPersistent && (
-                    <Crown
+                  {q.isBoss && (
+                    <Swords
+                      size={isWide ? 15 : 13}
+                      className={isSelected ? 'text-red-700' : 'text-red-200'}
+                      aria-label="討伐目標（ボス）"
+                    />
+                  )}
+                  {!q.isBoss && q.isScenario && (
+                    <Flag
+                      size={isWide ? 15 : 13}
+                      className={isSelected ? 'text-emerald-800' : 'text-emerald-200'}
+                      aria-label="連続任務"
+                    />
+                  )}
+                  {isEscalating && (
+                    <Flame
                       size={isWide ? 15 : 13}
                       className={isSelected ? 'text-rose-700' : 'text-rose-200'}
-                      aria-label="権力者からの依頼"
+                      aria-label="放置悪化依頼"
+                    />
+                  )}
+                  {isRecurring && (
+                    <Repeat
+                      size={isWide ? 15 : 13}
+                      className={isSelected ? 'text-sky-700' : 'text-sky-200'}
+                      aria-label="連日再掲依頼"
+                    />
+                  )}
+                  {isPatron && (
+                    <Crown
+                      size={isWide ? 15 : 13}
+                      className={isSelected ? 'text-purple-700' : 'text-purple-200'}
+                      aria-label="有力者からの依頼"
                     />
                   )}
                   {!q.isPersistent && q.isTrouble && (
@@ -188,6 +245,30 @@ export function QuestFanDeck({
                     />
                   )}
                 </div>
+
+                {!isCovered && !q.isScenario && q.isPersistent && (
+                  <span
+                    className={`font-mono-tabular text-[9px] font-bold leading-none sm:text-[10px] ${
+                      isSelected
+                        ? isEscalating
+                          ? 'text-rose-700'
+                          : isRecurring
+                            ? 'text-sky-800'
+                            : 'text-purple-800'
+                        : isEscalating
+                          ? 'text-rose-200'
+                          : isRecurring
+                            ? 'text-sky-200'
+                            : 'text-purple-200'
+                    }`}
+                  >
+                    {isEscalating
+                      ? `悪化${q.boardDaysStayed ?? 1}日`
+                      : isRecurring
+                        ? `再掲${q.boardDaysStayed ?? 1}/${q.maxBoardDays ?? 3}`
+                        : '指名'}
+                  </span>
+                )}
               </div>
 
               {/* Card Body: Visible on Selected Card and Uncovered Rightmost Card */}

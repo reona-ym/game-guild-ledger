@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import {
   DEVELOPMENT_SECTOR_META,
+  ELEMENT_INFO,
   TOWN_STAGES,
 } from '../data/guildData';
 import { DevelopmentSector, TownDevelopment } from '../types/game';
@@ -164,103 +165,168 @@ export function TownModal({
               </div>
             </div>
 
-            {/* Overall Town Level Progress + Drill-down Button */}
-            <div className="rounded-lg border border-[#3A2E24] bg-[#19130F] p-2 space-y-1.5 sm:p-3 sm:space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="text-[10px] text-[#9E8C77] sm:text-[11px]">村の総合発展度</p>
-                  <p className="font-mono-tabular text-xs font-bold text-amber-300 sm:text-sm">
-                    {nextStage
-                      ? `${prosperity} / ${stageTarget} (${Math.max(0, stageTarget - prosperity)})`
-                      : `${prosperity} · 最高発展段階`}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setView('stages')}
-                  className="inline-flex min-h-[34px] items-center gap-1 rounded-md border border-[#4A3B2F] bg-[#241C16] px-2.5 text-[11px] font-semibold text-[#F5EFE6] transition-colors hover:border-amber-500/60 hover:bg-[#2F241C] whitespace-nowrap shrink-0"
-                >
-                  <span>発展段階一覧</span>
-                  <ChevronRight size={13} className="text-amber-400" aria-hidden="true" />
-                </button>
-              </div>
+            {/* Overall Town Level Progress + Compact 6-Sector Gauge Graph */}
+            {(() => {
+              const maxSectorValue = Math.max(
+                100,
+                ...SECTOR_ORDER.map((s) => development[s])
+              );
+              const avgSectorValue = Math.round(
+                SECTOR_ORDER.reduce((sum, s) => sum + development[s], 0) /
+                  SECTOR_ORDER.length
+              );
+              const avgMarkerPct = Math.min(
+                98,
+                Math.max(2, Math.round((avgSectorValue / maxSectorValue) * 100))
+              );
 
-              <div className="h-1.5 w-full overflow-hidden rounded-sm bg-[#2E241C] sm:h-2">
-                <div
-                  className="h-full bg-amber-500 transition-transform duration-300"
-                  style={{ width: `${progressPct}%` }}
-                />
-              </div>
-
-              <p className="truncate text-[10px] text-[#BBA993] sm:text-[11px]">
-                {currentStage.unlockNote}
-              </p>
-            </div>
-
-            {/* Subdivided 6 Element-Linked Development Axes (2x3 Compact Mobile Grid) */}
-            <div className="rounded-lg border border-[#3A2E24] bg-[#19130F] p-2 space-y-1.5 sm:p-3 sm:space-y-2">
-              <div className="flex items-center justify-between gap-2 border-b border-[#2D231B] pb-1 text-[11px]">
-                <span className="font-semibold text-[#E8DBC9]">
-                  分野別発展と投資（各+{investProsperityGain}）
-                </span>
-                <span className="inline-flex items-center gap-1 font-mono-tabular font-semibold text-amber-300 shrink-0">
-                  <Coins size={12} aria-hidden="true" />
-                  <span>所持 {gold} G</span>
-                </span>
-              </div>
-
-              <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 sm:gap-2">
-                {SECTOR_ORDER.map((sector) => {
-                  const meta = DEVELOPMENT_SECTOR_META[sector];
-                  const value = development[sector];
-                  const questShare = sharesPct[meta.targetCategory];
-
-                  return (
-                    <div
-                      key={sector}
-                      className="flex flex-col justify-between gap-1 rounded-md border border-[#2D231B] bg-[#140F0C] p-1.5 sm:p-2"
-                    >
-                      <div className="space-y-0.5">
-                        <div className="flex items-center justify-between gap-1">
-                          <span className="inline-flex min-w-0 items-center gap-1">
-                            <ElementSymbol element={sector} size={13} showLabel={false} />
-                            <span className="truncate text-[11px] font-semibold text-[#F5EFE6]">
-                              {meta.label}
-                            </span>
-                          </span>
-                          <span className="font-mono-tabular text-xs font-bold text-amber-300 shrink-0">
-                            {value}
-                          </span>
-                        </div>
-                        <div className="flex items-center justify-between gap-1 text-[10px] text-[#A89681]">
-                          <span className="truncate">{meta.effectShort}</span>
-                          <span className="font-mono-tabular shrink-0">
-                            {questShare}%
-                          </span>
-                        </div>
+              return (
+                <>
+                  <div className="rounded-lg border border-[#3A2E24] bg-[#19130F] p-2.5 space-y-2 sm:p-3.5 sm:space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="text-[10px] text-[#9E8C77] sm:text-[11px]">
+                          村の総合発展度
+                        </p>
+                        <p className="font-mono-tabular text-xs font-bold text-amber-300 sm:text-sm">
+                          {nextStage
+                            ? `${prosperity} / ${stageTarget} (${Math.max(0, stageTarget - prosperity)})`
+                            : `${prosperity} · 最高発展段階`}
+                        </p>
                       </div>
-
                       <button
                         type="button"
-                        disabled={gold < investCost}
-                        onClick={() => onInvestSector(sector)}
-                        title={meta.effectText}
-                        className="inline-flex h-7 w-full items-center justify-center rounded-md bg-amber-600 px-2 text-[11px] font-semibold text-white transition-colors hover:bg-amber-500 disabled:cursor-not-allowed disabled:bg-[#352A21] disabled:text-[#8E7D6A] sm:h-8 whitespace-nowrap"
+                        onClick={() => setView('stages')}
+                        className="inline-flex min-h-[36px] items-center gap-1 rounded-md border border-[#4A3B2F] bg-[#241C16] px-2.5 text-[11px] font-semibold text-[#F5EFE6] transition-colors hover:border-amber-500/60 hover:bg-[#2F241C] whitespace-nowrap shrink-0"
                       >
-                        {meta.investLabel} {investCost}G
+                        <span>発展段階一覧</span>
+                        <ChevronRight size={13} className="text-amber-400" aria-hidden="true" />
                       </button>
                     </div>
-                  );
-                })}
-              </div>
-            </div>
+
+                    <div className="h-1.5 w-full overflow-hidden rounded-sm bg-[#2E241C] sm:h-2">
+                      <div
+                        className="h-full bg-amber-500 transition-[width] duration-200"
+                        style={{ width: `${progressPct}%` }}
+                      />
+                    </div>
+
+                    <p className="truncate text-[10px] text-[#BBA993] sm:text-[11px]">
+                      {currentStage.unlockNote}
+                    </p>
+
+                    {/* Gauge-only 6-sector horizontal bar chart: left = icon only, right = gauge only */}
+                    <div
+                      className="space-y-1.5 border-t border-[#2D231B] pt-2"
+                      aria-label="分野別発展度グラフ"
+                    >
+                      {SECTOR_ORDER.map((sector) => {
+                        const meta = DEVELOPMENT_SECTOR_META[sector];
+                        const elemInfo = ELEMENT_INFO[sector];
+                        const value = development[sector];
+                        const questShare = sharesPct[meta.targetCategory];
+                        const barPct = Math.max(
+                          3,
+                          Math.min(100, Math.round((value / maxSectorValue) * 100))
+                        );
+
+                        return (
+                          <div
+                            key={sector}
+                            className="flex items-center gap-2.5"
+                            title={`${meta.label}: ${value}（平均 ${avgSectorValue} · 依頼率 ${questShare}%）`}
+                          >
+                            <span className="flex w-5 shrink-0 items-center justify-center">
+                              <ElementSymbol
+                                element={sector}
+                                size={15}
+                                showLabel={false}
+                              />
+                            </span>
+                            <div
+                              className="relative h-3 flex-1 overflow-hidden rounded-sm border border-[#32261C] bg-[#241B14] sm:h-3.5"
+                              role="progressbar"
+                              aria-label={`${meta.label}の発展度 ${value}`}
+                              aria-valuenow={value}
+                              aria-valuemin={0}
+                              aria-valuemax={maxSectorValue}
+                            >
+                              <div
+                                className="h-full transition-[width] duration-200"
+                                style={{
+                                  width: `${barPct}%`,
+                                  backgroundColor: elemInfo.colorHex,
+                                }}
+                              />
+                              <div
+                                className="pointer-events-none absolute inset-y-0 w-px bg-amber-200/75"
+                                style={{ left: `${avgMarkerPct}%` }}
+                              />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Sector Investment Buttons Below the Gauges */}
+                  <div className="rounded-lg border border-[#3A2E24] bg-[#19130F] p-2.5 space-y-2 sm:p-3.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                      <span className="font-semibold text-[#E8DBC9]">
+                        分野別投資（各 +{investProsperityGain}）
+                      </span>
+                      <span className="inline-flex items-center gap-1 font-mono-tabular font-semibold text-amber-300 shrink-0">
+                        <Coins size={12} aria-hidden="true" />
+                        <span>所持 {gold} G</span>
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 sm:gap-2">
+                      {SECTOR_ORDER.map((sector) => {
+                        const meta = DEVELOPMENT_SECTOR_META[sector];
+                        const value = development[sector];
+
+                        const questShare = sharesPct[meta.targetCategory];
+
+                        return (
+                          <button
+                            key={sector}
+                            type="button"
+                            disabled={gold < investCost}
+                            onClick={() => onInvestSector(sector)}
+                            title={`${meta.label}（現在 ${value} · 依頼率 ${questShare}%）· ${meta.effectText}`}
+                            className="inline-flex min-h-[40px] items-center justify-between gap-1.5 rounded-md border border-amber-500/35 bg-amber-600 px-2.5 text-xs font-semibold text-white transition-colors hover:bg-amber-500 disabled:cursor-not-allowed disabled:border-[#3A2E24] disabled:bg-[#2A211A] disabled:text-[#8E7D6A] sm:min-h-[38px] whitespace-nowrap"
+                          >
+                            <span className="inline-flex min-w-0 items-center gap-1.5">
+                              <ElementSymbol
+                                element={sector}
+                                size={13}
+                                showLabel={false}
+                              />
+                              <span className="truncate">{meta.investLabel}</span>
+                            </span>
+                            <span className="font-mono-tabular text-[11px] opacity-90 shrink-0">
+                              {investCost}G
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <p className="text-[10px] leading-relaxed text-[#9E8C77]">
+                      縦線は6分野の平均です。伸ばした分野ほど正規依頼が増え報酬も微増し、平均未満の分野ほど「連日再掲」「放置悪化」「厄介ごと」が湧きやすくなります。
+                    </p>
+                  </div>
+                </>
+              );
+            })()}
           </div>
         ) : (
           <div className="flex-1 space-y-3 overflow-y-auto overscroll-contain p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] desk-scroll sm:p-5">
             <div className="rounded-lg border border-[#3A2E24] bg-[#19130F] p-3 text-xs text-[#D8CBB9]">
               現在：<strong className="text-amber-300">Lv.{townLevel} {currentStage.title}</strong>（総合発展度 {prosperity}）
               <p className="mt-1 text-[11px] text-[#9E8C77]">
-                6分野（防衛・城壁／学術・観測／街道・駅伝／開墾・作物／神殿・救護／治安・衛兵）の合計発展度が節目に達すると街ランクが上がり、パーティー無料招待枠が+1されます。
+                6分野（武備・討伐拠点／学術・観測院／街道・駅伝網／開墾・鉱山組合／神殿・救護院／諜報・治安局）の合計発展度が節目に達すると街ランクが上がります。ただしボス等の強敵を放置・失敗すると発展度や街ランクが低下することがあります。
               </p>
             </div>
 

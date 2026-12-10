@@ -6,6 +6,8 @@ export type DevelopmentSector = ElementType;
 
 export type TownDevelopment = Record<ElementType, number>;
 
+export type PersistenceKind = 'patron' | 'recurring' | 'escalating';
+
 export type GameState =
   | 'TITLE_MENU'
   | 'PLAYING'
@@ -42,12 +44,34 @@ export interface Quest {
   rewardProsperity: number;
   rewardExp: number;
   isPersistent?: boolean;
+  persistenceKind?: PersistenceKind;
+  persistenceSector?: DevelopmentSector;
+  persistenceReason?: string;
+  boardDaysStayed?: number;
+  maxBoardDays?: number;
   isTrouble?: boolean;
   troubleThreatValue?: number;
   hushCost?: number;
+  isScenario?: boolean;
+  scenarioChapter?: number;
+  scenarioKey?: string;
+  scenarioStepLabel?: string;
+  isBoss?: boolean;
+  isFinalBoss?: boolean;
+  bossTargetLevel?: number;
+  bossTownDamage?: number;
   successLogs: [string, string, string];
   failureLogs: [string, string, string];
   ongoingLogs: [string, string, string];
+}
+
+export interface ScenarioChapterSummary {
+  chapter: number;
+  requiredTownLevel: number;
+  title: string;
+  goalSummary: string;
+  enemyName: string;
+  enemySubtitle: string;
 }
 
 export type PartyCondition = 'ready' | 'injured' | 'on_mission';
@@ -146,6 +170,13 @@ export interface ReputationDepartureUpdate {
   requiredReputation: number;
 }
 
+export interface EnemyRaidEvent {
+  enemyTitle: string;
+  reason: 'ignored' | 'failed';
+  prosperityLost: number;
+  townLevelDropped: boolean;
+}
+
 export interface DayReport {
   day: number;
   receptionistNote: string;
@@ -174,6 +205,20 @@ export interface DayReport {
   totalGoldDelta: number;
   totalProsperityDelta: number;
   developmentDeltas: TownDevelopment;
+  enemyRaidEvents?: EnemyRaidEvent[];
+  totalProsperityLost?: number;
+  completedScenarioTitles?: string[];
+  unlockedBossTitle?: string | null;
+  finalBossDefeated?: boolean;
+  updatedCarriedDeskQuests?: Quest[];
+  escalatedQuests?: {
+    title: string;
+    sector: DevelopmentSector;
+    boardDaysStayed: number;
+    threatAdded: number;
+    difficultyIncreased: boolean;
+  }[];
+  expiredRecurringCount?: number;
 }
 
 export interface ChronicleEntry {

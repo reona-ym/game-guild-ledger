@@ -4,7 +4,7 @@ export function getBaseSuccessRate(diffGap: number): number {
   if (diffGap <= -2) return 99;
   if (diffGap === -1) return 95;
   if (diffGap === 0) return 90;
-  if (diffGap === 1) return 55;
+  if (diffGap === 1) return 56;
   if (diffGap === 2) return 30;
   if (diffGap === 3) return 15;
   return 7;
@@ -17,20 +17,20 @@ export function getSynthesisBatchBonus(questCount: number): number {
 }
 
 export const EXP_TO_NEXT: Record<number, number> = {
-  1: 280,
-  2: 650,
-  3: 1300,
-  4: 2200,
-  5: 3500,
-  6: 5200,
-  7: 7400,
+  1: 200,
+  2: 480,
+  3: 950,
+  4: 1700,
+  5: 2800,
+  6: 4200,
+  7: 5800,
 };
 
 export const HAND_SIZE_MIN = 8;
-export const HAND_SIZE_MAX = 12;
+export const HAND_SIZE_MAX = 16;
 
 export function getDailyHandSize(partyCount: number): number {
-  return Math.max(HAND_SIZE_MIN, Math.min(HAND_SIZE_MAX, 6 + partyCount));
+  return Math.max(HAND_SIZE_MIN, Math.min(HAND_SIZE_MAX, 4 + partyCount * 2));
 }
 
-export const SYNTHESIS_FODDER_COUNT = 4;
+export const SYNTHESIS_FODDER_COUNT = 6;

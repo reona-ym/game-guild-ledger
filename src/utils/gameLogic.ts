@@ -1,4 +1,5 @@
 import {
+  DEVELOPMENT_SECTOR_META,
   getExpForNextLevel,
   getGrowthMultiplierForMembers,
   getMaxPatienceForMembers,
@@ -19,12 +20,19 @@ import {
   SYNTHESIS_FODDER_COUNT,
 } from '../data/balance';
 import {
+  buildScenarioQuest,
+  getScenarioProgress,
+} from '../data/scenarioData';
+import {
   AdventurerParty,
   DayReport,
+  DevelopmentSector,
   DispatchOutcome,
   ElementType,
+  EnemyRaidEvent,
   OngoingMissionUpdate,
   PartyIdleUpdate,
+  PersistenceKind,
   Quest,
   QuestCategory,
   QuestResolution,
@@ -160,7 +168,7 @@ export function getQuestCategoryWeights(dev: TownDevelopment): {
   const scale = Math.max(45, total * 0.28 + 45);
 
   const calcWeight = (sectorVal: number) =>
-    Math.max(0.22, Math.min(1.9, 1 - (sectorVal - avg) / scale));
+    Math.max(0.55, Math.min(1.65, 1 + (sectorVal - avg) / (scale * 1.45)));
 
   const weights: Record<QuestCategory, number> = {
     fire: calcWeight(dev.fire),
@@ -203,14 +211,25 @@ export function getQuestCategoryWeights(dev: TownDevelopment): {
   };
 }
 
+export function getSectorCommissionBonusRate(
+  sector: DevelopmentSector,
+  dev: TownDevelopment
+): number {
+  const total = getTotalProsperity(dev);
+  const avg = total / ELEMENT_KEYS.length;
+  if (dev[sector] <= avg) return 0;
+  const surplus = (dev[sector] - avg) / Math.max(40, avg);
+  return Math.min(0.12, Math.max(0, Number((surplus * 0.12).toFixed(3))));
+}
+
 export function getTroubleChanceForDevelopment(
   currentThreat: number,
   dev: TownDevelopment
 ): number {
-  const base = currentThreat >= 50 ? 0.3 : 0.2;
+  const base = currentThreat >= 50 ? 0.28 : 0.18;
   const avg = getTotalProsperity(dev) / ELEMENT_KEYS.length;
   const securityLead = Math.max(0, dev.dark - avg);
-  return Math.max(0.06, base - securityLead * 0.0025);
+  return Math.max(0.06, base - securityLead * 0.002);
 }
 
 function pickWeightedQuestTemplate(
@@ -239,6 +258,66 @@ export interface DrawQuestOptions {
   development?: TownDevelopment;
 }
 
+const MAX_NON_SCENARIO_PERSISTENT = 3;
+
+function getSectorDeficitRatio(
+  sector: DevelopmentSector,
+  dev: TownDevelopment
+): number {
+  const total = getTotalProsperity(dev);
+  const avg = total / ELEMENT_KEYS.length;
+  return Math.max(0, (avg - dev[sector]) / Math.max(35, avg));
+}
+
+function createBoardPersistenceMeta(
+  category: QuestCategory,
+  day: number,
+  dev: TownDevelopment,
+  forcedKind?: PersistenceKind
+): Pick<
+  Quest,
+  | 'isPersistent'
+  | 'persistenceKind'
+  | 'persistenceSector'
+  | 'persistenceReason'
+  | 'boardDaysStayed'
+  | 'maxBoardDays'
+> {
+  const sector = QUEST_CATEGORY_META[category].sector;
+  const meta = DEVELOPMENT_SECTOR_META[sector];
+  const deficit = getSectorDeficitRatio(sector, dev);
+
+  let kind: PersistenceKind;
+  if (forcedKind) {
+    kind = forcedKind;
+  } else {
+    const roll = Math.random();
+    if (roll < 0.2) {
+      kind = 'patron';
+    } else if (day >= 2 && roll < (deficit > 0.12 ? 0.62 : 0.48)) {
+      kind = 'escalating';
+    } else {
+      kind = 'recurring';
+    }
+  }
+
+  const persistenceReason =
+    kind === 'patron'
+      ? meta.patronReason
+      : kind === 'escalating'
+        ? meta.escalatingReason
+        : meta.recurringReason;
+
+  return {
+    isPersistent: true,
+    persistenceKind: kind,
+    persistenceSector: sector,
+    persistenceReason,
+    boardDaysStayed: 1,
+    maxBoardDays: kind === 'recurring' ? 3 : undefined,
+  };
+}
+
 export function drawSingleQuest(
   day: number,
   townLevel: number,
@@ -253,7 +332,7 @@ export function drawSingleQuest(
   } = options;
   const stage = getTownStage(townLevel);
   const maxDiff = stage.maxQuestDifficulty;
-  const minDiff = townLevel >= 4 ? 2 : 1;
+  const minDiff = townLevel >= 5 ? 3 : townLevel >= 4 ? 2 : 1;
 
   let eligible = QUEST_POOL.filter(
     (q) =>
@@ -269,17 +348,35 @@ export function drawSingleQuest(
   }
 
   const pick = pickWeightedQuestTemplate(eligible, development);
-  const isPersistent =
-    allowPersistent && Math.random() < PERSISTENT_QUEST_CHANCE;
-  const troubleChance = getTroubleChanceForDevelopment(currentThreat, development) + 0.02;
+  const sector = QUEST_CATEGORY_META[pick.category].sector;
+  const deficit = getSectorDeficitRatio(sector, development);
+  const persistentChance =
+    deficit > 0 ? PERSISTENT_QUEST_CHANCE + deficit * 0.14 : 0.03;
+  const isPersistent = allowPersistent && Math.random() < persistentChance;
+  const persistenceMeta = isPersistent
+    ? createBoardPersistenceMeta(pick.category, day, development)
+    : {};
+
+  const baseTroubleChance = getTroubleChanceForDevelopment(currentThreat, development);
+  const sectorTroubleChance = Math.min(
+    0.45,
+    Math.max(0.05, baseTroubleChance * (0.75 + deficit * 1.6))
+  );
   const isTrouble =
-    !isPersistent && allowTrouble && Math.random() < troubleChance;
+    !isPersistent && allowTrouble && Math.random() < sectorTroubleChance;
   const troubleMeta = isTrouble
     ? getTroubleValues(pick.difficulty)
     : undefined;
 
+  const bonusRate = isTrouble
+    ? 0
+    : getSectorCommissionBonusRate(sector, development);
+
   return {
     ...pick,
+    rewardGold:
+      bonusRate > 0 ? Math.round(pick.rewardGold * (1 + bonusRate)) : pick.rewardGold,
+    ...persistenceMeta,
     isPersistent,
     isTrouble,
     troubleThreatValue: troubleMeta?.troubleThreatValue,
@@ -294,36 +391,72 @@ export function generateDailyQuestHand(
   activeParties: AdventurerParty[],
   carriedQuests: Quest[] = [],
   currentThreat = 0,
-  development: TownDevelopment = INITIAL_TOWN_DEVELOPMENT
+  development: TownDevelopment = INITIAL_TOWN_DEVELOPMENT,
+  completedScenarioKeys?: string[]
 ): Quest[] {
   const stage = getTownStage(townLevel);
   const maxDiff = stage.maxQuestDifficulty;
-  const minDiff = townLevel >= 4 ? 2 : 1;
+  const minDiff = townLevel >= 5 ? 3 : townLevel >= 4 ? 2 : 1;
 
   const eligible = QUEST_POOL.filter(
     (q) => q.difficulty >= minDiff && q.difficulty <= maxDiff
   );
 
   const handSize = getDailyHandSize(activeParties.length);
-  const kept = carriedQuests.slice(0, handSize);
-  const slotsNeeded = Math.max(0, handSize - kept.length);
+  const prioritizedCarried = [...carriedQuests].sort(
+    (a, b) => (b.isScenario ? 1 : 0) - (a.isScenario ? 1 : 0)
+  );
+  const kept = prioritizedCarried.slice(0, handSize);
+
+  // Determine whether an active scenario quest should be injected today
+  let scenarioQuestToInject: Quest | null = null;
+  if (completedScenarioKeys) {
+    const progress = getScenarioProgress(completedScenarioKeys, townLevel);
+    if (!progress.waitingForTownLevel && progress.activeQuestTemplate) {
+      const targetKey = progress.activeQuestTemplate.scenarioKey;
+      const alreadyKept = kept.some((q) => q.scenarioKey === targetKey);
+      const alreadyOnMission = activeParties.some((p) =>
+        p.activeMission?.quests.some((q) => q.scenarioKey === targetKey)
+      );
+      if (!alreadyKept && !alreadyOnMission) {
+        scenarioQuestToInject = buildScenarioQuest(
+          progress.activeQuestTemplate,
+          day
+        );
+      }
+    }
+  }
+
+  const slotsNeeded = Math.max(
+    0,
+    handSize - kept.length - (scenarioQuestToInject ? 1 : 0)
+  );
 
   const selectedTemplates: typeof eligible = [];
   const usedTitles = new Set<string>(kept.map((q) => q.title));
+  if (scenarioQuestToInject) {
+    usedTitles.add(scenarioQuestToInject.title);
+  }
 
   const minPartyLv =
     activeParties.length > 0
       ? Math.min(...activeParties.map((p) => p.level))
       : 1;
 
+  const fodderCount = Math.max(
+    SYNTHESIS_FODDER_COUNT,
+    Math.min(8, activeParties.length + 2)
+  );
   const fodderDiff = Math.max(
     minDiff,
-    Math.min(maxDiff, minPartyLv - 2)
+    Math.min(maxDiff, minPartyLv - 1)
   );
-  for (let i = 0; i < SYNTHESIS_FODDER_COUNT; i += 1) {
+  for (let i = 0; i < fodderCount; i += 1) {
     if (selectedTemplates.length >= slotsNeeded) break;
+    const targetDiff =
+      i % 2 === 0 ? fodderDiff : Math.max(minDiff, fodderDiff - 1);
     const exactPool = eligible.filter(
-      (q) => q.difficulty === fodderDiff && !usedTitles.has(q.title)
+      (q) => q.difficulty === targetDiff && !usedTitles.has(q.title)
     );
     const fallbackPool = eligible.filter(
       (q) => q.difficulty <= fodderDiff && !usedTitles.has(q.title)
@@ -367,15 +500,43 @@ export function generateDailyQuestHand(
 
   selectedTemplates.sort((a, b) => a.difficulty - b.difficulty);
 
-  const troubleChance = getTroubleChanceForDevelopment(currentThreat, development);
+  let nonScenarioPersistentCount = kept.filter(
+    (q) => !q.isScenario && q.isPersistent
+  ).length;
+  const baseTroubleChance = getTroubleChanceForDevelopment(currentThreat, development);
+
   const newlyDrawn: Quest[] = selectedTemplates.map((tpl, idx) => {
-    const isPersistent = Math.random() < PERSISTENT_QUEST_CHANCE;
-    const isTrouble = !isPersistent && Math.random() < troubleChance;
+    const sector = QUEST_CATEGORY_META[tpl.category].sector;
+    const deficit = getSectorDeficitRatio(sector, development);
+    const persistentChance =
+      deficit > 0 ? PERSISTENT_QUEST_CHANCE + deficit * 0.14 : 0.03;
+    const canBecomePersistent =
+      nonScenarioPersistentCount < MAX_NON_SCENARIO_PERSISTENT;
+    const isPersistent =
+      canBecomePersistent && Math.random() < persistentChance;
+    if (isPersistent) {
+      nonScenarioPersistentCount += 1;
+    }
+    const persistenceMeta = isPersistent
+      ? createBoardPersistenceMeta(tpl.category, day, development)
+      : {};
+    const sectorTroubleChance = Math.min(
+      0.45,
+      Math.max(0.05, baseTroubleChance * (0.75 + deficit * 1.6))
+    );
+    const isTrouble = !isPersistent && Math.random() < sectorTroubleChance;
     const troubleMeta = isTrouble
       ? getTroubleValues(tpl.difficulty)
       : undefined;
+    const bonusRate = isTrouble
+      ? 0
+      : getSectorCommissionBonusRate(sector, development);
+
     return {
       ...tpl,
+      rewardGold:
+        bonusRate > 0 ? Math.round(tpl.rewardGold * (1 + bonusRate)) : tpl.rewardGold,
+      ...persistenceMeta,
       isPersistent,
       isTrouble,
       troubleThreatValue: troubleMeta?.troubleThreatValue,
@@ -384,26 +545,72 @@ export function generateDailyQuestHand(
     };
   });
 
-  // Ensure at least 1 town trouble quest appears from Day 2 onward so ignoring high-risk tasks stays meaningful
+  // Ensure at least 1 town trouble quest appears from Day 2 onward, preferring the most lagging sector
   if (
     day >= 2 &&
     newlyDrawn.length > 0 &&
     !newlyDrawn.some((q) => q.isTrouble)
   ) {
-    const candidateIdx = newlyDrawn
-      .map((q, i) => ({ q, i }))
-      .reverse()
-      .find((entry) => !entry.q.isPersistent)?.i;
-    if (candidateIdx !== undefined) {
-      const target = newlyDrawn[candidateIdx];
+    const troubleCandidate = newlyDrawn
+      .map((q, i) => ({
+        q,
+        i,
+        deficit: getSectorDeficitRatio(
+          QUEST_CATEGORY_META[q.category].sector,
+          development
+        ),
+      }))
+      .filter((entry) => !entry.q.isPersistent)
+      .sort((a, b) => b.deficit - a.deficit)[0];
+    if (troubleCandidate) {
+      const target = newlyDrawn[troubleCandidate.i];
       const troubleMeta = getTroubleValues(target.difficulty);
-      newlyDrawn[candidateIdx] = {
+      newlyDrawn[troubleCandidate.i] = {
         ...target,
         isTrouble: true,
         troubleThreatValue: troubleMeta.troubleThreatValue,
         hushCost: troubleMeta.hushCost,
       };
     }
+  }
+
+  // Ensure at least 1 sector-linked persistent board quest (recurring/escalating) appears from Day 2 if none exist yet
+  if (
+    day >= 2 &&
+    nonScenarioPersistentCount === 0 &&
+    newlyDrawn.length > 0
+  ) {
+    const candidates = newlyDrawn
+      .map((q, i) => ({
+        q,
+        i,
+        deficit: getSectorDeficitRatio(
+          QUEST_CATEGORY_META[q.category].sector,
+          development
+        ),
+      }))
+      .filter((entry) => !entry.q.isPersistent && !entry.q.isTrouble)
+      .sort((a, b) => b.deficit - a.deficit);
+    const chosen = candidates[0];
+    if (chosen) {
+      const forcedKind: PersistenceKind =
+        Math.random() < 0.45 ? 'escalating' : 'recurring';
+      const persistenceMeta = createBoardPersistenceMeta(
+        chosen.q.category,
+        day,
+        development,
+        forcedKind
+      );
+      newlyDrawn[chosen.i] = {
+        ...chosen.q,
+        ...persistenceMeta,
+        isPersistent: true,
+      };
+    }
+  }
+
+  if (scenarioQuestToInject) {
+    return [scenarioQuestToInject, ...kept, ...newlyDrawn].slice(0, handSize);
   }
 
   return [...kept, ...newlyDrawn];
@@ -425,25 +632,8 @@ export function evaluateSynthesizedQuests(
   const matchedElementsCount = quests.filter(
     (q) => q.weakness === party.element
   ).length;
-
-  const diffGap = combinedDifficulty - party.level;
-
-  const baseRate = getBaseSuccessRate(diffGap);
-
   const elementRatio = questCount > 0 ? matchedElementsCount / questCount : 0;
   const elementBonus = Math.round(ELEMENT_SUCCESS_BONUS * elementRatio);
-  const successRate = Math.max(5, Math.min(99, baseRate + elementBonus));
-
-  let wipeoutChanceOnFail = 0;
-  if (diffGap >= 2) {
-    wipeoutChanceOnFail = diffGap === 2 ? 0.42 : diffGap === 3 ? 0.65 : 0.82;
-    wipeoutChanceOnFail *= 1 - elementRatio * 0.45;
-  } else if (diffGap === 1 && elementRatio < 0.5) {
-    wipeoutChanceOnFail = 0.08;
-  }
-
-  const failRate = (100 - successRate) / 100;
-  const wipeoutRiskPercent = Math.round(failRate * wipeoutChanceOnFail * 100);
 
   const batchBonus = getSynthesisBatchBonus(questCount);
   const totalGold = Math.round(
@@ -452,13 +642,91 @@ export function evaluateSynthesizedQuests(
   const totalProsperity = Math.round(
     quests.reduce((s, q) => s + q.rewardProsperity, 0) * batchBonus
   );
-
-  // Slower party growth curve, heavily penalizing safe low-difficulty stomps
   const baseExpSum = quests.reduce((s, q) => s + q.rewardExp, 0);
-  const expGapFactor =
-    diffGap <= -2 ? 0.18 : diffGap === -1 ? 0.42 : diffGap === 0 ? 0.9 : 1.35;
   const elementExpFactor = 1 + elementRatio * 0.25;
   const memberGrowthFactor = getGrowthMultiplierForMembers(party.memberCount);
+
+  const bossQuest = quests.find((q) => q.isBoss);
+  if (bossQuest && bossQuest.bossTargetLevel) {
+    const targetLv = bossQuest.bossTargetLevel;
+    const lvShortfall = Math.max(0, targetLv - party.level);
+    const synthPenalty = Math.max(0, questCount - 1) * 20;
+    const baseRate = Math.max(25, 90 - lvShortfall * 10 - synthPenalty);
+    const successRate = Math.max(5, Math.min(99, baseRate + elementBonus));
+
+    const failRate = (100 - successRate) / 100;
+    const wipeoutChanceOnFail =
+      lvShortfall >= 3
+        ? (lvShortfall === 3 ? 0.18 : 0.35) * (1 - elementRatio * 0.4)
+        : 0;
+    const wipeoutRiskPercent = Math.round(failRate * wipeoutChanceOnFail * 100);
+
+    const expGapFactor = lvShortfall === 0 ? 1.1 : lvShortfall === 1 ? 1.2 : 1.35;
+    const estimatedExp = Math.round(
+      baseExpSum * expGapFactor * elementExpFactor * memberGrowthFactor * batchBonus
+    );
+
+    const riskTag: RiskAssessment['riskTag'] =
+      successRate >= 85
+        ? 'safe'
+        : successRate >= 65
+          ? 'moderate'
+          : lvShortfall >= 3
+            ? 'lethal'
+            : 'risky';
+
+    const tierLabel =
+      successRate >= 88
+        ? '討伐圏内'
+        : successRate >= 68
+          ? '好勝負'
+          : lvShortfall >= 3
+            ? '強敵・危険'
+            : '苦戦予想';
+
+    const adviceText =
+      bossQuest.isFinalBoss && party.level >= 8
+        ? '最高Lv.8の精鋭部隊です。気質を問わず90%以上の勝率で古龍を打ち倒せます。'
+        : successRate >= 88
+          ? '十分な戦力と相性が整っています。討伐成功の可能性が極めて高い決戦です。'
+          : successRate >= 68
+            ? '十分討伐を狙える戦力です。気質一致やLv育成でさらに磐石になります。'
+            : `推奨Lv.${targetLv}の討伐目標に対し部隊Lvが不足しています。育成や相性一致で勝率を上げましょう。`;
+
+    return {
+      combinedDifficulty,
+      totalDays,
+      questCount,
+      matchedElementsCount,
+      successRate,
+      wipeoutRiskPercent,
+      totalGold,
+      totalProsperity,
+      estimatedExp,
+      tierLabel,
+      riskTag,
+      adviceText,
+    };
+  }
+
+  const diffGap = combinedDifficulty - party.level;
+
+  const baseRate = getBaseSuccessRate(diffGap);
+
+  const successRate = Math.max(5, Math.min(99, baseRate + elementBonus));
+
+  let wipeoutChanceOnFail = 0;
+  if (diffGap >= 2) {
+    wipeoutChanceOnFail = diffGap === 2 ? 0.42 : diffGap === 3 ? 0.65 : 0.82;
+    wipeoutChanceOnFail *= 1 - elementRatio * 0.45;
+  }
+
+  const failRate = (100 - successRate) / 100;
+  const wipeoutRiskPercent = Math.round(failRate * wipeoutChanceOnFail * 100);
+
+  // Slower party growth curve, heavily penalizing safe low-difficulty stomps
+  const expGapFactor =
+    diffGap <= -2 ? 0.18 : diffGap === -1 ? 0.42 : diffGap === 0 ? 0.9 : 1.35;
   const estimatedExp = Math.round(
     baseExpSum * expGapFactor * elementExpFactor * memberGrowthFactor * batchBonus
   );
@@ -602,13 +870,18 @@ export function createNewParty(
 
 export function generateScoutCandidates(
   existingParties: AdventurerParty[],
-  reputation: number
+  reputation: number,
+  townLevel = 5
 ): ScoutCandidate[] {
   let repBaseLv = 1;
-  if (reputation >= 82) repBaseLv = 5;
-  else if (reputation >= 65) repBaseLv = 4;
-  else if (reputation >= 45) repBaseLv = 3;
+  if (reputation >= 88) repBaseLv = 6;
+  else if (reputation >= 74) repBaseLv = 5;
+  else if (reputation >= 58) repBaseLv = 4;
+  else if (reputation >= 42) repBaseLv = 3;
   else if (reputation >= 25) repBaseLv = 2;
+
+  const maxTownBaseLv = Math.min(6, Math.max(1, townLevel + 1));
+  repBaseLv = Math.min(repBaseLv, maxTownBaseLv);
 
   const slotConfigs =
     repBaseLv === 1
@@ -629,19 +902,19 @@ export function generateScoutCandidates(
             lv: repBaseLv,
             tierLabel: '中堅枠',
             costBase: 60,
-            costPerLv: 36,
+            costPerLv: 34,
           },
           {
             lv: repBaseLv,
             tierLabel: '実力派',
             costBase: 70,
-            costPerLv: 38,
+            costPerLv: 36,
           },
           {
-            lv: Math.min(6, repBaseLv + 1),
+            lv: Math.min(7, repBaseLv + 1),
             tierLabel: '精鋭枠',
-            costBase: 90,
-            costPerLv: 52,
+            costBase: 85,
+            costPerLv: 48,
           },
         ];
 
@@ -685,6 +958,44 @@ function pickRandomLine(lines: [string, string, string]): string {
   return lines[Math.floor(Math.random() * lines.length)];
 }
 
+function deductProsperityFromDevelopment(
+  dev: TownDevelopment,
+  amount: number
+): { nextDev: TownDevelopment; actualLost: number } {
+  const nextDev: TownDevelopment = { ...dev };
+  const total = getTotalProsperity(nextDev);
+  const targetLoss = Math.min(total, Math.max(0, Math.round(amount)));
+  if (targetLoss <= 0) {
+    return { nextDev, actualLost: 0 };
+  }
+
+  let remaining = targetLoss;
+  // First deduct proportionally across sectors
+  for (const key of ELEMENT_KEYS) {
+    if (nextDev[key] <= 0) continue;
+    const share = Math.min(
+      nextDev[key],
+      Math.floor((targetLoss * nextDev[key]) / total)
+    );
+    nextDev[key] -= share;
+    remaining -= share;
+  }
+
+  // Distribute any rounding remainder across remaining non-zero sectors (largest first)
+  while (remaining > 0) {
+    const sorted = [...ELEMENT_KEYS].sort((a, b) => nextDev[b] - nextDev[a]);
+    const pick = sorted.find((k) => nextDev[k] > 0);
+    if (!pick) break;
+    nextDev[pick] -= 1;
+    remaining -= 1;
+  }
+
+  return {
+    nextDev,
+    actualLost: targetLoss - remaining,
+  };
+}
+
 export function resolveDayDispatches(
   day: number,
   deskQuests: Quest[],
@@ -693,14 +1004,18 @@ export function resolveDayDispatches(
   currentDevelopment: TownDevelopment,
   currentTownLevel: number,
   currentReputation: number,
-  currentThreat: number
+  currentThreat: number,
+  highestTownLevel = currentTownLevel,
+  completedScenarioKeys: string[] = []
 ): {
   updatedParties: AdventurerParty[];
   nextDevelopment: TownDevelopment;
   nextProsperity: number;
   nextTownLevel: number;
+  nextHighestTownLevel: number;
   nextReputation: number;
   nextThreat: number;
+  newlyCompletedScenarioKeys: string[];
   report: DayReport;
 } {
   const workingParties: AdventurerParty[] = parties.map((p) => ({ ...p }));
@@ -709,6 +1024,10 @@ export function resolveDayDispatches(
   const idleUpdates: PartyIdleUpdate[] = [];
   const lostPartyIds = new Set<string>();
   const returnedPersistentQuests: Quest[] = [];
+  const newlyCompletedScenarioKeys: string[] = [];
+  const completedScenarioTitles: string[] = [];
+  const rawBossRaids: { enemyTitle: string; reason: 'ignored' | 'failed'; damage: number }[] = [];
+  let finalBossDefeated = false;
 
   let grossGoldEarned = 0;
   let totalProsperityGain = 0;
@@ -736,13 +1055,56 @@ export function resolveDayDispatches(
     let distributed = 0;
     quests.forEach((q, idx) => {
       const sector = QUEST_CATEGORY_META[q.category].sector;
+      const meta = DEVELOPMENT_SECTOR_META[sector];
       const portion =
         idx === quests.length - 1
           ? gain - distributed
           : Math.round((gain * Math.max(1, q.rewardProsperity)) / baseTotal);
       developmentDeltas[sector] += Math.max(0, portion);
       distributed += Math.max(0, portion);
+
+      // Cross-sector micro-impacts on quest clear (zero-sum boost & strain)
+      const rippleAmount = 2 + q.difficulty;
+      developmentDeltas[meta.rippleBoostSector] += rippleAmount;
+      developmentDeltas[meta.rippleStrainSector] -= rippleAmount;
     });
+  };
+
+  const handleResolutionOutcomeTracking = (
+    quests: Quest[],
+    outcome: DispatchOutcome
+  ) => {
+    if (outcome === 'great_success' || outcome === 'success') {
+      troubleResolvedCount += quests.filter((q) => q.isTrouble).length;
+      for (const q of quests) {
+        if (q.isScenario && q.scenarioKey) {
+          if (!newlyCompletedScenarioKeys.includes(q.scenarioKey)) {
+            newlyCompletedScenarioKeys.push(q.scenarioKey);
+            completedScenarioTitles.push(q.title);
+          }
+          if (q.isFinalBoss) {
+            finalBossDefeated = true;
+          }
+        }
+      }
+    } else {
+      for (const q of quests) {
+        if (q.isPersistent) {
+          const nextAge = (q.boardDaysStayed ?? 1) + 1;
+          returnedPersistentQuests.push({
+            ...q,
+            boardDaysStayed: nextAge,
+          });
+        }
+        if (q.isBoss) {
+          rawBossRaids.push({
+            enemyTitle: q.title,
+            reason: 'failed',
+            damage: q.bossTownDamage ?? 150,
+          });
+        }
+      }
+    }
   };
 
   for (const party of workingParties) {
@@ -787,22 +1149,9 @@ export function resolveDayDispatches(
       recordMissionDevelopment(mission.quests, resolved.resolution.prosperityEarned);
       totalReputationDelta += resolved.resolution.reputationDelta;
       totalThreatDelta += resolved.resolution.threatDelta;
-      if (
-        resolved.resolution.outcome === 'great_success' ||
-        resolved.resolution.outcome === 'success'
-      ) {
-        troubleResolvedCount += mission.quests.filter((q) => q.isTrouble).length;
-      }
+      handleResolutionOutcomeTracking(mission.quests, resolved.resolution.outcome);
       if (resolved.wipedOut) {
         lostPartyIds.add(party.id);
-      }
-      if (
-        resolved.resolution.outcome === 'failure' ||
-        resolved.resolution.outcome === 'wiped_out'
-      ) {
-        for (const q of mission.quests) {
-          if (q.isPersistent) returnedPersistentQuests.push(q);
-        }
       }
       party.activeMission = null;
       resolutions.push(resolved.resolution);
@@ -874,24 +1223,82 @@ export function resolveDayDispatches(
       recordMissionDevelopment(assignedQuests, resolved.resolution.prosperityEarned);
       totalReputationDelta += resolved.resolution.reputationDelta;
       totalThreatDelta += resolved.resolution.threatDelta;
-      if (
-        resolved.resolution.outcome === 'great_success' ||
-        resolved.resolution.outcome === 'success'
-      ) {
-        troubleResolvedCount += assignedQuests.filter((q) => q.isTrouble).length;
-      }
+      handleResolutionOutcomeTracking(assignedQuests, resolved.resolution.outcome);
       if (resolved.wipedOut) {
         lostPartyIds.add(party.id);
       }
-      if (
-        resolved.resolution.outcome === 'failure' ||
-        resolved.resolution.outcome === 'wiped_out'
-      ) {
-        for (const q of assignedQuests) {
-          if (q.isPersistent) returnedPersistentQuests.push(q);
-        }
-      }
       resolutions.push(resolved.resolution);
+    }
+  }
+
+  // Active boss quests & persistent desk quests carried over / escalated
+  const updatedCarriedDeskQuests: Quest[] = [];
+  const escalatedQuests: NonNullable<DayReport['escalatedQuests']> = [];
+  let expiredRecurringCount = 0;
+
+  for (const q of deskQuests) {
+    if (q.isBoss) {
+      rawBossRaids.push({
+        enemyTitle: q.title,
+        reason: 'ignored',
+        damage: q.bossTownDamage ?? 150,
+      });
+      totalThreatDelta += 8;
+      threatNotes.push(`${q.title}の放置 +8%`);
+    }
+
+    if (!q.isPersistent) continue;
+
+    if (q.isScenario) {
+      updatedCarriedDeskQuests.push(q);
+      continue;
+    }
+
+    const nextAge = (q.boardDaysStayed ?? 1) + 1;
+    const sector = q.persistenceSector ?? QUEST_CATEGORY_META[q.category].sector;
+
+    if (q.persistenceKind === 'recurring') {
+      const limit = q.maxBoardDays ?? 3;
+      if (nextAge > limit) {
+        expiredRecurringCount += 1;
+        continue;
+      }
+      updatedCarriedDeskQuests.push({
+        ...q,
+        boardDaysStayed: nextAge,
+      });
+    } else if (q.persistenceKind === 'escalating') {
+      const stageMaxDiff = getTownStage(currentTownLevel).maxQuestDifficulty;
+      const difficultyIncreased =
+        nextAge % 2 === 0 && q.difficulty < stageMaxDiff;
+      const nextDifficulty = difficultyIncreased
+        ? ((q.difficulty + 1) as 1 | 2 | 3 | 4 | 5)
+        : q.difficulty;
+      const nextRewardGold = Math.round(q.rewardGold * 1.12);
+      const nextRewardProsperity = Math.round(q.rewardProsperity * 1.08);
+      const threatAdded = 2 + Math.min(4, nextAge - 1);
+      totalThreatDelta += threatAdded;
+      threatNotes.push(`${q.title}の放置悪化 +${threatAdded}%`);
+      developmentDeltas[sector] -= 2;
+      escalatedQuests.push({
+        title: q.title,
+        sector,
+        boardDaysStayed: nextAge,
+        threatAdded,
+        difficultyIncreased,
+      });
+      updatedCarriedDeskQuests.push({
+        ...q,
+        difficulty: nextDifficulty,
+        rewardGold: nextRewardGold,
+        rewardProsperity: nextRewardProsperity,
+        boardDaysStayed: nextAge,
+      });
+    } else {
+      updatedCarriedDeskQuests.push({
+        ...q,
+        boardDaysStayed: nextAge,
+      });
     }
   }
 
@@ -909,7 +1316,7 @@ export function resolveDayDispatches(
     );
   }
 
-  // Idle guild penalty -> hurts Reputation (not irreversible Town Prosperity!)
+  // Idle guild penalty -> hurts Reputation
   const unrestReputationPenalty =
     dispatchedOrOngoingCount === 0 && readyBeforeCount > 0 ? 8 : 0;
   if (unrestReputationPenalty > 0) {
@@ -980,26 +1387,82 @@ export function resolveDayDispatches(
     (p) => !reputationDepartedIds.has(p.id)
   );
 
-  // Town Prosperity is strictly irreversible (only goes up!)
-  const nextDevelopment: TownDevelopment = {
-    fire: currentDevelopment.fire + developmentDeltas.fire,
-    water: currentDevelopment.water + developmentDeltas.water,
-    wind: currentDevelopment.wind + developmentDeltas.wind,
-    earth: currentDevelopment.earth + developmentDeltas.earth,
-    light: currentDevelopment.light + developmentDeltas.light,
-    dark: currentDevelopment.dark + developmentDeltas.dark,
+  // Add earned development (including cross-sector micro-impacts & escalating drag), floored at 0
+  let nextDevelopment: TownDevelopment = {
+    fire: Math.max(0, currentDevelopment.fire + developmentDeltas.fire),
+    water: Math.max(0, currentDevelopment.water + developmentDeltas.water),
+    wind: Math.max(0, currentDevelopment.wind + developmentDeltas.wind),
+    earth: Math.max(0, currentDevelopment.earth + developmentDeltas.earth),
+    light: Math.max(0, currentDevelopment.light + developmentDeltas.light),
+    dark: Math.max(0, currentDevelopment.dark + developmentDeltas.dark),
   };
-  const nextProsperity = getTotalProsperity(nextDevelopment);
-  const nextTownLevel = Math.max(
-    currentTownLevel,
-    getTownLevelFromProsperity(nextProsperity)
-  );
-  const freeTicketsGained = Math.max(0, nextTownLevel - currentTownLevel);
 
-  const carriedFromDeskCount = deskQuests.filter((q) => q.isPersistent).length;
-  const discardedDeskCount = deskQuests.length - carriedFromDeskCount;
+  let totalProsperityLost = 0;
+  const enemyRaidEvents: EnemyRaidEvent[] = [];
+  for (const raid of rawBossRaids) {
+    const deducted = deductProsperityFromDevelopment(nextDevelopment, raid.damage);
+    nextDevelopment = deducted.nextDev;
+    totalProsperityLost += deducted.actualLost;
+    enemyRaidEvents.push({
+      enemyTitle: raid.enemyTitle,
+      reason: raid.reason,
+      prosperityLost: deducted.actualLost,
+      townLevelDropped: false,
+    });
+  }
+
+  const finalDevelopmentDeltas: TownDevelopment = {
+    fire: nextDevelopment.fire - currentDevelopment.fire,
+    water: nextDevelopment.water - currentDevelopment.water,
+    wind: nextDevelopment.wind - currentDevelopment.wind,
+    earth: nextDevelopment.earth - currentDevelopment.earth,
+    light: nextDevelopment.light - currentDevelopment.light,
+    dark: nextDevelopment.dark - currentDevelopment.dark,
+  };
+
+  const nextProsperity = getTotalProsperity(nextDevelopment);
+  const computedTownLevel = getTownLevelFromProsperity(nextProsperity);
+  const nextTownLevel =
+    enemyRaidEvents.length > 0
+      ? computedTownLevel
+      : Math.max(currentTownLevel, computedTownLevel);
+
+  if (nextTownLevel < currentTownLevel) {
+    for (const ev of enemyRaidEvents) {
+      ev.townLevelDropped = true;
+    }
+  }
+
+  const priorPeakTownLevel = Math.max(currentTownLevel, highestTownLevel);
+  const nextHighestTownLevel = Math.max(priorPeakTownLevel, nextTownLevel);
+  const freeTicketsGained = Math.max(0, nextTownLevel - priorPeakTownLevel);
+
+  let unlockedBossTitle: string | null = null;
+  if (newlyCompletedScenarioKeys.length > 0) {
+    const beforeProgress = getScenarioProgress(
+      completedScenarioKeys,
+      currentTownLevel
+    );
+    const mergedKeys = Array.from(
+      new Set([...completedScenarioKeys, ...newlyCompletedScenarioKeys])
+    );
+    const afterProgress = getScenarioProgress(mergedKeys, nextTownLevel);
+    if (
+      !beforeProgress.isBossUnlocked &&
+      afterProgress.isBossUnlocked &&
+      !afterProgress.isBossDefeated &&
+      afterProgress.activeQuestTemplate?.isBoss
+    ) {
+      unlockedBossTitle = afterProgress.activeQuestTemplate.title;
+    }
+  }
+
   const carriedPersistentCount =
-    carriedFromDeskCount + returnedPersistentQuests.length;
+    updatedCarriedDeskQuests.length + returnedPersistentQuests.length;
+  const discardedDeskCount = Math.max(
+    0,
+    deskQuests.length - updatedCarriedDeskQuests.length
+  );
 
   const receptionistNote =
     RECEPTIONIST_DIARY_LOGS[
@@ -1011,8 +1474,10 @@ export function resolveDayDispatches(
     nextDevelopment,
     nextProsperity,
     nextTownLevel,
+    nextHighestTownLevel,
     nextReputation,
     nextThreat,
+    newlyCompletedScenarioKeys,
     report: {
       day,
       receptionistNote,
@@ -1040,7 +1505,15 @@ export function resolveDayDispatches(
       threatNotes,
       totalGoldDelta,
       totalProsperityDelta: Math.max(0, totalProsperityGain),
-      developmentDeltas,
+      developmentDeltas: finalDevelopmentDeltas,
+      enemyRaidEvents,
+      totalProsperityLost,
+      completedScenarioTitles,
+      unlockedBossTitle,
+      finalBossDefeated,
+      updatedCarriedDeskQuests,
+      escalatedQuests,
+      expiredRecurringCount,
     },
   };
 }
@@ -1069,8 +1542,6 @@ function finishMissionForParty(
     if (diffGap >= 2) {
       wipeoutChanceOnFail = diffGap === 2 ? 0.42 : diffGap === 3 ? 0.65 : 0.82;
       wipeoutChanceOnFail *= 1 - elementRatio * 0.45;
-    } else if (diffGap === 1 && elementRatio < 0.5) {
-      wipeoutChanceOnFail = 0.08;
     }
     outcome = Math.random() < wipeoutChanceOnFail ? 'wiped_out' : 'failure';
   }
@@ -1095,11 +1566,13 @@ function finishMissionForParty(
     prosperityEarned = Math.round(mission.totalProsperity * mult);
     expEarned = Math.round(mission.estimatedExp * mult);
 
+    const synthRepBonus = Math.max(0, mission.quests.length - 1);
     if (outcome === 'great_success') {
       reputationDelta +=
-        diffGap <= -2 ? 3 : 4 + Math.max(0, diffGap + 1) * 2;
+        diffGap <= -2 ? 3 : 4 + Math.max(0, diffGap + 1) * 2 + synthRepBonus;
     } else {
-      reputationDelta += diffGap <= -2 ? 1 : 2 + Math.max(0, diffGap + 1);
+      reputationDelta +=
+        diffGap <= -2 ? 1 : 2 + Math.max(0, diffGap + 1) + synthRepBonus;
     }
 
     if (troubleQuests.length > 0) {
@@ -1133,7 +1606,7 @@ function finishMissionForParty(
       detailLines.push(`【${q.title}】${pickRandomLine(q.successLogs)}`);
     }
   } else if (outcome === 'failure') {
-    expEarned = Math.round(mission.estimatedExp * 0.2);
+    expEarned = Math.round(mission.estimatedExp * 0.25);
     party.exp += expEarned;
     while (party.exp >= party.nextExp && party.level < 8) {
       party.exp -= party.nextExp;
@@ -1148,7 +1621,12 @@ function finishMissionForParty(
     party.condition = 'injured';
     party.recoveryDays = injuryDaysInflicted;
     prosperityEarned = 0;
-    reputationDelta -= 5 + Math.max(0, mission.quests.length - 1) * 2;
+    const baseFailPenalty = diffGap >= 2 ? 6 : diffGap === 1 ? 3 : 2;
+    const extraQuestPenalty =
+      diffGap >= 2
+        ? Math.max(0, mission.quests.length - 1) * 2
+        : Math.max(0, mission.quests.length - 1);
+    reputationDelta -= baseFailPenalty + extraQuestPenalty;
     if (troubleQuests.length > 0) {
       threatDelta += troubleQuests.reduce(
         (sum, q) => sum + (q.troubleThreatValue ?? 14),

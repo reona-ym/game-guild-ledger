@@ -31,6 +31,9 @@ export interface SavedGameData {
   dayReport: DayReport | null;
   chronicle: ChronicleEntry[];
   victoryAcknowledged: boolean;
+  completedScenarioKeys?: string[];
+  highestTownLevel?: number;
+  tutorialDismissed?: boolean;
 }
 
 const SAVE_STORAGE_KEY = 'frontier_guild_ledger_save_v1';
@@ -151,6 +154,17 @@ export function loadSavedGame(): SavedGameData | null {
       dayReport: parsed.dayReport ?? null,
       chronicle: parsed.chronicle,
       victoryAcknowledged: Boolean(parsed.victoryAcknowledged),
+      completedScenarioKeys: Array.isArray(parsed.completedScenarioKeys)
+        ? parsed.completedScenarioKeys.filter(
+            (k): k is string => typeof k === 'string'
+          )
+        : [],
+      highestTownLevel:
+        typeof parsed.highestTownLevel === 'number' &&
+        Number.isFinite(parsed.highestTownLevel)
+          ? Math.max(parsed.townLevel, parsed.highestTownLevel)
+          : parsed.townLevel,
+      tutorialDismissed: Boolean(parsed.tutorialDismissed),
     };
   } catch {
     return null;

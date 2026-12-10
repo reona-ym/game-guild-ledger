@@ -1,25 +1,38 @@
-import { createStarterParties } from '../src/data/guildData';
+import {
+  createStarterParties,
+  DEVELOPMENT_SECTOR_META,
+  getRequiredReputationForLevel,
+  TOWN_STAGES,
+} from '../src/data/guildData';
 import {
   evaluateSynthesizedQuests,
   generateDailyQuestHand,
   generateScoutCandidates,
+  getDismissSeveranceCost,
+  getTotalProsperity,
+  getTownLevelFromProsperity,
   getTownStage,
   INITIAL_TOWN_DEVELOPMENT,
   resolveDayDispatches,
 } from '../src/utils/gameLogic';
 import {
   AdventurerParty,
+  DevelopmentSector,
   Quest,
   ScoutCandidate,
   TownDevelopment,
 } from '../src/types/game';
 
-type Policy = 'synthesis' | 'single';
+type Policy = 'synth65' | 'safe90' | 'single';
 
 interface RunResult {
   townLevelDays: Record<number, number | null>;
-  partyLevelDays: Record<number, number | null>;
-  synthesisRatio: number;
+  campaignClearDay: number | null;
+  maxPartyLevelReached: number;
+  maxPartyLevelAtBoss: number;
+  avgAssignedSuccessRate: number;
+  avgQuestsPerReadyParty: number;
+  replacementsDone: number;
   endedEarly: boolean;
   reachedTown5: boolean;
   lastDay: number;
@@ -30,14 +43,27 @@ interface SimulationState {
   gold: number;
   development: TownDevelopment;
   townLevel: number;
+  highestTownLevel: number;
   reputation: number;
   threat: number;
   freeTickets: number;
   parties: AdventurerParty[];
   carriedPersistent: Quest[];
+  completedScenarioKeys: string[];
+  replacementsDone: number;
 }
 
 const MAX_DAYS = 60;
+const HEAL_INJURY_COST = 35;
+const INVEST_TOWN_COST = 100;
+const SECTORS: DevelopmentSector[] = [
+  'fire',
+  'water',
+  'wind',
+  'earth',
+  'light',
+  'dark',
+];
 
 function combinations<T>(items: T[], size: number): T[][] {
   if (size === 0) return [[]];
@@ -63,8 +89,8 @@ function combinations<T>(items: T[], size: number): T[][] {
 interface BundleCandidate {
   partyId: string;
   quests: Quest[];
-  efficiency: number;
-  totalProsperity: number;
+  score: number;
+  successRate: number;
   questCount: number;
 }
 
@@ -72,54 +98,139 @@ function assignQuests(
   parties: AdventurerParty[],
   hand: Quest[],
   policy: Policy
-): Record<string, Quest[]> {
+): {
+  assignments: Record<string, Quest[]>;
+  successRates: number[];
+  bundleSizes: number[];
+} {
   const readyParties = parties.filter((p) => p.condition === 'ready');
+  const assignments: Record<string, Quest[]> = {};
+  const usedQuestIds = new Set<string>();
+  const successRates: number[] = [];
+  const bundleSizes: number[] = [];
+
+  if (readyParties.length === 0 || hand.length === 0) {
+    return { assignments, successRates, bundleSizes };
+  }
+
+  // 1. Prioritize active Boss quest (must be soloed) with highest-level suitable party
+  const bossQuest = hand.find((q) => q.isBoss);
+  if (bossQuest) {
+    let bestParty: AdventurerParty | null = null;
+    let bestRate = -1;
+    for (const party of readyParties) {
+      const a = evaluateSynthesizedQuests([bossQuest], party);
+      const minBossRate = bossQuest.isFinalBoss ? 80 : 65;
+      if (a.successRate >= minBossRate && a.successRate > bestRate) {
+        bestRate = a.successRate;
+        bestParty = party;
+      }
+    }
+    if (bestParty) {
+      assignments[bestParty.id] = [bossQuest];
+      usedQuestIds.add(bossQuest.id);
+      successRates.push(bestRate);
+      bundleSizes.push(1);
+    }
+  }
+
+  // 2. Build candidate bundles for remaining ready parties
+  const remainingParties = readyParties.filter((p) => !assignments[p.id]);
+  const remainingHand = hand.filter(
+    (q) => !usedQuestIds.has(q.id) && !q.isBoss
+  );
   const candidates: BundleCandidate[] = [];
   const maxBundle = policy === 'single' ? 1 : 3;
+  const minRate = policy === 'synth65' ? 56 : 90;
 
-  for (const party of readyParties) {
+  for (const party of remainingParties) {
     for (let size = 1; size <= maxBundle; size += 1) {
-      for (const bundle of combinations(hand, size)) {
+      for (const bundle of combinations(remainingHand, size)) {
         const assessment = evaluateSynthesizedQuests(bundle, party);
-        if (assessment.successRate < 90) continue;
+        if (assessment.successRate < minRate) continue;
+        if (assessment.wipeoutRiskPercent > 0) continue;
+
+        const hasScenario = bundle.some((q) => q.isScenario);
+        const hasTrouble = bundle.some((q) => q.isTrouble);
+        const eff = assessment.totalProsperity / assessment.totalDays;
+        const expPerDay = assessment.estimatedExp / assessment.totalDays;
+
+        // Under synth65, prefer 2-3 quest bundles right around 60-75% success
+        let policyBonus = 0;
+        if (policy === 'synth65') {
+          if (size >= 2) policyBonus += 350 + size * 80;
+          if (assessment.successRate >= 56 && assessment.successRate <= 78) {
+            policyBonus += 450 - Math.abs(assessment.successRate - 66) * 8;
+          }
+        } else if (policy === 'safe90') {
+          if (size >= 2) policyBonus += 60;
+        }
+
+        const priorityBonus =
+          (hasScenario ? 500 : 0) + (hasTrouble ? 90 : 0);
+
+        const score =
+          priorityBonus + policyBonus + eff * 1.1 + expPerDay * 0.35;
+
         candidates.push({
           partyId: party.id,
           quests: bundle,
-          efficiency: assessment.totalProsperity / assessment.totalDays,
-          totalProsperity: assessment.totalProsperity,
+          score,
+          successRate: assessment.successRate,
           questCount: size,
         });
       }
     }
   }
 
+  // Assign lower-level parties first among tied scores so they don't get starved of low-diff quests
+  const partyLvMap = new Map(remainingParties.map((p) => [p.id, p.level]));
   candidates.sort((a, b) => {
-    if (b.efficiency !== a.efficiency) return b.efficiency - a.efficiency;
-    if (b.totalProsperity !== a.totalProsperity) {
-      return b.totalProsperity - a.totalProsperity;
-    }
-    return b.questCount - a.questCount;
+    const lvA = partyLvMap.get(a.partyId) ?? 1;
+    const lvB = partyLvMap.get(b.partyId) ?? 1;
+    if (lvA !== lvB) return lvA - lvB;
+    return b.score - a.score;
   });
 
-  const assignments: Record<string, Quest[]> = {};
-  const usedQuestIds = new Set<string>();
-
-  for (const candidate of candidates) {
-    if (assignments[candidate.partyId]) continue;
-    if (candidate.quests.some((q) => usedQuestIds.has(q.id))) continue;
-    const party = readyParties.find((p) => p.id === candidate.partyId);
-    if (!party) continue;
-    const assessment = evaluateSynthesizedQuests(candidate.quests, party);
-    if (assessment.successRate < 90) {
-      throw new Error(
-        `Chosen bundle below 90%: party Lv.${party.level}, rate ${assessment.successRate}`
-      );
-    }
-    assignments[candidate.partyId] = candidate.quests;
-    for (const q of candidate.quests) usedQuestIds.add(q.id);
+  // Pass 1: give each party its best bundle (starting from lowest-Lv party)
+  for (const party of [...remainingParties].sort((a, b) => a.level - b.level)) {
+    const pick = candidates.find(
+      (c) =>
+        c.partyId === party.id &&
+        !c.quests.some((q) => usedQuestIds.has(q.id))
+    );
+    if (!pick) continue;
+    assignments[pick.partyId] = pick.quests;
+    for (const q of pick.quests) usedQuestIds.add(q.id);
+    successRates.push(pick.successRate);
+    bundleSizes.push(pick.questCount);
   }
 
-  return assignments;
+  // Fallback: if any ready party still has no quest and single quests remain, assign safest available
+  for (const party of remainingParties) {
+    if (assignments[party.id]) continue;
+    const avail = remainingHand.filter((q) => !usedQuestIds.has(q.id));
+    if (avail.length === 0) break;
+    let bestQ: Quest | null = null;
+    let bestScore = -1;
+    for (const q of avail) {
+      const a = evaluateSynthesizedQuests([q], party);
+      const score = a.wipeoutRiskPercent === 0 ? a.successRate : a.successRate - 200;
+      if (score > bestScore) {
+        bestScore = score;
+        bestQ = q;
+      }
+    }
+    if (bestQ) {
+      const a = evaluateSynthesizedQuests([bestQ], party);
+      assignments[party.id] = [bestQ];
+      usedQuestIds.add(bestQ.id);
+      successRates.push(a.successRate);
+      bundleSizes.push(1);
+    }
+  }
+
+  return { assignments, successRates, bundleSizes };
 }
 
 function sortCandidates(candidates: ScoutCandidate[]): ScoutCandidate[] {
@@ -132,25 +243,110 @@ function sortCandidates(candidates: ScoutCandidate[]): ScoutCandidate[] {
   });
 }
 
-function tryHiring(state: SimulationState) {
+function tryHiringAndReplacing(state: SimulationState, allowReplace: boolean) {
   const cap = getTownStage(state.townLevel).partyCap;
+
+  // 1. Immediately fill empty party slots using free ticket or gold
   let guard = 0;
   while (state.parties.length < cap && guard < 12) {
     guard += 1;
     const candidates = sortCandidates(
-      generateScoutCandidates(state.parties, state.reputation)
+      generateScoutCandidates(state.parties, state.reputation, state.townLevel)
     );
     const useTicket = state.freeTickets > 0;
     const pick = candidates.find(
       (c) => useTicket || state.gold >= c.hireCost
     );
-    if (!pick) return;
+    if (!pick) break;
     if (useTicket) {
       state.freeTickets -= 1;
     } else {
       state.gold -= pick.hireCost;
     }
     state.parties = [...state.parties, pick.party];
+  }
+
+  if (!allowReplace || state.parties.length < cap) return;
+
+  // 2. Replace lowest-level ready/injured party if a scout has >= +2 Lv (or +1 Lv when >= Lv.5) and affordable
+  const replaceable = [...state.parties]
+    .filter((p) => p.condition !== 'on_mission')
+    .sort((a, b) => a.level - b.level);
+
+  if (replaceable.length === 0) return;
+
+  const weakest = replaceable[0];
+  const candidates = sortCandidates(
+    generateScoutCandidates(state.parties, state.reputation, state.townLevel)
+  );
+  const topScout = candidates[0];
+  if (!topScout) return;
+
+  const minLvJump = topScout.party.level >= 5 ? 1 : 2;
+  if (topScout.party.level < weakest.level + minLvJump) return;
+
+  const severance = getDismissSeveranceCost(weakest);
+  const totalCost = severance + topScout.hireCost;
+  // Keep small gold buffer for injury healing
+  if (state.gold < totalCost + 35) return;
+
+  // Ensure new party won't immediately depart from reputation
+  if (state.reputation < getRequiredReputationForLevel(topScout.party.level)) {
+    return;
+  }
+
+  state.gold -= totalCost;
+  state.parties = state.parties
+    .filter((p) => p.id !== weakest.id)
+    .concat(topScout.party);
+  state.replacementsDone += 1;
+}
+
+function tryHealingAndInvesting(state: SimulationState) {
+  // Heal injured parties when affordable so all parties stay active
+  for (let i = 0; i < state.parties.length; i += 1) {
+    const p = state.parties[i];
+    if (p.condition === 'injured' && state.gold >= HEAL_INJURY_COST + 40) {
+      state.gold -= HEAL_INJURY_COST;
+      const nextRecovery = Math.max(0, p.recoveryDays - 1);
+      state.parties[i] = {
+        ...p,
+        recoveryDays: nextRecovery,
+        condition: nextRecovery === 0 ? 'ready' : 'injured',
+      };
+    }
+  }
+
+  // Invest surplus gold into the lagging sector if flush with cash
+  if (state.townLevel < 5 && state.gold >= 500) {
+    const sortedSectors = [...SECTORS].sort(
+      (a, b) => state.development[a] - state.development[b]
+    );
+    const lagging = sortedSectors[0];
+    const nextStage = TOWN_STAGES.find((s) => s.level === state.townLevel + 1);
+    const currentProsperity = getTotalProsperity(state.development);
+    const gain = nextStage
+      ? Math.max(
+          25,
+          Math.min(500, Math.round((nextStage.minProsperity - currentProsperity) * 0.08))
+        )
+      : 25;
+    state.gold -= INVEST_TOWN_COST;
+    state.development = {
+      ...state.development,
+      [lagging]: state.development[lagging] + gain,
+    };
+    const newProsperity = getTotalProsperity(state.development);
+    const newLv = Math.max(
+      state.townLevel,
+      getTownLevelFromProsperity(newProsperity)
+    );
+    if (newLv > state.townLevel) {
+      const gained = Math.max(0, newLv - state.highestTownLevel);
+      state.townLevel = newLv;
+      state.highestTownLevel = Math.max(state.highestTownLevel, newLv);
+      state.freeTickets += gained;
+    }
   }
 }
 
@@ -177,17 +373,19 @@ function simulateSeededRun(policy: Policy, seed: number): RunResult {
 
 function simulateRun(policy: Policy): RunResult {
   const starterParties = createStarterParties();
-  const starterPartyIds = new Set(starterParties.map((p) => p.id));
   const state: SimulationState = {
     day: 1,
     gold: 100,
-    development: INITIAL_TOWN_DEVELOPMENT,
+    development: { ...INITIAL_TOWN_DEVELOPMENT },
     townLevel: 1,
+    highestTownLevel: 1,
     reputation: 30,
     threat: 0,
     freeTickets: 0,
     parties: starterParties,
     carriedPersistent: [],
+    completedScenarioKeys: [],
+    replacementsDone: 0,
   };
 
   const townLevelDays: Record<number, number | null> = {
@@ -196,18 +394,21 @@ function simulateRun(policy: Policy): RunResult {
     4: null,
     5: null,
   };
-  const partyLevelDays: Record<number, number | null> = {
-    2: null,
-    3: null,
-    4: null,
-  };
 
-  let synthesisAssignments = 0;
-  let totalAssignments = 0;
+  let campaignClearDay: number | null = null;
+  let maxPartyLevelReached = 1;
+  let maxPartyLevelAtBoss = 1;
+  const allRates: number[] = [];
+  const allBundleSizes: number[] = [];
   let endedEarly = false;
 
   while (state.day <= MAX_DAYS) {
-    tryHiring(state);
+    tryHealingAndInvesting(state);
+    tryHiringAndReplacing(state, policy !== 'single');
+
+    for (const p of state.parties) {
+      if (p.level > maxPartyLevelReached) maxPartyLevelReached = p.level;
+    }
 
     const hand = generateDailyQuestHand(
       state.day,
@@ -215,22 +416,23 @@ function simulateRun(policy: Policy): RunResult {
       state.parties,
       state.carriedPersistent,
       state.threat,
-      state.development
+      state.development,
+      state.completedScenarioKeys
     );
 
-    const assignments = assignQuests(state.parties, hand, policy);
+    const { assignments, successRates, bundleSizes } = assignQuests(
+      state.parties,
+      hand,
+      policy
+    );
+    allRates.push(...successRates);
+    allBundleSizes.push(...bundleSizes);
+
     const usedIds = new Set<string>();
     for (const list of Object.values(assignments)) {
       for (const q of list) usedIds.add(q.id);
     }
     const deskQuests = hand.filter((q) => !usedIds.has(q.id));
-
-    if (state.day >= 5 && state.townLevel < 5) {
-      for (const list of Object.values(assignments)) {
-        totalAssignments += 1;
-        if (list.length >= 2) synthesisAssignments += 1;
-      }
-    }
 
     const result = resolveDayDispatches(
       state.day,
@@ -240,20 +442,38 @@ function simulateRun(policy: Policy): RunResult {
       state.development,
       state.townLevel,
       state.reputation,
-      state.threat
+      state.threat,
+      state.highestTownLevel,
+      state.completedScenarioKeys
     );
 
     state.parties = result.updatedParties;
     state.development = result.nextDevelopment;
     state.townLevel = result.nextTownLevel;
+    state.highestTownLevel = result.nextHighestTownLevel;
     state.reputation = result.nextReputation;
     state.threat = result.nextThreat;
     state.gold = Math.max(0, state.gold + result.report.totalGoldDelta);
     state.freeTickets += result.report.freeTicketsGained;
+    if (result.newlyCompletedScenarioKeys.length > 0) {
+      state.completedScenarioKeys = Array.from(
+        new Set([
+          ...state.completedScenarioKeys,
+          ...result.newlyCompletedScenarioKeys,
+        ])
+      );
+    }
+
+    for (const p of state.parties) {
+      if (p.level > maxPartyLevelReached) maxPartyLevelReached = p.level;
+    }
 
     const carriedMap = new Map<string, Quest>();
-    for (const q of deskQuests) {
-      if (q.isPersistent) carriedMap.set(q.id, q);
+    const carriedSource =
+      result.report.updatedCarriedDeskQuests ??
+      deskQuests.filter((q) => q.isPersistent);
+    for (const q of carriedSource) {
+      carriedMap.set(q.id, q);
     }
     for (const q of result.report.returnedPersistentQuests) {
       carriedMap.set(q.id, q);
@@ -265,15 +485,11 @@ function simulateRun(policy: Policy): RunResult {
         townLevelDays[level] = state.day;
       }
     }
-    for (const level of [2, 3, 4]) {
-      if (
-        partyLevelDays[level] === null &&
-        state.parties.some(
-          (p) => starterPartyIds.has(p.id) && p.level >= level
-        )
-      ) {
-        partyLevelDays[level] = state.day;
-      }
+
+    if (result.report.finalBossDefeated) {
+      campaignClearDay = state.day;
+      maxPartyLevelAtBoss = Math.max(...state.parties.map((p) => p.level), 1);
+      break;
     }
 
     if (state.parties.length === 0) {
@@ -284,17 +500,22 @@ function simulateRun(policy: Policy): RunResult {
     state.day += 1;
   }
 
-  const reachedTown5 = state.townLevel >= 5;
   return {
-    townLevelDays: {
-      ...townLevelDays,
-      5: reachedTown5 ? townLevelDays[5] : null,
-    },
-    partyLevelDays,
-    synthesisRatio:
-      totalAssignments > 0 ? synthesisAssignments / totalAssignments : 0,
+    townLevelDays,
+    campaignClearDay,
+    maxPartyLevelReached,
+    maxPartyLevelAtBoss,
+    avgAssignedSuccessRate:
+      allRates.length > 0
+        ? allRates.reduce((a, b) => a + b, 0) / allRates.length
+        : 0,
+    avgQuestsPerReadyParty:
+      allBundleSizes.length > 0
+        ? allBundleSizes.reduce((a, b) => a + b, 0) / allBundleSizes.length
+        : 0,
+    replacementsDone: state.replacementsDone,
     endedEarly,
-    reachedTown5,
+    reachedTown5: townLevelDays[5] !== null,
     lastDay: Math.min(state.day, MAX_DAYS),
   };
 }
@@ -319,126 +540,91 @@ function summarize(values: number[]) {
   };
 }
 
-function collect(results: RunResult[], key: (r: RunResult) => number | null) {
-  return results.map(key).filter((v): v is number => v !== null);
-}
-
 function printSection(title: string, results: RunResult[]) {
-  const maxDays = MAX_DAYS + 1;
-  const townKey = (level: number) => (r: RunResult) =>
-    r.townLevelDays[level] ?? (r.reachedTown5 ? r.lastDay : maxDays);
-  const partyKey = (level: number) => (r: RunResult) =>
-    r.partyLevelDays[level];
-
   console.log(`\n=== ${title} (${results.length} runs) ===`);
 
   for (const level of [2, 3, 4, 5]) {
-    const values = collect(results, townKey(level));
-    const s = summarize(values);
-    const unreached = results.filter((r) => r.townLevelDays[level] === null).length;
-    console.log(
-      `Town Lv${level}: median ${s.median.toFixed(1)} (p10 ${s.p10.toFixed(
-        1
-      )} / p90 ${s.p90.toFixed(1)}) unreached ${unreached}`
-    );
-  }
-
-  for (const level of [2, 3, 4]) {
-    const values = collect(results, partyKey(level));
-    if (values.length === 0) {
-      console.log(`Starter party Lv${level}: no data`);
+    const vals = results
+      .map((r) => r.townLevelDays[level])
+      .filter((v): v is number => v !== null);
+    const unreached = results.length - vals.length;
+    if (vals.length === 0) {
+      console.log(`Town Lv${level}: unreached (${unreached}/${results.length})`);
       continue;
     }
-    const s = summarize(values);
-    const unreached = results.length - values.length;
+    const s = summarize(vals);
     console.log(
-      `Starter party Lv${level}: median ${s.median.toFixed(1)} (p10 ${s.p10.toFixed(
+      `Town Lv${level}: median ${s.median.toFixed(1)}d (p10 ${s.p10.toFixed(
         1
       )} / p90 ${s.p90.toFixed(1)}) unreached ${unreached}`
     );
   }
 
-  const ratios = results.map((r) => r.synthesisRatio * 100);
-  const ratioSummary = summarize(ratios);
+  const clearDays = results
+    .map((r) => r.campaignClearDay)
+    .filter((v): v is number => v !== null);
+  const unclear = results.length - clearDays.length;
+  if (clearDays.length > 0) {
+    const cs = summarize(clearDays);
+    console.log(
+      `Campaign Clear (Final Boss): median ${cs.median.toFixed(1)}d (p10 ${cs.p10.toFixed(
+        1
+      )} / p90 ${cs.p90.toFixed(1)}) uncleared ${unclear}/${results.length}`
+    );
+  } else {
+    console.log(`Campaign Clear: 0/${results.length} cleared`);
+  }
+
+  const maxLv = summarize(results.map((r) => r.maxPartyLevelReached));
+  const rate = summarize(results.map((r) => r.avgAssignedSuccessRate));
+  const bundle = summarize(results.map((r) => r.avgQuestsPerReadyParty));
+  const repCount = summarize(results.map((r) => r.replacementsDone));
+
   console.log(
-    `Synthesis (2+ quests) share after day 5: median ${ratioSummary.median.toFixed(
+    `Max Party Lv: median ${maxLv.median.toFixed(1)} | Avg Rate: ${rate.median.toFixed(
       1
-    )}% (p10 ${ratioSummary.p10.toFixed(1)} / p90 ${ratioSummary.p90.toFixed(1)})`
+    )}% | Avg Quests/Party: ${bundle.median.toFixed(2)} | Replacements: ${repCount.median.toFixed(
+      1
+    )}`
   );
-
-  const early = results.filter((r) => r.endedEarly).length;
-  console.log(`Ended early (all parties lost): ${early}/${results.length}`);
-
-  const unreachedTown5 = results.filter((r) => !r.reachedTown5).length;
-  console.log(`Did not reach Town Lv5 by day ${MAX_DAYS}: ${unreachedTown5}`);
+  console.log(
+    `Ended early (all parties lost): ${results.filter((r) => r.endedEarly).length}/${
+      results.length
+    }`
+  );
 }
 
-const runs = Number(process.argv[2] ?? 300);
-const synthesisResults: RunResult[] = [];
+const runs = Number(process.argv[2] ?? 200);
+const synth65Results: RunResult[] = [];
+const safe90Results: RunResult[] = [];
 const singleResults: RunResult[] = [];
 
 for (let i = 0; i < runs; i += 1) {
-  synthesisResults.push(simulateSeededRun('synthesis', 1000 + i));
+  synth65Results.push(simulateSeededRun('synth65', 1000 + i));
+  safe90Results.push(simulateSeededRun('safe90', 200000 + i));
   singleResults.push(simulateSeededRun('single', 500000 + i));
-  if ((i + 1) % 50 === 0) {
-    console.log(`completed ${i + 1}/${runs} runs`);
-  }
 }
 
-printSection('Synthesis policy', synthesisResults);
-printSection('Single-quest-only policy', singleResults);
+printSection('60-70% Synthesis (2-3 quests/party + hire + replace)', synth65Results);
+printSection('Safe 90%+ Synthesis', safe90Results);
+printSection('Single-quest-only', singleResults);
 
-const synthTown5 = summarize(
-  collect(
-    synthesisResults,
-    (r) => r.townLevelDays[5] ?? (r.reachedTown5 ? r.lastDay : MAX_DAYS + 1)
-  )
+const synthLv2 = summarize(
+  synth65Results.map((r) => r.townLevelDays[2] ?? MAX_DAYS + 1)
 );
-const singleTown5 = summarize(
-  collect(
-    singleResults,
-    (r) => r.townLevelDays[5] ?? (r.reachedTown5 ? r.lastDay : MAX_DAYS + 1)
-  )
+const synthClear = summarize(
+  synth65Results.map((r) => r.campaignClearDay ?? MAX_DAYS + 1)
 );
-
-console.log(
-  `\nTown Lv5 lead: synthesis ${synthTown5.median.toFixed(
-    1
-  )} vs single ${singleTown5.median.toFixed(1)} => ${(
-    singleTown5.median - synthTown5.median
-  ).toFixed(1)} days`
-);
-
-const synthesisRatioMedian = summarize(
-  synthesisResults.map((r) => r.synthesisRatio)
-).median;
 const earlyRate =
-  synthesisResults.filter((r) => r.endedEarly).length / synthesisResults.length;
+  synth65Results.filter((r) => r.endedEarly).length / synth65Results.length;
 
-const checks = [
-  {
-    label: 'Town Lv5 median 24-26',
-    pass: synthTown5.median >= 24 && synthTown5.median <= 26,
-  },
-  {
-    label: 'Town Lv5 p10-p90 within 22-28',
-    pass: synthTown5.p10 >= 22 && synthTown5.p90 <= 28,
-  },
-  {
-    label: 'Synthesis share after day5 >= 50%',
-    pass: synthesisRatioMedian >= 0.5,
-  },
-  {
-    label: 'Single-only at least 4 days slower',
-    pass: singleTown5.median - synthTown5.median >= 4,
-  },
-  {
-    label: 'Early termination < 5%',
-    pass: earlyRate < 0.05,
-  },
-];
-
-console.log('\nAcceptance checks:');
-for (const check of checks) {
-  console.log(`${check.pass ? 'PASS' : 'FAIL'} ${check.label}`);
-}
+console.log('\nTarget checks (synth65):');
+console.log(
+  `${synthLv2.median <= 3 ? 'PASS' : 'FAIL'} Town Lv.2 fast reach (<= 3d): ${synthLv2.median.toFixed(1)}d`
+);
+console.log(
+  `${synthClear.median >= 28 && synthClear.median <= 32 ? 'PASS' : 'FAIL'} Campaign clear median ~30d (28-32d): ${synthClear.median.toFixed(1)}d`
+);
+console.log(
+  `${earlyRate < 0.05 ? 'PASS' : 'FAIL'} Early termination < 5%: ${(earlyRate * 100).toFixed(1)}%`
+);

@@ -93,10 +93,15 @@ export function PartyAssignModal({
     ? (partyAssignments[selectedParty.id] ?? [])
     : [];
   const isFull = assignedList.length >= MAX_QUESTS_PER_PARTY;
+  const hasBossAssigned = assignedList.some((q) => q.isBoss);
+  const blockedByBossRule = Boolean(
+    quest && ((quest.isBoss && assignedList.length > 0) || (!quest.isBoss && hasBossAssigned))
+  );
   const canAddHere = Boolean(
     selectedParty &&
       selectedParty.condition === 'ready' &&
       !isFull &&
+      !blockedByBossRule &&
       quest
   );
 
@@ -397,7 +402,13 @@ export function PartyAssignModal({
                   ) : (
                     <>
                       <div className="min-w-0">
-                        {isFull ? (
+                        {blockedByBossRule ? (
+                          <span className="text-orange-300">
+                            {quest?.isBoss
+                              ? 'ボス討伐は単独出撃です（割り振り済みを戻してください）'
+                              : 'ボス討伐中の部隊には他の依頼を合成できません'}
+                          </span>
+                        ) : isFull ? (
                           <span className="text-[#A89681]">
                             割当上限（{MAX_QUESTS_PER_PARTY}枚）に到達
                           </span>
@@ -452,11 +463,15 @@ export function PartyAssignModal({
                       ? '療養中のため渡せません'
                       : isOnMission
                         ? '遠征中のため渡せません'
-                        : isFull
-                          ? `割当上限（${MAX_QUESTS_PER_PARTY}枚）です`
-                          : assignedList.length > 0
-                            ? 'この依頼を合成追加'
-                            : 'この依頼を渡す'}
+                        : blockedByBossRule
+                          ? 'ボス討伐は単独出撃のみ'
+                          : isFull
+                            ? `割当上限（${MAX_QUESTS_PER_PARTY}枚）です`
+                            : assignedList.length > 0
+                              ? 'この依頼を合成追加'
+                              : quest.isBoss
+                                ? '討伐部隊を出撃させる'
+                                : 'この依頼を渡す'}
                   </span>
                 </button>
               )}

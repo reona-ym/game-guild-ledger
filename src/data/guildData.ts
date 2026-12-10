@@ -1,4 +1,5 @@
 import { EXP_TO_NEXT } from './balance';
+import { EXTRA_QUEST_POOL } from './extraQuests';
 import { AdventurerParty, DevelopmentSector, ElementType, QuestCategory } from '../types/game';
 
 export interface TownStageInfo {
@@ -28,7 +29,7 @@ export function getGrowthMultiplierForMembers(memberCount: number): number {
 
 export function getExpForNextLevel(level: number, isHeroParty = false): number {
   if (isHeroParty) return 120 + level * 80;
-  return EXP_TO_NEXT[level] ?? 7400;
+  return EXP_TO_NEXT[level] ?? 5800;
 }
 
 export function getRequiredReputationForLevel(level: number): number {
@@ -38,11 +39,11 @@ export function getRequiredReputationForLevel(level: number): number {
     3: 28,
     4: 44,
     5: 60,
-    6: 75,
-    7: 88,
-    8: 95,
+    6: 72,
+    7: 82,
+    8: 90,
   };
-  return table[level] ?? Math.min(95, Math.max(0, (level - 1) * 15));
+  return table[level] ?? Math.min(90, Math.max(0, (level - 1) * 14));
 }
 
 export function getShareRatioForDifficulty(difficulty: number): {
@@ -76,7 +77,7 @@ export const TOWN_STAGES: TownStageInfo[] = [
     title: '辺境の開拓村',
     subtitle: '木造の小さなギルド出張所から始まる一歩',
     minProsperity: 0,
-    nextProsperity: 400,
+    nextProsperity: 120,
     maxQuestDifficulty: 2,
     partyCap: 2,
     imagePath: '/src/assets/images/village_stage_one_1796436751200.jpg',
@@ -86,8 +87,8 @@ export const TOWN_STAGES: TownStageInfo[] = [
     level: 2,
     title: '活気ある宿場町',
     subtitle: '商隊と鍛冶屋が集い、依頼の数も増え始めた',
-    minProsperity: 400,
-    nextProsperity: 1650,
+    minProsperity: 120,
+    nextProsperity: 1100,
     maxQuestDifficulty: 3,
     partyCap: 3,
     imagePath: '/src/assets/images/village_stage_two_1796436749858.jpg',
@@ -97,8 +98,8 @@ export const TOWN_STAGES: TownStageInfo[] = [
     level: 3,
     title: '交易の拠点都市',
     subtitle: '石畳の広場が賑わい、腕利きが噂を聞いて訪れる',
-    minProsperity: 1650,
-    nextProsperity: 4300,
+    minProsperity: 1100,
+    nextProsperity: 6000,
     maxQuestDifficulty: 4,
     partyCap: 4,
     imagePath: '/src/assets/images/village_stage_two_1796436749858.jpg',
@@ -108,8 +109,8 @@ export const TOWN_STAGES: TownStageInfo[] = [
     level: 4,
     title: '城壁の要塞都市',
     subtitle: '魔物討伐の要衝として王国からも注目される街',
-    minProsperity: 4300,
-    nextProsperity: 8000,
+    minProsperity: 6000,
+    nextProsperity: 24000,
     maxQuestDifficulty: 5,
     partyCap: 5,
     imagePath: '/src/assets/images/village_stage_three_1796436750354.jpg',
@@ -119,7 +120,7 @@ export const TOWN_STAGES: TownStageInfo[] = [
     level: 5,
     title: '王都級ギルド都市',
     subtitle: '数多の英雄が集う、大陸随一の冒険者ギルド',
-    minProsperity: 8000,
+    minProsperity: 24000,
     nextProsperity: null,
     maxQuestDifficulty: 5,
     partyCap: 6,
@@ -199,49 +200,116 @@ export const DEVELOPMENT_SECTOR_META: Record<
     effectShort: string;
     effectText: string;
     targetCategory: QuestCategory;
+    recurringReason: string;
+    escalatingReason: string;
+    patronReason: string;
+    rippleBoostSector: DevelopmentSector;
+    rippleBoostNote: string;
+    rippleStrainSector: DevelopmentSector;
+    rippleStrainNote: string;
   }
 > = {
   fire: {
-    label: '防衛・城壁',
-    investLabel: '城壁投資',
-    effectShort: '魔物討伐発生率↓',
-    effectText: '魔物討伐依頼を抑制',
+    label: '武備・討伐拠点',
+    investLabel: '武備投資',
+    effectShort: '討伐依頼増・報酬↑',
+    effectText: '討伐・遠征の正規依頼が集まり報酬も微増（不足で放置悪化）',
     targetCategory: 'fire',
+    recurringReason:
+      '武備・討伐拠点の戦力手配が他分野より遅れており、魔物掃討の募集が連日掲示され続ける。',
+    escalatingReason:
+      '武備・討伐拠点の遅れに乗じて魔物が勢力を拡大中。放置すると翌朝さらに悪化する。',
+    patronReason:
+      '討伐司令官・有力武門からの直々のご指名。討伐するか別の依頼を探すまで外せない。',
+    rippleBoostSector: 'earth',
+    rippleBoostNote: '開拓地周辺の安全が確保され開墾・採掘が微増',
+    rippleStrainSector: 'light',
+    rippleStrainNote: '遠征討伐の負傷手当で救護院の負担が微増',
   },
   water: {
-    label: '学術・観測',
-    investLabel: '観測投資',
-    effectShort: '調査探索発生率↓',
-    effectText: '調査・探索依頼を抑制',
+    label: '学術・観測院',
+    investLabel: '学術投資',
+    effectShort: '調査依頼増・報酬↑',
+    effectText: '調査・探索の正規依頼が増え報酬も微増（不足で放置悪化）',
     targetCategory: 'water',
+    recurringReason:
+      '学術・観測院の解析網が手薄な分野のため、調査が終わるまで毎日ボードに再掲される。',
+    escalatingReason:
+      '学術・観測の遅れにより現地の異常が掴めぬまま進行中。放置すると危険度が跳ね上がる。',
+    patronReason:
+      '王立学術院・有力賢者からの特命調査。完了するか別件へ差し替えるまで残る。',
+    rippleBoostSector: 'wind',
+    rippleBoostNote: '現地の測量・地図共有により街道・駅伝網が微増',
+    rippleStrainSector: 'earth',
+    rippleStrainNote: '人手が調査へ割かれ開墾・採掘が一時微減',
   },
   wind: {
-    label: '街道・駅伝',
+    label: '街道・駅伝網',
     investLabel: '街道投資',
-    effectShort: '急行索敵発生率↓',
-    effectText: '高所・急行依頼を抑制',
+    effectShort: '急行依頼増・報酬↑',
+    effectText: '高所・急行の正規依頼が集まり報酬も微増（不足で放置悪化）',
     targetCategory: 'wind',
+    recurringReason:
+      '街道・駅伝網の整備が追いつかず代替便が立たないため、引き受け手が現れるまで再掲される。',
+    escalatingReason:
+      '街道・駅伝の遅延が連鎖しており、後回しにするほど緊急度と危険度が増していく。',
+    patronReason:
+      '大商隊・郵便協会の有力者からの優先便。片付けるか差し替えるまで下げられない。',
+    rippleBoostSector: 'dark',
+    rippleBoostNote: '連絡網の高速化で諜報・巡回連携が微増',
+    rippleStrainSector: 'fire',
+    rippleStrainNote: '遠方急行が重なり討伐拠点の動員余力が微減',
   },
   earth: {
-    label: '開墾・作物',
+    label: '開墾・鉱山組合',
     investLabel: '開墾投資',
-    effectShort: '防衛採掘発生率↓',
-    effectText: '防衛・採掘依頼を抑制',
+    effectShort: '採掘依頼増・報酬↑',
+    effectText: '防衛・採掘の正規依頼が増え報酬も微増（不足で放置悪化）',
     targetCategory: 'earth',
+    recurringReason:
+      '開墾・鉱山組合の維持手が不足しており、現場から連日同じ支援要請が届き続ける。',
+    escalatingReason:
+      '開墾・地盤の補修が遅れており、放置するほど損壊と危険が広がってしまう。',
+    patronReason:
+      '鉱山主・大地主からの厳命案件。解決するか別件を探すまで掲示板に残る。',
+    rippleBoostSector: 'fire',
+    rippleBoostNote: '石材と武具資材の供給により武備・討伐拠点が微増',
+    rippleStrainSector: 'wind',
+    rippleStrainNote: '重量物の運搬が続き街道の路面整備が微減',
   },
   light: {
-    label: '神殿・救護',
+    label: '神殿・救護院',
     investLabel: '神殿投資',
-    effectShort: '護衛浄化発生率↓',
-    effectText: '保護・浄化依頼を抑制',
+    effectShort: '護衛依頼増・報酬↑',
+    effectText: '護衛・浄化の正規依頼が集まり報酬も微増（不足で放置悪化）',
     targetCategory: 'light',
+    recurringReason:
+      '神殿・救護院の手が足りず順番待ちになっているため、対応されるまで貼り紙が残る。',
+    escalatingReason:
+      '救護・浄化が追いつかず住民の不安や穢れが拡大中。放置すると事態が悪化する。',
+    patronReason:
+      '大聖堂・有力寄進者からの直々の請願。完遂するか別の依頼へ回すまで残る。',
+    rippleBoostSector: 'water',
+    rippleBoostNote: '聖域の古記録や治療知見が学術・観測院を微増',
+    rippleStrainSector: 'dark',
+    rippleStrainNote: '清廉な統制の強化で諜報・裏ルートの融通が微減',
   },
   dark: {
-    label: '治安・衛兵',
-    investLabel: '衛兵投資',
-    effectShort: '治安回収発生率↓',
-    effectText: '裏事情・厄介ごと抑制',
+    label: '諜報・治安局',
+    investLabel: '諜報投資',
+    effectShort: '特務依頼増・報酬↑',
+    effectText: '治安・回収の特務依頼が増え報酬も微増（不足で放置悪化）',
     targetCategory: 'dark',
+    recurringReason:
+      '諜報・治安局の巡回が手薄な区画の案件。処理されるまで裏手の掲示板に残り続ける。',
+    escalatingReason:
+      '監視網の隙を突いて悪党が勢いを増しており、放置するほど街の脅威が悪化する。',
+    patronReason:
+      '領主筋・裏社会の有力者から押し込まれた案件。片付けるか差し替えるまで外せない。',
+    rippleBoostSector: 'fire',
+    rippleBoostNote: '押収物資と裏資金の一部が武備・討伐拠点へ回り微増',
+    rippleStrainSector: 'light',
+    rippleStrainNote: '強引な裏処理により神殿・救護院の心証が微減',
   },
 };
 
@@ -263,7 +331,7 @@ export interface QuestTemplate {
   ongoingLogs: [string, string, string];
 }
 
-export const QUEST_POOL: QuestTemplate[] = [
+const BASE_QUEST_POOL: QuestTemplate[] = [
   // =========================================================
   // 1. 炎 (fire): 魔物討伐 (8 quests)
   // =========================================================
@@ -1680,6 +1748,8 @@ export const QUEST_POOL: QuestTemplate[] = [
     ],
   },
 ];
+
+export const QUEST_POOL: QuestTemplate[] = [...BASE_QUEST_POOL, ...EXTRA_QUEST_POOL];
 
 export interface PartyTemplate {
   name: string;

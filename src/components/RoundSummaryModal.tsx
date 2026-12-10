@@ -7,14 +7,19 @@ import {
   CheckCircle2,
   Clock,
   Compass,
+  Flag,
+  Flame,
   ShieldAlert,
   Skull,
   Sparkles,
+  Swords,
   Ticket,
+  TrendingUp,
   UserMinus,
 } from 'lucide-react';
 import { motion, useReducedMotion } from 'motion/react';
-import { DayReport, DispatchOutcome } from '../types/game';
+import { DEVELOPMENT_SECTOR_META } from '../data/guildData';
+import { DayReport, DevelopmentSector, DispatchOutcome } from '../types/game';
 import { getThreatStage, getTownStage } from '../utils/gameLogic';
 import { ElementSymbol, PartyEmblem } from './AttributeIcon';
 
@@ -39,10 +44,15 @@ export function RoundSummaryModal({ report, onProceed }: RoundSummaryModalProps)
   if (!report) return null;
 
   const leveledTown = report.townLevelAfter > report.townLevelBefore;
+  const droppedTown = report.townLevelAfter < report.townLevelBefore;
   const newStage = getTownStage(report.townLevelAfter);
   const threatStage = getThreatStage(report.threatAfter);
+  const netProsperity =
+    report.totalProsperityDelta - (report.totalProsperityLost ?? 0);
   const nothingHappened =
-    report.resolutions.length === 0 && report.ongoingMissions.length === 0;
+    report.resolutions.length === 0 &&
+    report.ongoingMissions.length === 0 &&
+    (report.enemyRaidEvents?.length ?? 0) === 0;
 
   return (
     <div
@@ -76,8 +86,8 @@ export function RoundSummaryModal({ report, onProceed }: RoundSummaryModalProps)
             <span className="text-[#695645]">·</span>
             <span>
               発展度:{' '}
-              <strong className="text-emerald-400">
-                +{report.totalProsperityDelta}
+              <strong className={netProsperity >= 0 ? 'text-emerald-400' : 'text-rose-400'}>
+                {netProsperity >= 0 ? `+${netProsperity}` : netProsperity}
               </strong>
             </span>
             <span className="text-[#695645]">·</span>
@@ -141,6 +151,54 @@ export function RoundSummaryModal({ report, onProceed }: RoundSummaryModalProps)
             </div>
           )}
 
+          {(report.enemyRaidEvents?.length ?? 0) > 0 && (
+            <div className="rounded-lg border border-red-700/60 bg-red-950/40 p-4">
+              <div className="flex items-start gap-3">
+                <Swords size={20} className="mt-0.5 shrink-0 text-red-400" aria-hidden="true" />
+                <div className="space-y-1.5">
+                  <p className="font-display text-base font-bold text-red-200">
+                    敵の襲撃により街に被害が出ました！
+                  </p>
+                  {report.enemyRaidEvents!.map((ev, idx) => (
+                    <p key={idx} className="text-xs text-red-100/90">
+                      「{ev.enemyTitle}」を{ev.reason === 'ignored' ? '迎撃せず放置した' : '討伐しきれなかった'}ため、街の発展度が <strong className="font-mono-tabular text-red-300">-{ev.prosperityLost}</strong> 失われました。
+                    </p>
+                  ))}
+                  {droppedTown && (
+                    <p className="text-xs font-bold text-rose-300">
+                      街ランクが Lv.{report.townLevelBefore} → Lv.{report.townLevelAfter}「{newStage.title}」へ低下しました！
+                    </p>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {((report.completedScenarioTitles?.length ?? 0) > 0 || report.unlockedBossTitle) && (
+            <div className="rounded-lg border border-emerald-600/50 bg-emerald-950/30 p-4">
+              <div className="flex items-start gap-3">
+                <Flag size={18} className="mt-0.5 shrink-0 text-emerald-300" aria-hidden="true" />
+                <div className="space-y-1 text-xs">
+                  {report.completedScenarioTitles?.map((title) => (
+                    <p key={title} className="font-semibold text-emerald-200">
+                      シナリオ任務達成：「{title}」
+                    </p>
+                  ))}
+                  {report.unlockedBossTitle && (
+                    <p className="font-bold text-amber-300">
+                      前提任務をすべて達成し、討伐目標「{report.unlockedBossTitle}」が出現しました！
+                    </p>
+                  )}
+                  {report.finalBossDefeated && (
+                    <p className="font-bold text-amber-200">
+                      災厄の古龍を討ち倒しました！ ギルドの凱旋報告へ進めます。
+                    </p>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* Reputation & Threat summary block */}
           {(report.reputationNotes.length > 0 ||
             report.threatNotes.length > 0 ||
@@ -190,6 +248,57 @@ export function RoundSummaryModal({ report, onProceed }: RoundSummaryModalProps)
               </div>
             </div>
           )}
+
+          {/* Escalated Unattended Quests */}
+          {(report.escalatedQuests?.length ?? 0) > 0 && (
+            <div className="rounded-lg border border-rose-700/55 bg-rose-950/30 p-4 space-y-1.5">
+              <div className="flex items-center gap-2 text-xs font-semibold text-rose-300">
+                <Flame size={15} aria-hidden="true" />
+                <span>放置により事態が悪化した依頼</span>
+              </div>
+              {report.escalatedQuests!.map((eq, idx) => (
+                <p key={idx} className="text-xs text-rose-100/90">
+                  「{eq.title}」（{DEVELOPMENT_SECTOR_META[eq.sector].label}・滞留{eq.boardDaysStayed}日目）が放置され、脅威度 <strong className="font-mono-tabular text-orange-300">+{eq.threatAdded}%</strong>・分野発展 <strong className="font-mono-tabular text-rose-300">-2</strong>
+                  {eq.difficultyIncreased ? '（難易度も上昇）' : ''} となりました。
+                </p>
+              ))}
+            </div>
+          )}
+
+          {/* Sector Micro-Impacts Strip */}
+          {report.developmentDeltas &&
+            (Object.keys(report.developmentDeltas) as DevelopmentSector[]).some(
+              (s) => report.developmentDeltas![s] !== 0
+            ) && (
+              <div className="rounded-lg border border-[#3B2F25] bg-[#19130F] p-3.5 text-xs space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-[#E8DBC9]">
+                    <TrendingUp size={14} className="text-amber-300" aria-hidden="true" />
+                    <span>街の投資分野への波及（微増減）</span>
+                  </span>
+                  <span className="text-[11px] text-[#9E8C77]">
+                    依頼達成・悪化の影響
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono-tabular">
+                  {(['fire', 'water', 'wind', 'earth', 'light', 'dark'] as DevelopmentSector[]).map(
+                    (sector) => {
+                      const delta = report.developmentDeltas![sector] ?? 0;
+                      if (delta === 0) return null;
+                      return (
+                        <span key={sector} className="inline-flex items-center gap-1 text-[#DDD0BF]">
+                          <ElementSymbol element={sector} size={12} showLabel={false} />
+                          <span>{DEVELOPMENT_SECTOR_META[sector].label}</span>
+                          <strong className={delta > 0 ? 'text-emerald-300' : 'text-rose-300'}>
+                            {delta > 0 ? `+${delta}` : delta}
+                          </strong>
+                        </span>
+                      );
+                    }
+                  )}
+                </div>
+              </div>
+            )}
 
           {nothingHappened && (
             <div className="rounded-lg border border-[#3A2E24] bg-[#19130F] p-4 text-center text-sm text-[#CBBAA5]">
@@ -261,7 +370,7 @@ export function RoundSummaryModal({ report, onProceed }: RoundSummaryModalProps)
                       {(res.outcome === 'failure' || res.outcome === 'wiped_out') &&
                         res.quests.some((q) => q.isPersistent) && (
                           <p className="text-xs font-semibold text-rose-300">
-                            ※ 権力者からの依頼が含まれていたため、翌日の依頼束に再び残ります。
+                            ※ 残留依頼・重要任務が含まれていたため、翌日の依頼束に再び残ります。
                           </p>
                         )}
                     </div>
@@ -396,10 +505,14 @@ export function RoundSummaryModal({ report, onProceed }: RoundSummaryModalProps)
         <div className="flex shrink-0 flex-col gap-2.5 border-t border-[#3A2E24] bg-[#1B1511] px-4 pt-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:flex-row sm:items-center sm:justify-between sm:px-6 sm:py-4">
           <p className="text-[11px] sm:text-xs text-[#A89681]">
             {report.carriedPersistentCount > 0
-              ? `権力者からの依頼 ${report.carriedPersistentCount}枚は翌朝も残り、他 ${report.discardedDeskCount}枚は廃棄されます`
+              ? `残留依頼・重要任務 ${report.carriedPersistentCount}枚は翌朝も残り、他 ${report.discardedDeskCount}枚は整理されます${
+                  report.expiredRecurringCount
+                    ? `（掲載期限切れ ${report.expiredRecurringCount}枚を回収）`
+                    : ''
+                }`
               : report.discardedDeskCount === 0
-                ? '手元の残り依頼表はなく、翌朝新たに8枚配られます'
-                : `机上の残り依頼表 ${report.discardedDeskCount}枚は廃棄され、翌朝新たに8枚配られます`}
+                ? '手元の残り依頼表はなく、翌朝新しい依頼が届きます'
+                : `机上の残り依頼表 ${report.discardedDeskCount}枚は整理され、翌朝新しい依頼が届きます`}
           </p>
           <button
             type="button"
