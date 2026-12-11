@@ -1,4 +1,9 @@
-import { EXP_TO_NEXT } from './balance';
+import {
+  EXP_TO_NEXT,
+  HERO_EXP_TO_NEXT,
+  HERO_PARTY_MAX_LEVEL,
+  NORMAL_PARTY_MAX_LEVEL,
+} from './balance';
 import { EXTRA_QUEST_POOL } from './extraQuests';
 import { AdventurerParty, DevelopmentSector, ElementType, QuestCategory } from '../types/game';
 
@@ -10,6 +15,7 @@ export interface TownStageInfo {
   nextProsperity: number | null;
   maxQuestDifficulty: 1 | 2 | 3 | 4 | 5;
   partyCap: number;
+  rankUpGoldBonus: number;
   imagePath: string;
   unlockNote: string;
 }
@@ -27,9 +33,15 @@ export function getGrowthMultiplierForMembers(memberCount: number): number {
   return Number((0.7 + memberCount * 0.15).toFixed(2));
 }
 
+export function getMaxLevelForParty(isHeroParty = false): number {
+  return isHeroParty ? HERO_PARTY_MAX_LEVEL : NORMAL_PARTY_MAX_LEVEL;
+}
+
 export function getExpForNextLevel(level: number, isHeroParty = false): number {
-  if (isHeroParty) return 120 + level * 80;
-  return EXP_TO_NEXT[level] ?? 5800;
+  if (isHeroParty) {
+    return HERO_EXP_TO_NEXT[level] ?? 4500;
+  }
+  return EXP_TO_NEXT[level] ?? 3800;
 }
 
 export function getRequiredReputationForLevel(level: number): number {
@@ -80,6 +92,7 @@ export const TOWN_STAGES: TownStageInfo[] = [
     nextProsperity: 120,
     maxQuestDifficulty: 2,
     partyCap: 2,
+    rankUpGoldBonus: 0,
     imagePath: '/src/assets/images/village_stage_one_1796436751200.jpg',
     unlockNote: '★1〜★2の依頼が届く · 登録上限 2組',
   },
@@ -88,44 +101,48 @@ export const TOWN_STAGES: TownStageInfo[] = [
     title: '活気ある宿場町',
     subtitle: '商隊と鍛冶屋が集い、依頼の数も増え始めた',
     minProsperity: 120,
-    nextProsperity: 1100,
+    nextProsperity: 900,
     maxQuestDifficulty: 3,
     partyCap: 3,
+    rankUpGoldBonus: 0,
     imagePath: '/src/assets/images/village_stage_two_1796436749858.jpg',
-    unlockNote: '★3の中級依頼が解禁 · 無料招待枠+1（上限3組）',
+    unlockNote: '★3の中級依頼が解禁 · 無料招待枠+1（登録上限 3組）',
   },
   {
     level: 3,
     title: '交易の拠点都市',
-    subtitle: '石畳の広場が賑わい、腕利きが噂を聞いて訪れる',
-    minProsperity: 1100,
-    nextProsperity: 6000,
+    subtitle: '石畳の広場が賑わい、治安と評判の管理が問われ始める街',
+    minProsperity: 900,
+    nextProsperity: 4200,
     maxQuestDifficulty: 4,
-    partyCap: 4,
+    partyCap: 3,
+    rankUpGoldBonus: 180,
     imagePath: '/src/assets/images/village_stage_two_1796436749858.jpg',
-    unlockNote: '★4の上級依頼が解禁 · 無料招待枠+1（上限4組）',
+    unlockNote: '★4の上級依頼が解禁 · 発展祝金 +180G（治安悪化時の負担増）',
   },
   {
     level: 4,
     title: '城壁の要塞都市',
     subtitle: '魔物討伐の要衝として王国からも注目される街',
-    minProsperity: 6000,
-    nextProsperity: 24000,
+    minProsperity: 4200,
+    nextProsperity: 13500,
     maxQuestDifficulty: 5,
-    partyCap: 5,
+    partyCap: 3,
+    rankUpGoldBonus: 320,
     imagePath: '/src/assets/images/village_stage_three_1796436750354.jpg',
-    unlockNote: '★5の難関依頼が解禁 · 無料招待枠+1（上限5組）',
+    unlockNote: '★5の難関依頼が解禁 · 発展祝金 +320G（登録上限 3組）',
   },
   {
     level: 5,
     title: '王都級ギルド都市',
     subtitle: '数多の英雄が集う、大陸随一の冒険者ギルド',
-    minProsperity: 24000,
+    minProsperity: 13500,
     nextProsperity: null,
     maxQuestDifficulty: 5,
-    partyCap: 6,
+    partyCap: 3,
+    rankUpGoldBonus: 550,
     imagePath: '/src/assets/images/village_stage_three_1796436750354.jpg',
-    unlockNote: '街の発展目標達成 · 無料招待枠+1（上限6組）',
+    unlockNote: '街の発展目標達成 · 発展祝金 +550G（登録上限 3組）',
   },
 ];
 
@@ -1910,22 +1927,37 @@ export const PARTY_TEMPLATES: PartyTemplate[] = [
   },
 ];
 
-export function createStarterParties(): AdventurerParty[] {
-  // Always start with 2 distinct-element parties with contrasting member counts/backstories
-  const pool = [...PARTY_TEMPLATES];
-  const firstIdx = Math.floor(Math.random() * 2);
-  const first = pool[firstIdx === 0 ? 0 : 3]; // 5-member Fire or 4-member Earth
-  const secondCandidates = pool.filter(
-    (p) => p.element !== first.element && p.memberCount !== first.memberCount
-  );
-  const second =
-    secondCandidates[Math.floor(Math.random() * secondCandidates.length)] ??
-    pool[1];
+export const HERO_PARTY_TEMPLATE: PartyTemplate = {
+  name: '暁光の勇者一行',
+  classTitle: '勇者候補・均衡小隊',
+  originTag: '旅立ちの勇者一行（大器晩成）',
+  membersNote: '見習い勇者1・重装剣士1・精霊術師1・聖職者1',
+  backstory:
+    'いずれ大陸を脅かす災厄に立ち向かうため、辺境から歩み始めた4人組の勇者一行。序盤の成長は緩やかで手がかかる大器晩成型だが、他部隊が頭打ちになるLv.7を超えて唯一Lv.8へ到達する資質を秘める。契約解除も可能だが、一度手放すと二度と募集には現れない。',
+  memberCount: 4,
+  element: 'light',
+  emblemId: 4,
+  trait: '大器晩成型 · 唯一Lv.8へ到達可能（解雇後は再招集不可）',
+};
 
-  return [first, second].map((tpl, idx) => {
+export function createStarterParties(): AdventurerParty[] {
+  const pool = [...PARTY_TEMPLATES];
+  const partnerCandidates = pool.filter(
+    (p) => p.element !== HERO_PARTY_TEMPLATE.element && p.memberCount >= 3 && p.memberCount <= 5
+  );
+  const partner =
+    partnerCandidates[Math.floor(Math.random() * partnerCandidates.length)] ??
+    pool[0];
+
+  const starters: Array<{ tpl: PartyTemplate; isHeroParty: boolean }> = [
+    { tpl: HERO_PARTY_TEMPLATE, isHeroParty: true },
+    { tpl: partner, isHeroParty: false },
+  ];
+
+  return starters.map(({ tpl, isHeroParty }, idx) => {
     const maxPatience = getMaxPatienceForMembers(tpl.memberCount);
     return {
-      id: `party-starter-${idx + 1}`,
+      id: isHeroParty ? 'party-starter-hero' : `party-starter-${idx + 1}`,
       name: tpl.name,
       classTitle: tpl.classTitle,
       originTag: tpl.originTag,
@@ -1934,7 +1966,7 @@ export function createStarterParties(): AdventurerParty[] {
       memberCount: tpl.memberCount,
       level: 1,
       exp: 0,
-      nextExp: getExpForNextLevel(1),
+      nextExp: getExpForNextLevel(1, isHeroParty),
       requiredReputation: getRequiredReputationForLevel(1),
       element: tpl.element,
       emblemId: tpl.emblemId,
@@ -1945,6 +1977,7 @@ export function createStarterParties(): AdventurerParty[] {
       patienceDays: maxPatience,
       maxPatienceDays: maxPatience,
       completedQuests: 0,
+      isHeroParty,
     };
   });
 }

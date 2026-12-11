@@ -16,21 +16,33 @@ export function getSynthesisBatchBonus(questCount: number): number {
   return 1;
 }
 
+export const NORMAL_PARTY_MAX_LEVEL = 7;
+export const HERO_PARTY_MAX_LEVEL = 8;
+
 export const EXP_TO_NEXT: Record<number, number> = {
-  1: 200,
-  2: 480,
-  3: 950,
-  4: 1700,
-  5: 2800,
-  6: 4200,
-  7: 5800,
+  1: 180,
+  2: 440,
+  3: 880,
+  4: 1550,
+  5: 2500,
+  6: 3800,
 };
 
-export const HAND_SIZE_MIN = 8;
-export const HAND_SIZE_MAX = 16;
+export const HERO_EXP_TO_NEXT: Record<number, number> = {
+  1: 280,
+  2: 680,
+  3: 1300,
+  4: 2050,
+  5: 2900,
+  6: 3750,
+  7: 4500,
+};
+
+export const HAND_SIZE_MIN = 6;
+export const HAND_SIZE_MAX = 8;
 
 export function getDailyHandSize(partyCount: number): number {
-  return Math.max(HAND_SIZE_MIN, Math.min(HAND_SIZE_MAX, 4 + partyCount * 2));
+  return Math.max(HAND_SIZE_MIN, Math.min(HAND_SIZE_MAX, 2 + partyCount * 2));
 }
 
-export const SYNTHESIS_FODDER_COUNT = 6;
+export const SYNTHESIS_FODDER_COUNT = 3;

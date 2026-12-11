@@ -46,7 +46,7 @@ export function RoundSummaryModal({ report, onProceed }: RoundSummaryModalProps)
   const leveledTown = report.townLevelAfter > report.townLevelBefore;
   const droppedTown = report.townLevelAfter < report.townLevelBefore;
   const newStage = getTownStage(report.townLevelAfter);
-  const threatStage = getThreatStage(report.threatAfter);
+  const threatStage = getThreatStage(report.threatAfter, report.townLevelBefore);
   const netProsperity =
     report.totalProsperityDelta - (report.totalProsperityLost ?? 0);
   const nothingHappened =
@@ -146,6 +146,11 @@ export function RoundSummaryModal({ report, onProceed }: RoundSummaryModalProps)
                       </span>
                     </p>
                   )}
+                  {(report.rankUpGoldBonus ?? 0) > 0 && (
+                    <p className="pt-1 text-xs font-semibold text-amber-300">
+                      発展祝金として +{report.rankUpGoldBonus} G を獲得しました！
+                    </p>
+                  )}
                 </div>
               </div>
             </div>
@@ -202,7 +207,10 @@ export function RoundSummaryModal({ report, onProceed }: RoundSummaryModalProps)
           {/* Reputation & Threat summary block */}
           {(report.reputationNotes.length > 0 ||
             report.threatNotes.length > 0 ||
-            report.securityDeductionGold > 0) && (
+            report.securityDeductionGold > 0 ||
+            (report.securityUpkeepGold ?? 0) > 0 ||
+            (report.reputationPenaltyGold ?? 0) > 0 ||
+            report.bankrupt) && (
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="rounded-lg border border-[#3B2F25] bg-[#19130F] p-3.5 text-xs space-y-1.5">
                 <div className="flex items-center justify-between">
@@ -220,6 +228,11 @@ export function RoundSummaryModal({ report, onProceed }: RoundSummaryModalProps)
                   </p>
                 ) : (
                   <p className="text-[#8E7D6A]">本日の評判変動はありません。</p>
+                )}
+                {(report.reputationPenaltyGold ?? 0) > 0 && (
+                  <p className="text-rose-300">
+                    ※ 低評判による信用保証・違約金として {report.reputationPenaltyGold} G が徴収されました。
+                  </p>
                 )}
               </div>
 
@@ -240,12 +253,27 @@ export function RoundSummaryModal({ report, onProceed }: RoundSummaryModalProps)
                 ) : (
                   <p className="text-[#8E7D6A]">本日の脅威度変動はありません。</p>
                 )}
-                {report.securityDeductionGold > 0 && (
+                {(report.securityDeductionGold > 0 || (report.securityUpkeepGold ?? 0) > 0) && (
                   <p className="text-orange-300">
-                    ※ 治安悪化に伴う警備・復旧費として収入から {report.securityDeductionGold} G が差し引かれました。
+                    ※ 治安対策費として
+                    {report.securityDeductionGold > 0
+                      ? ` 収入控除 ${report.securityDeductionGold}G`
+                      : ''}
+                    {(report.securityUpkeepGold ?? 0) > 0
+                      ? ` 警備負担 ${report.securityUpkeepGold}G`
+                      : ''}
+                    が差し引かれました。
                   </p>
                 )}
               </div>
+
+              {report.bankrupt && (
+                <div className="sm:col-span-2 rounded-lg border border-rose-600/70 bg-rose-950/45 p-3.5 text-xs text-rose-100">
+                  <p className="font-bold text-rose-300">
+                    【支払不能・資金破綻】治安対策費・違約金の負担（不足 {report.bankruptShortfall ?? 0} G）によりギルド資金が尽きました！
+                  </p>
+                </div>
+              )}
             </div>
           )}
 

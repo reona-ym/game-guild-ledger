@@ -25,6 +25,7 @@ interface QuestDetailModalProps {
   isOpen: boolean;
   gold: number;
   swapCost: number;
+  dailySwapCount: number;
   onOpenAssign: () => void;
   onSwapQuest: () => void;
   onClose: () => void;
@@ -35,6 +36,7 @@ export function QuestDetailModal({
   isOpen,
   gold,
   swapCost,
+  dailySwapCount,
   onOpenAssign,
   onSwapQuest,
   onClose,
@@ -77,12 +79,12 @@ export function QuestDetailModal({
                   <span className="inline-flex items-center gap-1.5">
                     <Swords size={14} className="text-red-700" aria-hidden="true" />
                     <span>
-                      {quest.scenarioStepLabel ?? '討伐目標（ボス）'}
+                      【最重要・必須】{quest.scenarioStepLabel ?? '討伐目標（ボス）'}
                       {quest.bossTargetLevel ? ` · 推奨Lv.${quest.bossTargetLevel}` : ''}
                     </span>
                   </span>
                   <span className="font-mono-tabular font-normal text-red-950">
-                    放置・失敗で街発展 -{quest.bossTownDamage ?? 150}（街Lv低下恐れ）
+                    放置・失敗で街発展 -{quest.bossTownDamage ?? 150}＆脅威+12%
                   </span>
                 </div>
               )}
@@ -91,10 +93,10 @@ export function QuestDetailModal({
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-emerald-700/50 bg-emerald-900/10 px-3 py-2 text-xs font-semibold text-emerald-950">
                   <span className="inline-flex items-center gap-1.5">
                     <Flag size={14} className="text-emerald-700" aria-hidden="true" />
-                    <span>{quest.scenarioStepLabel ?? '連続任務'}</span>
+                    <span>【必須任務】{quest.scenarioStepLabel ?? '連続任務'}</span>
                   </span>
                   <span className="font-normal text-emerald-950/90">
-                    達成で章の討伐目標へ近づきます
+                    差替不可 · 達成で章の討伐目標が近づきます
                   </span>
                 </div>
               )}
@@ -137,7 +139,7 @@ export function QuestDetailModal({
                       </span>
                       <span className="font-mono-tabular font-normal opacity-90">
                         {kind === 'escalating'
-                          ? '放置で翌日さらに悪化'
+                          ? `放置で脅威度+${3 + Math.min(4, quest.boardDaysStayed ?? 1)}% · 発展-2`
                           : kind === 'recurring'
                             ? `最大${quest.maxBoardDays ?? 3}日間掲示`
                             : '完了・差替まで継続'}
@@ -152,7 +154,7 @@ export function QuestDetailModal({
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-orange-700/50 bg-orange-900/15 px-3 py-2 text-xs font-semibold text-orange-950">
                   <span className="inline-flex items-center gap-1.5">
                     <AlertTriangle size={14} className="text-orange-700" aria-hidden="true" />
-                    <span>町の厄介ごと</span>
+                    <span>【治安悪化の原因】町の厄介ごと</span>
                   </span>
                   <span className="font-mono-tabular font-normal text-orange-950">
                     放置・失敗で脅威度 +{quest.troubleThreatValue ?? 14}%
@@ -272,7 +274,9 @@ export function QuestDetailModal({
                       ? '重要任務のため差し替え不可'
                       : quest.isTrouble
                         ? `もみ消し費で別件へ（${swapCost}G）`
-                        : `他の依頼を探す（${swapCost}G）`}
+                        : dailySwapCount > 0
+                          ? `他の依頼を探す（${swapCost}G · 本日${dailySwapCount + 1}回目）`
+                          : `他の依頼を探す（${swapCost}G · 同日内は段階値上げ）`}
                   </span>
                 </button>
               </div>

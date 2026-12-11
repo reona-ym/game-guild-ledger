@@ -2,6 +2,7 @@ import {
   DEVELOPMENT_SECTOR_META,
   getExpForNextLevel,
   getGrowthMultiplierForMembers,
+  getMaxLevelForParty,
   getMaxPatienceForMembers,
   getRequiredReputationForLevel,
   PARTY_TEMPLATES,
@@ -17,6 +18,7 @@ import {
   getBaseSuccessRate,
   getDailyHandSize,
   getSynthesisBatchBonus,
+  NORMAL_PARTY_MAX_LEVEL,
   SYNTHESIS_FODDER_COUNT,
 } from '../data/balance';
 import {
@@ -76,34 +78,42 @@ export function getReputationRank(reputation: number): {
   return { label: '悪評の溜まり場', colorClass: 'text-rose-400' };
 }
 
-export function getThreatStage(threat: number): {
+export function getThreatStage(
+  threat: number,
+  townLevel = 1
+): {
   label: string;
   colorClass: string;
   dailyRepPenalty: number;
   goldDeductionRate: number;
+  dailyUpkeepGold: number;
 } {
+  const lv3Plus = townLevel >= 3;
   if (threat >= 75) {
     return {
       label: '危機的状況',
       colorClass: 'text-rose-400',
-      dailyRepPenalty: 6,
-      goldDeductionRate: 0.3,
+      dailyRepPenalty: lv3Plus ? 9 : 6,
+      goldDeductionRate: 0.4,
+      dailyUpkeepGold: lv3Plus ? 90 + (townLevel - 2) * 55 : 30,
     };
   }
   if (threat >= 50) {
     return {
       label: '治安悪化',
       colorClass: 'text-orange-300',
-      dailyRepPenalty: 3,
-      goldDeductionRate: 0.15,
+      dailyRepPenalty: lv3Plus ? 5 : 3,
+      goldDeductionRate: 0.25,
+      dailyUpkeepGold: lv3Plus ? 45 + (townLevel - 2) * 35 : 0,
     };
   }
   if (threat >= 25) {
     return {
       label: 'やや不穏',
       colorClass: 'text-amber-300',
-      dailyRepPenalty: 0,
+      dailyRepPenalty: lv3Plus ? 1 : 0,
       goldDeductionRate: 0,
+      dailyUpkeepGold: lv3Plus ? (townLevel - 2) * 20 : 0,
     };
   }
   return {
@@ -111,20 +121,49 @@ export function getThreatStage(threat: number): {
     colorClass: 'text-emerald-300',
     dailyRepPenalty: 0,
     goldDeductionRate: 0,
+    dailyUpkeepGold: 0,
   };
+}
+
+export function getReputationPenaltyGold(
+  reputation: number,
+  townLevel: number
+): number {
+  if (townLevel >= 3) {
+    if (reputation < 15) return 90 + (townLevel - 3) * 45;
+    if (reputation < 25) return 45 + (townLevel - 3) * 25;
+    return 0;
+  }
+  if (townLevel === 2 && reputation < 15) {
+    return 25;
+  }
+  return 0;
+}
+
+export function getHealInjuryCost(townLevel = 1): number {
+  return 35 + Math.max(0, townLevel - 1) * 15;
+}
+
+export function getQuestSwapCost(dailySwapCount: number): number {
+  const count = Math.max(0, Math.floor(dailySwapCount));
+  return 25 + count * 20 + Math.floor((count * (count - 1)) / 2) * 5;
 }
 
 export function getDismissSeveranceCost(party: AdventurerParty): number {
   return 20 + party.level * 10;
 }
 
-export function getTroubleValues(difficulty: number): {
+export function getTroubleValues(
+  difficulty: number,
+  townLevel = 1
+): {
   troubleThreatValue: number;
   hushCost: number;
 } {
   return {
-    troubleThreatValue: 10 + difficulty * 4,
-    hushCost: 65 + difficulty * 15,
+    troubleThreatValue: 10 + difficulty * 4 + (townLevel >= 3 ? 3 : 0),
+    hushCost:
+      65 + difficulty * 20 + (townLevel >= 3 ? (townLevel - 2) * 30 : 0),
   };
 }
 
@@ -147,6 +186,38 @@ export const INITIAL_TOWN_DEVELOPMENT: TownDevelopment = {
   light: 0,
   dark: 0,
 };
+
+const BASE_INVEST_COST_BY_LEVEL: Record<number, number> = {
+  1: 100,
+  2: 150,
+  3: 250,
+  4: 400,
+  5: 600,
+};
+
+const INVEST_STEP_BY_LEVEL: Record<number, { step: number; growth: number }> = {
+  1: { step: 35, growth: 10 },
+  2: { step: 50, growth: 10 },
+  3: { step: 80, growth: 20 },
+  4: { step: 120, growth: 30 },
+  5: { step: 180, growth: 40 },
+};
+
+export function getBaseInvestCost(townLevel: number): number {
+  const clamped = Math.max(1, Math.min(5, Math.floor(townLevel)));
+  return BASE_INVEST_COST_BY_LEVEL[clamped] ?? 100;
+}
+
+export function getSectorInvestCost(
+  investCount: number,
+  townLevel = 1
+): number {
+  const clamped = Math.max(1, Math.min(5, Math.floor(townLevel)));
+  const base = getBaseInvestCost(clamped);
+  const { step, growth } = INVEST_STEP_BY_LEVEL[clamped] ?? INVEST_STEP_BY_LEVEL[1];
+  const count = Math.max(0, Math.floor(investCount));
+  return base + count * step + Math.floor((count * (count - 1)) / 2) * growth;
+}
 
 export function getTotalProsperity(dev: TownDevelopment): number {
   return (
@@ -365,7 +436,7 @@ export function drawSingleQuest(
   const isTrouble =
     !isPersistent && allowTrouble && Math.random() < sectorTroubleChance;
   const troubleMeta = isTrouble
-    ? getTroubleValues(pick.difficulty)
+    ? getTroubleValues(pick.difficulty, townLevel)
     : undefined;
 
   const bonusRate = isTrouble
@@ -445,7 +516,7 @@ export function generateDailyQuestHand(
 
   const fodderCount = Math.max(
     SYNTHESIS_FODDER_COUNT,
-    Math.min(8, activeParties.length + 2)
+    Math.min(4, activeParties.length + 1)
   );
   const fodderDiff = Math.max(
     minDiff,
@@ -526,7 +597,7 @@ export function generateDailyQuestHand(
     );
     const isTrouble = !isPersistent && Math.random() < sectorTroubleChance;
     const troubleMeta = isTrouble
-      ? getTroubleValues(tpl.difficulty)
+      ? getTroubleValues(tpl.difficulty, townLevel)
       : undefined;
     const bonusRate = isTrouble
       ? 0
@@ -564,7 +635,7 @@ export function generateDailyQuestHand(
       .sort((a, b) => b.deficit - a.deficit)[0];
     if (troubleCandidate) {
       const target = newlyDrawn[troubleCandidate.i];
-      const troubleMeta = getTroubleValues(target.difficulty);
+      const troubleMeta = getTroubleValues(target.difficulty, townLevel);
       newlyDrawn[troubleCandidate.i] = {
         ...target,
         isTrouble: true,
@@ -613,7 +684,7 @@ export function generateDailyQuestHand(
     return [scenarioQuestToInject, ...kept, ...newlyDrawn].slice(0, handSize);
   }
 
-  return [...kept, ...newlyDrawn];
+  return [...kept, ...newlyDrawn].slice(0, handSize);
 }
 
 export function evaluateSynthesizedQuests(
@@ -635,12 +706,21 @@ export function evaluateSynthesizedQuests(
   const elementRatio = questCount > 0 ? matchedElementsCount / questCount : 0;
   const elementBonus = Math.round(ELEMENT_SUCCESS_BONUS * elementRatio);
 
+  const isLongSynthesis = questCount >= 2 && totalDays >= 2;
+  const longExtraDays = isLongSynthesis ? totalDays - 1 : 0;
+  const longSynthRewardMult = isLongSynthesis ? 1 + longExtraDays * 0.18 : 1;
+  const longSynthRewardPct = isLongSynthesis ? longExtraDays * 18 : 0;
+  const longSynthRatePenalty = isLongSynthesis ? longExtraDays * 5 : 0;
+  const longSynthExtraInjuryDays = isLongSynthesis ? 1 : 0;
+
   const batchBonus = getSynthesisBatchBonus(questCount);
   const totalGold = Math.round(
-    quests.reduce((s, q) => s + q.rewardGold, 0) * batchBonus
+    quests.reduce((s, q) => s + q.rewardGold, 0) * batchBonus * longSynthRewardMult
   );
   const totalProsperity = Math.round(
-    quests.reduce((s, q) => s + q.rewardProsperity, 0) * batchBonus
+    quests.reduce((s, q) => s + q.rewardProsperity, 0) *
+      batchBonus *
+      longSynthRewardMult
   );
   const baseExpSum = quests.reduce((s, q) => s + q.rewardExp, 0);
   const elementExpFactor = 1 + elementRatio * 0.25;
@@ -652,7 +732,11 @@ export function evaluateSynthesizedQuests(
     const lvShortfall = Math.max(0, targetLv - party.level);
     const synthPenalty = Math.max(0, questCount - 1) * 20;
     const baseRate = Math.max(25, 90 - lvShortfall * 10 - synthPenalty);
-    const successRate = Math.max(5, Math.min(99, baseRate + elementBonus));
+    const rawSuccessRate = Math.max(5, Math.min(99, baseRate + elementBonus));
+    const successRate =
+      bossQuest.isFinalBoss && party.level >= 8
+        ? Math.max(92, rawSuccessRate)
+        : rawSuccessRate;
 
     const failRate = (100 - successRate) / 100;
     const wipeoutChanceOnFail =
@@ -686,7 +770,7 @@ export function evaluateSynthesizedQuests(
 
     const adviceText =
       bossQuest.isFinalBoss && party.level >= 8
-        ? '最高Lv.8の精鋭部隊です。気質を問わず90%以上の勝率で古龍を打ち倒せます。'
+        ? '勇者一行が到達した最高Lv.8の精鋭です。気質を問わず92%以上の勝率で古龍を打ち倒せます。'
         : successRate >= 88
           ? '十分な戦力と相性が整っています。討伐成功の可能性が極めて高い決戦です。'
           : successRate >= 68
@@ -713,13 +797,19 @@ export function evaluateSynthesizedQuests(
 
   const baseRate = getBaseSuccessRate(diffGap);
 
-  const successRate = Math.max(5, Math.min(99, baseRate + elementBonus));
+  const successRate = Math.max(
+    5,
+    Math.min(99, baseRate + elementBonus - longSynthRatePenalty)
+  );
 
   let wipeoutChanceOnFail = 0;
   if (diffGap >= 2) {
     wipeoutChanceOnFail = diffGap === 2 ? 0.42 : diffGap === 3 ? 0.65 : 0.82;
-    wipeoutChanceOnFail *= 1 - elementRatio * 0.45;
   }
+  if (isLongSynthesis && diffGap >= 1) {
+    wipeoutChanceOnFail += 0.1 * longExtraDays;
+  }
+  wipeoutChanceOnFail *= 1 - elementRatio * 0.45;
 
   const failRate = (100 - successRate) / 100;
   const wipeoutRiskPercent = Math.round(failRate * wipeoutChanceOnFail * 100);
@@ -728,8 +818,17 @@ export function evaluateSynthesizedQuests(
   const expGapFactor =
     diffGap <= -2 ? 0.18 : diffGap === -1 ? 0.42 : diffGap === 0 ? 0.9 : 1.35;
   const estimatedExp = Math.round(
-    baseExpSum * expGapFactor * elementExpFactor * memberGrowthFactor * batchBonus
+    baseExpSum *
+      expGapFactor *
+      elementExpFactor *
+      memberGrowthFactor *
+      batchBonus *
+      longSynthRewardMult
   );
+
+  const longNote = isLongSynthesis
+    ? ` 長期合成（${totalDays}日）: 報酬・発展+${longSynthRewardPct}%の代わりに成功率-${longSynthRatePenalty}%＆失敗時療養+1日（不在中は手薄に注意）。`
+    : '';
 
   if (diffGap >= 2) {
     return {
@@ -744,8 +843,11 @@ export function evaluateSynthesizedQuests(
       estimatedExp,
       tierLabel: '無謀な合成難度',
       riskTag: 'lethal',
-      adviceText:
-        '合成難易度がパーティーLvを大きく上回っています。失敗時は全滅の危険があります。',
+      adviceText: `合成難易度がパーティーLvを大きく上回っています。失敗時は全滅の危険があります。${longNote}`,
+      isLongSynthesis,
+      longSynthRewardPct,
+      longSynthRatePenalty,
+      longSynthExtraInjuryDays,
     };
   }
 
@@ -762,10 +864,15 @@ export function evaluateSynthesizedQuests(
       estimatedExp,
       tierLabel: elementRatio >= 0.5 ? '好機・格上挑戦' : 'やや危険',
       riskTag: elementRatio >= 0.5 ? 'moderate' : 'risky',
-      adviceText:
+      adviceText: `${
         elementRatio >= 0.5
           ? '気質・得手が噛み合っており突破可能です。大きな成長と評判向上を見込めます。'
-          : 'やや背伸びした合成難度です。失敗・負傷の恐れがあります。',
+          : 'やや背伸びした合成難度です。失敗・負傷の恐れがあります。'
+      }${longNote}`,
+      isLongSynthesis,
+      longSynthRewardPct,
+      longSynthRatePenalty,
+      longSynthExtraInjuryDays,
     };
   }
 
@@ -782,10 +889,15 @@ export function evaluateSynthesizedQuests(
       estimatedExp,
       tierLabel: elementRatio >= 0.5 ? '理想的な構成' : '適正水準',
       riskTag: 'safe',
-      adviceText:
+      adviceText: `${
         elementRatio >= 0.5
           ? '難易度・性格ともに好条件です。堅実に評判と成果を伸ばせます。'
-          : 'Lv相応の堅実な依頼構成です。',
+          : 'Lv相応の堅実な依頼構成です。'
+      }${longNote}`,
+      isLongSynthesis,
+      longSynthRewardPct,
+      longSynthRatePenalty,
+      longSynthExtraInjuryDays,
     };
   }
 
@@ -801,8 +913,11 @@ export function evaluateSynthesizedQuests(
     estimatedExp,
     tierLabel: '余裕あり（低成長）',
     riskTag: 'safe',
-    adviceText:
-      '安全に達成できますが、難度が低すぎるため経験値も評判の伸びも控えめです。',
+    adviceText: `安全に達成できますが、難度が低すぎるため経験値も評判の伸びも控えめです。${longNote}`,
+    isLongSynthesis,
+    longSynthRewardPct,
+    longSynthRatePenalty,
+    longSynthExtraInjuryDays,
   };
 }
 
@@ -842,7 +957,7 @@ export function createNewParty(
   const baseTaken = existingParties.some((p) => p.name === tpl.name);
   const suffix = baseTaken ? `・改${Math.floor(Math.random() * 9) + 2}` : '';
   const maxPatience = getMaxPatienceForMembers(tpl.memberCount);
-  const clampedLv = Math.max(1, Math.min(8, initialLevel));
+  const clampedLv = Math.max(1, Math.min(NORMAL_PARTY_MAX_LEVEL, initialLevel));
 
   return {
     id: `party-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -854,7 +969,7 @@ export function createNewParty(
     memberCount: tpl.memberCount,
     level: clampedLv,
     exp: 0,
-    nextExp: getExpForNextLevel(clampedLv),
+    nextExp: getExpForNextLevel(clampedLv, false),
     requiredReputation: getRequiredReputationForLevel(clampedLv),
     element: tpl.element,
     emblemId: tpl.emblemId,
@@ -865,6 +980,7 @@ export function createNewParty(
     patienceDays: maxPatience,
     maxPatienceDays: maxPatience,
     completedQuests: 0,
+    isHeroParty: false,
   };
 }
 
@@ -874,13 +990,12 @@ export function generateScoutCandidates(
   townLevel = 5
 ): ScoutCandidate[] {
   let repBaseLv = 1;
-  if (reputation >= 88) repBaseLv = 6;
-  else if (reputation >= 74) repBaseLv = 5;
-  else if (reputation >= 58) repBaseLv = 4;
-  else if (reputation >= 42) repBaseLv = 3;
-  else if (reputation >= 25) repBaseLv = 2;
+  if (reputation >= 86) repBaseLv = 5;
+  else if (reputation >= 70) repBaseLv = 4;
+  else if (reputation >= 52) repBaseLv = 3;
+  else if (reputation >= 32) repBaseLv = 2;
 
-  const maxTownBaseLv = Math.min(6, Math.max(1, townLevel + 1));
+  const maxTownBaseLv = Math.min(5, Math.max(1, townLevel + 1));
   repBaseLv = Math.min(repBaseLv, maxTownBaseLv);
 
   const slotConfigs =
@@ -911,7 +1026,7 @@ export function generateScoutCandidates(
             costPerLv: 36,
           },
           {
-            lv: Math.min(7, repBaseLv + 1),
+            lv: Math.min(NORMAL_PARTY_MAX_LEVEL - 1, repBaseLv + 1),
             tierLabel: '精鋭枠',
             costBase: 85,
             costPerLv: 48,
@@ -1006,7 +1121,8 @@ export function resolveDayDispatches(
   currentReputation: number,
   currentThreat: number,
   highestTownLevel = currentTownLevel,
-  completedScenarioKeys: string[] = []
+  completedScenarioKeys: string[] = [],
+  currentGold = 0
 ): {
   updatedParties: AdventurerParty[];
   nextDevelopment: TownDevelopment;
@@ -1243,8 +1359,10 @@ export function resolveDayDispatches(
         reason: 'ignored',
         damage: q.bossTownDamage ?? 150,
       });
-      totalThreatDelta += 8;
-      threatNotes.push(`${q.title}の放置 +8%`);
+      totalThreatDelta += 12;
+      totalReputationDelta -= 5;
+      threatNotes.push(`${q.title}の放置 +12%`);
+      reputationNotes.push(`${q.title}放置 -5`);
     }
 
     if (!q.isPersistent) continue;
@@ -1276,9 +1394,13 @@ export function resolveDayDispatches(
         : q.difficulty;
       const nextRewardGold = Math.round(q.rewardGold * 1.12);
       const nextRewardProsperity = Math.round(q.rewardProsperity * 1.08);
-      const threatAdded = 2 + Math.min(4, nextAge - 1);
+      const threatAdded = 3 + Math.min(4, nextAge - 1);
       totalThreatDelta += threatAdded;
       threatNotes.push(`${q.title}の放置悪化 +${threatAdded}%`);
+      if (currentTownLevel >= 3) {
+        totalReputationDelta -= 1;
+        reputationNotes.push(`${q.title}放置悪化 -1`);
+      }
       developmentDeltas[sector] -= 2;
       escalatedQuests.push({
         title: q.title,
@@ -1328,7 +1450,7 @@ export function resolveDayDispatches(
   const ignoredTroubles = deskQuests.filter((q) => q.isTrouble);
   const troubleIgnoredCount = ignoredTroubles.length;
   const ignoredThreatDelta = ignoredTroubles.reduce(
-    (sum, q) => sum + (q.troubleThreatValue ?? 14),
+    (sum, q) => sum + (q.troubleThreatValue ?? (currentTownLevel >= 3 ? 17 : 14)),
     0
   );
   if (ignoredThreatDelta > 0) {
@@ -1339,7 +1461,7 @@ export function resolveDayDispatches(
   }
 
   const nextThreat = Math.max(0, Math.min(100, currentThreat + totalThreatDelta));
-  const threatStageAfter = getThreatStage(nextThreat);
+  const threatStageAfter = getThreatStage(nextThreat, currentTownLevel);
 
   if (threatStageAfter.dailyRepPenalty > 0) {
     totalReputationDelta -= threatStageAfter.dailyRepPenalty;
@@ -1352,11 +1474,15 @@ export function resolveDayDispatches(
     grossGoldEarned > 0 && threatStageAfter.goldDeductionRate > 0
       ? Math.round(grossGoldEarned * threatStageAfter.goldDeductionRate)
       : 0;
-  const totalGoldDelta = grossGoldEarned - securityDeductionGold;
+  const securityUpkeepGold = threatStageAfter.dailyUpkeepGold;
 
   const nextReputation = Math.max(
     0,
     Math.min(100, currentReputation + totalReputationDelta)
+  );
+  const reputationPenaltyGold = getReputationPenaltyGold(
+    nextReputation,
+    currentTownLevel
   );
 
   // Check if any non-expedition party leaves due to guild reputation falling below their requirement
@@ -1435,7 +1561,28 @@ export function resolveDayDispatches(
 
   const priorPeakTownLevel = Math.max(currentTownLevel, highestTownLevel);
   const nextHighestTownLevel = Math.max(priorPeakTownLevel, nextTownLevel);
-  const freeTicketsGained = Math.max(0, nextTownLevel - priorPeakTownLevel);
+  let freeTicketsGained = 0;
+  let rankUpGoldBonus = 0;
+  if (nextTownLevel > priorPeakTownLevel) {
+    for (let lv = priorPeakTownLevel + 1; lv <= nextTownLevel; lv += 1) {
+      const prevStage = getTownStage(lv - 1);
+      const nextStageInfo = getTownStage(lv);
+      if (nextStageInfo.partyCap > prevStage.partyCap) {
+        freeTicketsGained += 1;
+      }
+      rankUpGoldBonus += nextStageInfo.rankUpGoldBonus;
+    }
+  }
+
+  const totalGoldDelta =
+    grossGoldEarned +
+    rankUpGoldBonus -
+    securityDeductionGold -
+    securityUpkeepGold -
+    reputationPenaltyGold;
+  const projectedGold = currentGold + totalGoldDelta;
+  const bankrupt = projectedGold < 0;
+  const bankruptShortfall = bankrupt ? Math.abs(projectedGold) : 0;
 
   let unlockedBossTitle: string | null = null;
   if (newlyCompletedScenarioKeys.length > 0) {
@@ -1492,6 +1639,11 @@ export function resolveDayDispatches(
       troubleResolvedCount,
       unrestReputationPenalty,
       securityDeductionGold,
+      securityUpkeepGold,
+      reputationPenaltyGold,
+      rankUpGoldBonus,
+      bankrupt,
+      bankruptShortfall,
       townLevelBefore: currentTownLevel,
       townLevelAfter: nextTownLevel,
       freeTicketsGained,
@@ -1527,6 +1679,8 @@ function finishMissionForParty(
     mission.quests.length > 0
       ? mission.matchedElementsCount / mission.quests.length
       : 0;
+  const isLongSynthesis = mission.quests.length >= 2 && mission.totalDays >= 2;
+  const longExtraDays = isLongSynthesis ? mission.totalDays - 1 : 0;
 
   const roll = Math.random() * 100;
   let outcome: DispatchOutcome;
@@ -1541,12 +1695,16 @@ function finishMissionForParty(
     let wipeoutChanceOnFail = 0;
     if (diffGap >= 2) {
       wipeoutChanceOnFail = diffGap === 2 ? 0.42 : diffGap === 3 ? 0.65 : 0.82;
-      wipeoutChanceOnFail *= 1 - elementRatio * 0.45;
     }
+    if (isLongSynthesis && diffGap >= 1) {
+      wipeoutChanceOnFail += 0.1 * longExtraDays;
+    }
+    wipeoutChanceOnFail *= 1 - elementRatio * 0.45;
     outcome = Math.random() < wipeoutChanceOnFail ? 'wiped_out' : 'failure';
   }
 
   const partyLevelBefore = party.level;
+  const maxPartyLevel = getMaxLevelForParty(Boolean(party.isHeroParty));
   let goldEarned = 0;
   let prosperityEarned = 0;
   let reputationDelta = 0;
@@ -1589,14 +1747,17 @@ function finishMissionForParty(
     party.exp += expEarned;
     party.completedQuests += mission.quests.length;
     party.condition = 'ready';
-    while (party.exp >= party.nextExp && party.level < 8) {
+    while (party.exp >= party.nextExp && party.level < maxPartyLevel) {
       party.exp -= party.nextExp;
       party.level += 1;
-      party.nextExp = getExpForNextLevel(party.level);
+      party.nextExp = getExpForNextLevel(party.level, Boolean(party.isHeroParty));
       party.requiredReputation = Math.max(
         party.requiredReputation,
         getRequiredReputationForLevel(party.level)
       );
+    }
+    if (party.level >= maxPartyLevel) {
+      party.exp = party.nextExp;
     }
 
     party.patienceDays = party.maxPatienceDays;
@@ -1608,16 +1769,19 @@ function finishMissionForParty(
   } else if (outcome === 'failure') {
     expEarned = Math.round(mission.estimatedExp * 0.25);
     party.exp += expEarned;
-    while (party.exp >= party.nextExp && party.level < 8) {
+    while (party.exp >= party.nextExp && party.level < maxPartyLevel) {
       party.exp -= party.nextExp;
       party.level += 1;
-      party.nextExp = getExpForNextLevel(party.level);
+      party.nextExp = getExpForNextLevel(party.level, Boolean(party.isHeroParty));
       party.requiredReputation = Math.max(
         party.requiredReputation,
         getRequiredReputationForLevel(party.level)
       );
     }
-    injuryDaysInflicted = diffGap >= 2 ? 2 : 1;
+    if (party.level >= maxPartyLevel) {
+      party.exp = party.nextExp;
+    }
+    injuryDaysInflicted = (diffGap >= 2 ? 2 : 1) + (isLongSynthesis ? 1 : 0);
     party.condition = 'injured';
     party.recoveryDays = injuryDaysInflicted;
     prosperityEarned = 0;

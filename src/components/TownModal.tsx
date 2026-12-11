@@ -13,7 +13,12 @@ import {
   TOWN_STAGES,
 } from '../data/guildData';
 import { DevelopmentSector, TownDevelopment } from '../types/game';
-import { getQuestCategoryWeights, getTownStage } from '../utils/gameLogic';
+import {
+  getBaseInvestCost,
+  getQuestCategoryWeights,
+  getSectorInvestCost,
+  getTownStage,
+} from '../utils/gameLogic';
 import { ElementSymbol } from './AttributeIcon';
 import { SubModalKey, SubModalTabs } from './GuildStatusModals';
 
@@ -24,9 +29,9 @@ interface TownModalProps {
   townLevel: number;
   prosperity: number;
   development: TownDevelopment;
+  sectorInvestCounts: TownDevelopment;
   day: number;
   gold: number;
-  investCost: number;
   investProsperityGain: number;
   onInvestSector: (sector: DevelopmentSector) => void;
 }
@@ -47,9 +52,9 @@ export function TownModal({
   townLevel,
   prosperity,
   development,
+  sectorInvestCounts,
   day,
   gold,
-  investCost,
   investProsperityGain,
   onInvestSector,
 }: TownModalProps) {
@@ -73,6 +78,7 @@ export function TownModal({
     : 100;
 
   const { sharesPct } = getQuestCategoryWeights(development);
+  const currentBaseCost = getBaseInvestCost(townLevel);
 
   const handleClose = () => {
     setView('overview');
@@ -285,16 +291,19 @@ export function TownModal({
                       {SECTOR_ORDER.map((sector) => {
                         const meta = DEVELOPMENT_SECTOR_META[sector];
                         const value = development[sector];
-
+                        const sectorCost = getSectorInvestCost(
+                          sectorInvestCounts[sector] ?? 0,
+                          townLevel
+                        );
                         const questShare = sharesPct[meta.targetCategory];
 
                         return (
                           <button
                             key={sector}
                             type="button"
-                            disabled={gold < investCost}
+                            disabled={gold < sectorCost}
                             onClick={() => onInvestSector(sector)}
-                            title={`${meta.label}（現在 ${value} · 依頼率 ${questShare}%）· ${meta.effectText}`}
+                            title={`${meta.label}（現在 ${value} · 依頼率 ${questShare}% · 次回 ${sectorCost}G）· ${meta.effectText}`}
                             className="inline-flex min-h-[40px] items-center justify-between gap-1.5 rounded-md border border-amber-500/35 bg-amber-600 px-2.5 text-xs font-semibold text-white transition-colors hover:bg-amber-500 disabled:cursor-not-allowed disabled:border-[#3A2E24] disabled:bg-[#2A211A] disabled:text-[#8E7D6A] sm:min-h-[38px] whitespace-nowrap"
                           >
                             <span className="inline-flex min-w-0 items-center gap-1.5">
@@ -306,7 +315,7 @@ export function TownModal({
                               <span className="truncate">{meta.investLabel}</span>
                             </span>
                             <span className="font-mono-tabular text-[11px] opacity-90 shrink-0">
-                              {investCost}G
+                              {sectorCost}G
                             </span>
                           </button>
                         );
@@ -314,7 +323,7 @@ export function TownModal({
                     </div>
 
                     <p className="text-[10px] leading-relaxed text-[#9E8C77]">
-                      縦線は6分野の平均です。伸ばした分野ほど正規依頼が増え報酬も微増し、平均未満の分野ほど「連日再掲」「放置悪化」「厄介ごと」が湧きやすくなります。
+                      各分野へ投資するたびにその分野の必要資金が上昇します（街のランクアップ時に段階別の初期額へリセット・現在Lv.{townLevel}は{currentBaseCost}G）。縦線は6分野の平均で、伸ばした分野ほど正規依頼・報酬が増え、平均未満の分野ほど厄介ごとが湧きやすくなります。
                     </p>
                   </div>
                 </>

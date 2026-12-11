@@ -110,6 +110,7 @@ export interface AdventurerParty {
   patienceDays: number;
   maxPatienceDays: number;
   completedQuests: number;
+  isHeroParty?: boolean;
 }
 
 export interface ScoutCandidate {
@@ -191,6 +192,11 @@ export interface DayReport {
   troubleResolvedCount: number;
   unrestReputationPenalty: number;
   securityDeductionGold: number;
+  securityUpkeepGold?: number;
+  reputationPenaltyGold?: number;
+  rankUpGoldBonus?: number;
+  bankrupt?: boolean;
+  bankruptShortfall?: number;
   townLevelBefore: number;
   townLevelAfter: number;
   freeTicketsGained: number;
@@ -240,4 +246,8 @@ export interface RiskAssessment {
   tierLabel: string;
   riskTag: 'safe' | 'moderate' | 'risky' | 'lethal';
   adviceText: string;
+  isLongSynthesis?: boolean;
+  longSynthRewardPct?: number;
+  longSynthRatePenalty?: number;
+  longSynthExtraInjuryDays?: number;
 }

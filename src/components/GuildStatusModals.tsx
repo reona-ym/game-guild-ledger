@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import {
   AlertTriangle,
   Award,
@@ -17,11 +18,13 @@ import {
 } from 'lucide-react';
 import {
   getGrowthMultiplierForMembers,
+  getMaxLevelForParty,
   MAX_QUESTS_PER_PARTY,
 } from '../data/guildData';
 import { AdventurerParty, ChronicleEntry, Quest } from '../types/game';
 import {
   evaluateSynthesizedQuests,
+  getReputationPenaltyGold,
   getReputationRank,
   getThreatStage,
 } from '../utils/gameLogic';
@@ -328,6 +331,7 @@ interface PartyInfoModalProps {
   onSupportPatience: (partyId: string) => void;
   onHealInjury: (partyId: string) => void;
   onOpenScout: () => void;
+  focusPartyId?: string | null;
 }
 
 export function PartyInfoModal({
@@ -345,7 +349,18 @@ export function PartyInfoModal({
   onSupportPatience,
   onHealInjury,
   onOpenScout,
+  focusPartyId = null,
 }: PartyInfoModalProps) {
+  const cardRefs = useRef<Record<string, HTMLDivElement | null>>({});
+
+  useEffect(() => {
+    if (!isOpen || !focusPartyId) return;
+    const targetEl = cardRefs.current[focusPartyId];
+    if (targetEl) {
+      targetEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }
+  }, [isOpen, focusPartyId]);
+
   if (!isOpen) return null;
 
   return (
@@ -378,23 +393,42 @@ export function PartyInfoModal({
         <div className="flex-1 space-y-3 overflow-y-auto overscroll-contain p-4 desk-scroll sm:p-6">
           {parties.map((party) => {
             const growthMult = getGrowthMultiplierForMembers(party.memberCount);
-            const expPct = Math.min(100, Math.round((party.exp / party.nextExp) * 100));
+            const maxPartyLv = getMaxLevelForParty(Boolean(party.isHeroParty));
+            const isAtMaxLv = party.level >= maxPartyLv;
+            const expPct = isAtMaxLv
+              ? 100
+              : Math.min(100, Math.round((party.exp / party.nextExp) * 100));
             const repShort = reputation < party.requiredReputation;
+            const isFocused = focusPartyId === party.id;
             return (
               <div
                 key={party.id}
-                className="rounded-lg border border-[#3B2F25] bg-[#19130F] p-3.5 space-y-2.5"
+                ref={(el) => {
+                  cardRefs.current[party.id] = el;
+                }}
+                className={`rounded-lg border p-3.5 space-y-2.5 transition-colors ${
+                  isFocused
+                    ? 'border-amber-500/70 bg-[#221A14] ring-1 ring-amber-400/50'
+                    : 'border-[#3B2F25] bg-[#19130F]'
+                }`}
               >
                 <div className="flex items-start justify-between gap-2.5">
                   <div className="flex min-w-0 items-center gap-2.5">
                     <PartyEmblem element={party.element} size={36} />
                     <div className="min-w-0">
-                      <p className="truncate text-sm font-bold text-[#F5EFE6]">
-                        {party.name}
-                      </p>
+                      <div className="flex items-center gap-1.5">
+                        <p className="truncate text-sm font-bold text-[#F5EFE6]">
+                          {party.name}
+                        </p>
+                        {party.isHeroParty && (
+                          <span className="rounded border border-amber-400/50 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-200 whitespace-nowrap shrink-0">
+                            大器晩成
+                          </span>
+                        )}
+                      </div>
                       <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[#C2B29F]">
                         <span className="font-mono-tabular font-bold text-amber-300">
-                          Lv.{party.level}
+                          Lv.{party.level}/{maxPartyLv}
                         </span>
                         <span aria-hidden="true">·</span>
                         <ElementSymbol element={party.element} size={12} />
@@ -449,7 +483,9 @@ export function PartyInfoModal({
                     />
                   </div>
                   <span className="font-mono-tabular text-[11px] text-[#A89681]">
-                    EXP {party.exp}/{party.nextExp}
+                    {isAtMaxLv
+                      ? `MAX（Lv.${maxPartyLv}）`
+                      : `EXP ${party.exp}/${party.nextExp}`}
                   </span>
                 </div>
 
@@ -524,6 +560,7 @@ interface ReputationModalProps {
   onSwitchTab: (tab: SubModalKey) => void;
   reputation: number;
   threat: number;
+  townLevel: number;
   freeTickets: number;
   parties: AdventurerParty[];
   onOpenScout: () => void;
@@ -536,6 +573,7 @@ export function ReputationModal({
   onSwitchTab,
   reputation,
   threat,
+  townLevel,
   freeTickets,
   parties,
   onOpenScout,
@@ -544,7 +582,8 @@ export function ReputationModal({
   if (!isOpen) return null;
 
   const repRank = getReputationRank(reputation);
-  const threatStage = getThreatStage(threat);
+  const threatStage = getThreatStage(threat, townLevel);
+  const repPenaltyGold = getReputationPenaltyGold(reputation, townLevel);
 
   return (
     <div
@@ -595,12 +634,28 @@ export function ReputationModal({
             </div>
           </div>
 
-          {threat >= 50 && (
+          {(threat >= 50 || threatStage.dailyUpkeepGold > 0 || repPenaltyGold > 0) && (
             <div className="flex items-start gap-2 rounded-lg border border-orange-700/50 bg-orange-950/25 p-3 text-xs text-orange-200">
               <ShieldAlert size={15} className="mt-0.5 shrink-0 text-orange-300" aria-hidden="true" />
-              <span>
-                脅威度が50%以上のため、毎晩ギルド評判が低下し、取り分から警備・復旧費が差し引かれます。厄介ごと依頼を達成またはもみ消して下げましょう。
-              </span>
+              <div className="space-y-1">
+                {threatStage.dailyRepPenalty > 0 && (
+                  <p>
+                    現在の脅威度（{threat}%）により、毎晩評判 -{threatStage.dailyRepPenalty}
+                    {threatStage.goldDeductionRate > 0
+                      ? ` · 収入控除 ${Math.round(threatStage.goldDeductionRate * 100)}%`
+                      : ''}
+                    {threatStage.dailyUpkeepGold > 0
+                      ? ` · 警備負担 ${threatStage.dailyUpkeepGold}G/日`
+                      : ''}
+                    が発生します。
+                  </p>
+                )}
+                {repPenaltyGold > 0 && (
+                  <p className="text-rose-200">
+                    低評判（{reputation}）により、毎晩の信用保証・違約金として {repPenaltyGold}G が徴収されます。支払不能になるとギルドは破産します。
+                  </p>
+                )}
+              </div>
             </div>
           )}
 

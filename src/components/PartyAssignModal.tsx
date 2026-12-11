@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import {
   getGrowthMultiplierForMembers,
+  getMaxLevelForParty,
   MAX_QUESTS_PER_PARTY,
 } from '../data/guildData';
 import { getSynthesisBatchBonus } from '../data/balance';
@@ -115,8 +116,14 @@ export function PartyAssignModal({
       ? evaluateSynthesizedQuests([...assignedList, quest], selectedParty)
       : null;
 
+  const maxPartyLv = selectedParty
+    ? getMaxLevelForParty(Boolean(selectedParty.isHeroParty))
+    : 7;
+  const isAtMaxLv = Boolean(selectedParty && selectedParty.level >= maxPartyLv);
   const expPct = selectedParty
-    ? Math.min(100, Math.round((selectedParty.exp / selectedParty.nextExp) * 100))
+    ? isAtMaxLv
+      ? 100
+      : Math.min(100, Math.round((selectedParty.exp / selectedParty.nextExp) * 100))
     : 0;
   const growthMult = selectedParty
     ? getGrowthMultiplierForMembers(selectedParty.memberCount)
@@ -229,7 +236,8 @@ export function PartyAssignModal({
 
                     <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[#C2B29F]">
                       <span className="font-mono-tabular font-bold text-amber-300">
-                        Lv.{selectedParty.level}
+                        Lv.{selectedParty.level}/{maxPartyLv}
+                        {selectedParty.isHeroParty ? ' 勇者' : ''}
                       </span>
                       <span aria-hidden="true">·</span>
                       <ElementSymbol element={selectedParty.element} size={12} />
@@ -276,7 +284,9 @@ export function PartyAssignModal({
                         />
                       </div>
                       <span className="font-mono-tabular text-[11px] text-[#A89681]">
-                        {selectedParty.exp}/{selectedParty.nextExp}
+                        {isAtMaxLv
+                          ? 'MAX'
+                          : `${selectedParty.exp}/${selectedParty.nextExp}`}
                       </span>
                     </div>
                   </div>
@@ -331,13 +341,20 @@ export function PartyAssignModal({
                       )}
                     </div>
                     {assignedList.length >= 2 && (
-                      <p className="text-[10px] text-[#9E8C77]">
-                        報酬 +
-                        {Math.round(
-                          (getSynthesisBatchBonus(assignedList.length) - 1) * 100
+                      <div className="space-y-0.5 text-[10px]">
+                        <p className="text-[#9E8C77]">
+                          報酬 +
+                          {Math.round(
+                            (getSynthesisBatchBonus(assignedList.length) - 1) * 100
+                          )}
+                          %（{assignedList.length}枚） · 合成で所要日数は増えません
+                        </p>
+                        {currentBundleEval?.isLongSynthesis && (
+                          <p className="font-medium text-amber-300">
+                            長期合成（{currentBundleEval.totalDays}日）: 報酬・発展 +{currentBundleEval.longSynthRewardPct}% ／ 成功率 -{currentBundleEval.longSynthRatePenalty}% · 失敗時療養+1日
+                          </p>
                         )}
-                        %（{assignedList.length}枚） · 合成で所要日数は増えません
-                      </p>
+                      </div>
                     )}
                     <ul className="space-y-1">
                       {assignedList.map((q) => (
@@ -413,19 +430,26 @@ export function PartyAssignModal({
                             割当上限（{MAX_QUESTS_PER_PARTY}枚）に到達
                           </span>
                         ) : withSelectedEval && previewRiskStyles && PreviewIcon ? (
-                          <span
-                            className={`inline-flex items-center gap-1 font-mono-tabular font-semibold ${previewRiskStyles.textClass}`}
-                          >
-                            <PreviewIcon size={13} aria-hidden="true" />
-                            <span>
-                              追加時: ★{withSelectedEval.combinedDifficulty} ·{' '}
-                              {withSelectedEval.totalDays}日 ·{' '}
-                              {withSelectedEval.successRate}%
-                              {withSelectedEval.wipeoutRiskPercent > 0
-                                ? ` · 危険${withSelectedEval.wipeoutRiskPercent}%`
-                                : ''}
+                          <div className="space-y-0.5">
+                            <span
+                              className={`inline-flex items-center gap-1 font-mono-tabular font-semibold ${previewRiskStyles.textClass}`}
+                            >
+                              <PreviewIcon size={13} aria-hidden="true" />
+                              <span>
+                                追加時: ★{withSelectedEval.combinedDifficulty} ·{' '}
+                                {withSelectedEval.totalDays}日 ·{' '}
+                                {withSelectedEval.successRate}%
+                                {withSelectedEval.wipeoutRiskPercent > 0
+                                  ? ` · 危険${withSelectedEval.wipeoutRiskPercent}%`
+                                  : ''}
+                              </span>
                             </span>
-                          </span>
+                            {withSelectedEval.isLongSynthesis && (
+                              <p className="text-[10px] text-amber-300">
+                                長期合成適用: 報酬+{withSelectedEval.longSynthRewardPct}% / 成功-{withSelectedEval.longSynthRatePenalty}% / 失敗療養+1日
+                              </p>
+                            )}
+                          </div>
                         ) : (
                           <span className="text-[#B8A792]">
                             依頼を追加可能

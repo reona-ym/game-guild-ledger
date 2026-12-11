@@ -3,6 +3,7 @@ import { Award, Clock, Coins, Compass, UserMinus, Users, X } from 'lucide-react'
 import {
   ELEMENT_INFO,
   getGrowthMultiplierForMembers,
+  getMaxLevelForParty,
 } from '../data/guildData';
 import { AdventurerParty } from '../types/game';
 import { getDismissSeveranceCost } from '../utils/gameLogic';
@@ -34,7 +35,11 @@ export function PartyDetailModal({
   const repShort = currentReputation < party.requiredReputation;
   const elementMeta = ELEMENT_INFO[party.element];
   const growthMult = getGrowthMultiplierForMembers(party.memberCount);
-  const expPct = Math.min(100, Math.round((party.exp / party.nextExp) * 100));
+  const maxPartyLv = getMaxLevelForParty(Boolean(party.isHeroParty));
+  const isAtMaxLv = party.level >= maxPartyLv;
+  const expPct = isAtMaxLv
+    ? 100
+    : Math.min(100, Math.round((party.exp / party.nextExp) * 100));
   const severanceCost = getDismissSeveranceCost(party);
   const canPaySeverance = gold >= severanceCost;
   const isConfirming = confirmPartyId === party.id;
@@ -78,7 +83,8 @@ export function PartyDetailModal({
             <div>
               <p className="text-[#9E8C77]">現在レベル</p>
               <p className="mt-1 font-mono-tabular text-base font-bold text-amber-300">
-                Lv.{party.level}
+                Lv.{party.level}/{maxPartyLv}
+                {party.isHeroParty ? ' · 勇者' : ''}
               </p>
             </div>
             <div>
@@ -163,7 +169,7 @@ export function PartyDetailModal({
                 <span>次のレベルまでの経験値</span>
               </span>
               <span className="font-mono-tabular text-[#BBA993]">
-                {party.exp} / {party.nextExp} EXP
+                {isAtMaxLv ? '最大レベル到達（MAX）' : `${party.exp} / ${party.nextExp} EXP`}
               </span>
             </div>
             <div className="h-2 w-full overflow-hidden rounded-sm bg-[#16110E]">
@@ -204,11 +210,18 @@ export function PartyDetailModal({
             </p>
           ) : isConfirming ? (
             <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
-              <p className="text-xs font-medium text-rose-200">
-                {canPaySeverance
-                  ? `本当に「${party.name}」の契約を解除しますか？（手切れ金 ${severanceCost}G · 評判低下なし）`
-                  : `資金不足のため手切れ金なしの契約解除となります（ギルド評判 -${freeDismissPenalty}）`}
-              </p>
+              <div className="space-y-1 text-xs font-medium text-rose-200">
+                <p>
+                  {canPaySeverance
+                    ? `本当に「${party.name}」の契約を解除しますか？（手切れ金 ${severanceCost}G · 評判低下なし）`
+                    : `資金不足のため手切れ金なしの契約解除となります（ギルド評判 -${freeDismissPenalty}）`}
+                </p>
+                {party.isHeroParty && (
+                  <p className="font-bold text-rose-300">
+                    ※ 勇者パーティーは一度契約解除すると、二度と募集には現れません。
+                  </p>
+                )}
+              </div>
               <div className="flex items-center gap-2 shrink-0">
                 <button
                   type="button"

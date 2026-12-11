@@ -55,8 +55,8 @@ export function QuestFanDeck({
   const hasRightNeighbor = selectedIndex >= 0 && selectedIndex < n - 1;
 
   const safeSpan = Math.max(cardWidth, containerWidth - 14);
-  const maxRegularStep = isWide ? 62 : 42;
-  const minRegularStep = isWide ? 22 : 11;
+  const maxRegularStep = isWide ? 66 : 44;
+  const minRegularStep = isWide ? 34 : 20;
 
   // Give the card immediately to the right of the selected card full clearance so it stays easy to tap
   const stepAfterSelected = hasRightNeighbor ? cardWidth + (isWide ? 6 : 2) : 0;
@@ -244,31 +244,88 @@ export function QuestFanDeck({
                       aria-label="町の厄介ごと"
                     />
                   )}
+                  {isCovered &&
+                    (q.isBoss ||
+                      q.isScenario ||
+                      isEscalating ||
+                      q.isTrouble ||
+                      isRecurring ||
+                      isPatron) && (
+                      <span
+                        className={`mt-0.5 rounded px-0.5 py-px text-[8px] font-bold leading-none tracking-tight ${
+                          q.isBoss
+                            ? 'bg-red-500/35 text-red-100'
+                            : q.isScenario
+                              ? 'bg-emerald-500/35 text-emerald-100'
+                              : isEscalating
+                                ? 'bg-rose-500/35 text-rose-100'
+                                : q.isTrouble
+                                  ? 'bg-orange-500/35 text-orange-100'
+                                  : isRecurring
+                                    ? 'bg-sky-500/30 text-sky-100'
+                                    : 'bg-purple-500/30 text-purple-100'
+                        }`}
+                      >
+                        {q.isBoss
+                          ? 'ボス'
+                          : q.isScenario
+                            ? '必須'
+                            : isEscalating
+                              ? '悪化'
+                              : q.isTrouble
+                                ? '厄介'
+                                : isRecurring
+                                  ? '再掲'
+                                  : '指名'}
+                      </span>
+                    )}
                 </div>
 
-                {!isCovered && !q.isScenario && q.isPersistent && (
-                  <span
-                    className={`font-mono-tabular text-[9px] font-bold leading-none sm:text-[10px] ${
-                      isSelected
-                        ? isEscalating
-                          ? 'text-rose-700'
-                          : isRecurring
-                            ? 'text-sky-800'
-                            : 'text-purple-800'
-                        : isEscalating
-                          ? 'text-rose-200'
-                          : isRecurring
-                            ? 'text-sky-200'
-                            : 'text-purple-200'
-                    }`}
-                  >
-                    {isEscalating
-                      ? `悪化${q.boardDaysStayed ?? 1}日`
-                      : isRecurring
-                        ? `再掲${q.boardDaysStayed ?? 1}/${q.maxBoardDays ?? 3}`
-                        : '指名'}
-                  </span>
-                )}
+                {!isCovered &&
+                  (q.isBoss ||
+                    q.isScenario ||
+                    q.isPersistent ||
+                    q.isTrouble) && (
+                    <span
+                      className={`font-mono-tabular text-[9px] font-bold leading-none sm:text-[10px] ${
+                        isSelected
+                          ? q.isBoss
+                            ? 'text-red-800'
+                            : q.isScenario
+                              ? 'text-emerald-800'
+                              : isEscalating
+                                ? 'text-rose-700'
+                                : q.isTrouble
+                                  ? 'text-orange-800'
+                                  : isRecurring
+                                    ? 'text-sky-800'
+                                    : 'text-purple-800'
+                          : q.isBoss
+                            ? 'text-red-200'
+                            : q.isScenario
+                              ? 'text-emerald-200'
+                              : isEscalating
+                                ? 'text-rose-200'
+                                : q.isTrouble
+                                  ? 'text-orange-200'
+                                  : isRecurring
+                                    ? 'text-sky-200'
+                                    : 'text-purple-200'
+                      }`}
+                    >
+                      {q.isBoss
+                        ? 'ボス'
+                        : q.isScenario
+                          ? '必須'
+                          : isEscalating
+                            ? `悪化${q.boardDaysStayed ?? 1}日`
+                            : q.isTrouble
+                              ? `厄介+${q.troubleThreatValue ?? 14}%`
+                              : isRecurring
+                                ? `再掲${q.boardDaysStayed ?? 1}/${q.maxBoardDays ?? 3}`
+                                : '指名'}
+                    </span>
+                  )}
               </div>
 
               {/* Card Body: Visible on Selected Card and Uncovered Rightmost Card */}

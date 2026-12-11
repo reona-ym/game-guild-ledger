@@ -42,6 +42,7 @@ import { QuestFanDeck } from './components/QuestFanDeck';
 import { RoundSummaryModal } from './components/RoundSummaryModal';
 import { ScoutModal } from './components/ScoutModal';
 import { TownModal } from './components/TownModal';
+import { TownRankUpEvent, TownRankUpModal } from './components/TownRankUpModal';
 import {
   createStarterParties,
   DESK_TEXTURE_PATH,
@@ -69,7 +70,11 @@ import {
   generateDailyQuestHand,
   generateScoutCandidates,
   getDismissSeveranceCost,
+  getHealInjuryCost,
+  getQuestSwapCost,
+  getReputationPenaltyGold,
   getReputationRank,
+  getSectorInvestCost,
   getThreatStage,
   getTotalProsperity,
   getTownLevelFromProsperity,
@@ -91,11 +96,8 @@ const INITIAL_REPUTATION = 30;
 const FREE_DISMISS_REP_PENALTY = 5;
 const REROLL_SCOUT_COST = 15;
 const SUPPORT_PATIENCE_COST = 30;
-const HEAL_INJURY_COST = 35;
-const SWAP_QUEST_COST = 25;
-const INVEST_TOWN_COST = 100;
 const INVEST_PROSPERITY_GAIN_MIN = 25;
-const INVEST_PROSPERITY_GAIN_MAX = 500;
+const INVEST_PROSPERITY_GAIN_MAX = 320;
 const APP_VERSION = 'V0.1.2';
 
 export default function App() {
@@ -103,6 +105,9 @@ export default function App() {
   const [day, setDay] = useState<number>(1);
   const [gold, setGold] = useState<number>(100);
   const [development, setDevelopment] = useState<TownDevelopment>(
+    INITIAL_TOWN_DEVELOPMENT
+  );
+  const [sectorInvestCounts, setSectorInvestCounts] = useState<TownDevelopment>(
     INITIAL_TOWN_DEVELOPMENT
   );
   const [townLevel, setTownLevel] = useState<number>(1);
@@ -129,6 +134,10 @@ export default function App() {
     []
   );
   const [highestTownLevel, setHighestTownLevel] = useState<number>(1);
+  const [dailyQuestSwapCount, setDailyQuestSwapCount] = useState<number>(0);
+  const [gameOverReason, setGameOverReason] = useState<'no_parties' | 'bankrupt'>(
+    'no_parties'
+  );
   const [tutorialDismissed, setTutorialDismissed] = useState<boolean>(false);
   const [victoryAcknowledged, setVictoryAcknowledged] = useState<boolean>(false);
 
@@ -136,6 +145,9 @@ export default function App() {
     loadSavedGame()
   );
   const [activeSubModal, setActiveSubModal] = useState<SubModalKey | null>(null);
+  const [focusPartyId, setFocusPartyId] = useState<string | null>(null);
+  const [townRankUpEvent, setTownRankUpEvent] =
+    useState<TownRankUpEvent | null>(null);
   const [isHelpOpen, setIsHelpOpen] = useState<boolean>(false);
   const [isScoutOpen, setIsScoutOpen] = useState<boolean>(false);
   const [isQuestDetailOpen, setIsQuestDetailOpen] = useState<boolean>(false);
@@ -148,6 +160,7 @@ export default function App() {
 
   const anyModalOpen =
     Boolean(activeSubModal) ||
+    Boolean(townRankUpEvent) ||
     isHelpOpen ||
     isScoutOpen ||
     (isQuestDetailOpen && Boolean(selectedQuestId)) ||
@@ -206,12 +219,15 @@ export default function App() {
       highestTownLevel,
       tutorialDismissed,
       victoryAcknowledged,
+      sectorInvestCounts,
+      dailyQuestSwapCount,
     });
   }, [
     gameState,
     day,
     gold,
     development,
+    sectorInvestCounts,
     townLevel,
     reputation,
     threat,
@@ -225,6 +241,7 @@ export default function App() {
     chronicle,
     completedScenarioKeys,
     highestTownLevel,
+    dailyQuestSwapCount,
     tutorialDismissed,
     victoryAcknowledged,
   ]);
@@ -238,14 +255,27 @@ export default function App() {
       INVEST_PROSPERITY_GAIN_MIN,
       Math.min(
         INVEST_PROSPERITY_GAIN_MAX,
-        Math.round((nextStage.minProsperity - prosperity) * 0.08)
+        Math.round((nextStage.minProsperity - prosperity) * 0.05)
       )
     );
   }, [nextStage, prosperity]);
   const repRank = getReputationRank(reputation);
-  const threatStage = getThreatStage(threat);
+  const threatStage = getThreatStage(threat, townLevel);
+  const repPenaltyGold = getReputationPenaltyGold(reputation, townLevel);
+  const healInjuryCost = getHealInjuryCost(townLevel);
+  const normalSwapCost = getQuestSwapCost(dailyQuestSwapCount);
 
   const sortedDeskQuests = useMemo(() => sortQuests(deskQuests), [deskQuests]);
+  const deskDangerCount = useMemo(
+    () =>
+      deskQuests.filter(
+        (q) =>
+          q.isBoss ||
+          q.isTrouble ||
+          (!q.isScenario && q.isPersistent && q.persistenceKind === 'escalating')
+      ).length,
+    [deskQuests]
+  );
 
   const selectedQuest = useMemo(
     () =>
@@ -334,6 +364,7 @@ export default function App() {
     setDay(1);
     setGold(100);
     setDevelopment(INITIAL_TOWN_DEVELOPMENT);
+    setSectorInvestCounts(INITIAL_TOWN_DEVELOPMENT);
     setTownLevel(1);
     setReputation(INITIAL_REPUTATION);
     setThreat(0);
@@ -356,9 +387,13 @@ export default function App() {
     ]);
     setCompletedScenarioKeys([]);
     setHighestTownLevel(1);
+    setDailyQuestSwapCount(0);
+    setGameOverReason('no_parties');
     setTutorialDismissed(false);
     setVictoryAcknowledged(false);
     setActiveSubModal(null);
+    setFocusPartyId(null);
+    setTownRankUpEvent(null);
     setIsHelpOpen(false);
     setIsScoutOpen(false);
     setIsQuestDetailOpen(false);
@@ -386,6 +421,7 @@ export default function App() {
     setDay(data.day);
     setGold(data.gold);
     setDevelopment(data.development);
+    setSectorInvestCounts(data.sectorInvestCounts ?? INITIAL_TOWN_DEVELOPMENT);
     setTownLevel(data.townLevel);
     setReputation(data.reputation);
     setThreat(data.threat);
@@ -403,9 +439,13 @@ export default function App() {
     setHighestTownLevel(
       Math.max(data.townLevel, data.highestTownLevel ?? data.townLevel)
     );
+    setDailyQuestSwapCount(data.dailyQuestSwapCount ?? 0);
+    setGameOverReason('no_parties');
     setTutorialDismissed(Boolean(data.tutorialDismissed));
     setVictoryAcknowledged(data.victoryAcknowledged);
     setActiveSubModal(null);
+    setFocusPartyId(null);
+    setTownRankUpEvent(null);
     setIsHelpOpen(false);
     setIsScoutOpen(false);
     setIsQuestDetailOpen(false);
@@ -610,11 +650,11 @@ export default function App() {
   }
 
   function healPartyInjury(partyId: string) {
-    if (gold < HEAL_INJURY_COST) return;
+    if (gold < healInjuryCost) return;
     const target = parties.find((p) => p.id === partyId);
     if (!target || target.condition !== 'injured') return;
     const nextRecovery = Math.max(0, target.recoveryDays - 1);
-    setGold((g) => g - HEAL_INJURY_COST);
+    setGold((g) => g - healInjuryCost);
     setParties((prev) =>
       prev.map((p) =>
         p.id === partyId
@@ -629,7 +669,7 @@ export default function App() {
     setChronicle((prev) => [
       {
         day,
-        message: `${target.name}へ治療薬を差し入れ（${HEAL_INJURY_COST}G）。${
+        message: `${target.name}へ治療薬を差し入れ（${healInjuryCost}G）。${
           nextRecovery === 0
             ? '即時復帰が可能になった。'
             : `残り療養日数が ${nextRecovery}日へ短縮された。`
@@ -645,7 +685,7 @@ export default function App() {
     if (!selectedQuest || selectedQuest.isScenario) return;
     const swapCost = selectedQuest.isTrouble
       ? (selectedQuest.hushCost ?? 90)
-      : SWAP_QUEST_COST;
+      : normalSwapCost;
     if (gold < swapCost) return;
 
     const idx = deskQuests.findIndex((q) => q.id === selectedQuest.id);
@@ -675,12 +715,15 @@ export default function App() {
       ]);
       sound.playSuccess();
     } else {
+      setDailyQuestSwapCount((c) => c + 1);
       sound.playPaperSelect();
     }
   }
 
   function investInSector(sector: DevelopmentSector) {
-    if (gold < INVEST_TOWN_COST) return;
+    const currentCount = sectorInvestCounts[sector] ?? 0;
+    const cost = getSectorInvestCost(currentCount, townLevel);
+    if (gold < cost) return;
     const gain = investProsperityGain;
     const nextDev: TownDevelopment = {
       ...development,
@@ -693,15 +736,26 @@ export default function App() {
     );
     const priorPeak = Math.max(townLevel, highestTownLevel);
     const nextHighest = Math.max(priorPeak, nextLevel);
-    const gainedTickets = Math.max(0, nextLevel - priorPeak);
+    let gainedTickets = 0;
+    let gainedGoldBonus = 0;
+    if (nextLevel > priorPeak) {
+      for (let lv = priorPeak + 1; lv <= nextLevel; lv += 1) {
+        const prevStageInfo = getTownStage(lv - 1);
+        const nextStageInfo = getTownStage(lv);
+        if (nextStageInfo.partyCap > prevStageInfo.partyCap) {
+          gainedTickets += 1;
+        }
+        gainedGoldBonus += nextStageInfo.rankUpGoldBonus;
+      }
+    }
     const meta = DEVELOPMENT_SECTOR_META[sector];
-    setGold((g) => g - INVEST_TOWN_COST);
+    setGold((g) => g - cost + gainedGoldBonus);
     setDevelopment(nextDev);
 
     const logs: ChronicleEntry[] = [
       {
         day,
-        message: `${meta.investLabel}へ ${INVEST_TOWN_COST}G を投資し、「${meta.label}」が +${gain} 上昇した（${meta.effectText}）。`,
+        message: `${meta.investLabel}へ ${cost}G を投資し、「${meta.label}」が +${gain} 上昇した（${meta.effectText}）。`,
         kind: 'growth',
       },
     ];
@@ -709,21 +763,37 @@ export default function App() {
     if (nextLevel > townLevel) {
       setTownLevel(nextLevel);
       setHighestTownLevel(nextHighest);
+      setSectorInvestCounts(INITIAL_TOWN_DEVELOPMENT);
       setScoutCandidates([]);
       if (gainedTickets > 0) {
         setFreeRecruitTickets((t) => t + gainedTickets);
       }
       const newStage = getTownStage(nextLevel);
+      const rewardSummary = [
+        gainedTickets > 0 ? `無料招待枠 +${gainedTickets}` : null,
+        gainedGoldBonus > 0 ? `発展祝金 +${gainedGoldBonus}G` : null,
+      ]
+        .filter(Boolean)
+        .join('・');
       logs.unshift({
         day,
-        message:
-          gainedTickets > 0
-            ? `投資により街が「${newStage.title}（Lv.${newStage.level}）」へ発展！ パーティー無料招待枠 +${gainedTickets} を獲得。`
-            : `投資により街が「${newStage.title}（Lv.${newStage.level}）」へ復興した。`,
+        message: rewardSummary
+          ? `投資により街が「${newStage.title}（Lv.${newStage.level}）」へ発展！ ${rewardSummary} を獲得。`
+          : `投資により街が「${newStage.title}（Lv.${newStage.level}）」へ復興した。`,
         kind: 'growth',
+      });
+      setTownRankUpEvent({
+        fromLevel: townLevel,
+        toLevel: nextLevel,
+        gainedTickets,
+        gainedGoldBonus,
       });
       sound.playLevelUp();
     } else {
+      setSectorInvestCounts((prev) => ({
+        ...prev,
+        [sector]: (prev[sector] ?? 0) + 1,
+      }));
       sound.playSuccess();
     }
 
@@ -760,13 +830,17 @@ export default function App() {
       reputation,
       threat,
       highestTownLevel,
-      completedScenarioKeys
+      completedScenarioKeys,
+      gold
     );
 
     setParties(updatedParties);
     setGold((g) => Math.max(0, g + report.totalGoldDelta));
     setDevelopment(nextDevelopment);
     setTownLevel(nextTownLevel);
+    if (nextTownLevel > townLevel) {
+      setSectorInvestCounts(INITIAL_TOWN_DEVELOPMENT);
+    }
     setHighestTownLevel(nextHighestTownLevel);
     setReputation(nextReputation);
     setThreat(nextThreat);
@@ -783,12 +857,21 @@ export default function App() {
     const newLogs: ChronicleEntry[] = [];
     if (report.townLevelAfter > report.townLevelBefore) {
       const stage = getTownStage(report.townLevelAfter);
+      const bonusNote = [
+        report.freeTicketsGained > 0
+          ? `無料招待枠 +${report.freeTicketsGained}`
+          : null,
+        (report.rankUpGoldBonus ?? 0) > 0
+          ? `発展祝金 +${report.rankUpGoldBonus}G`
+          : null,
+      ]
+        .filter(Boolean)
+        .join('・');
       newLogs.push({
         day,
-        message:
-          report.freeTicketsGained > 0
-            ? `街が発展し「${stage.title}（Lv.${stage.level}）」へ昇格！ 無料招待枠 +${report.freeTicketsGained} を獲得。`
-            : `街が「${stage.title}（Lv.${stage.level}）」へ復興した。`,
+        message: bonusNote
+          ? `街が発展し「${stage.title}（Lv.${stage.level}）」へ昇格！ ${bonusNote} を獲得。`
+          : `街が「${stage.title}（Lv.${stage.level}）」へ復興した。`,
         kind: 'growth',
       });
     } else if (report.townLevelAfter < report.townLevelBefore) {
@@ -892,6 +975,26 @@ export default function App() {
         kind: 'warning',
       });
     }
+    if ((report.securityUpkeepGold ?? 0) > 0 || (report.reputationPenaltyGold ?? 0) > 0) {
+      const upkeep = report.securityUpkeepGold ?? 0;
+      const repFine = report.reputationPenaltyGold ?? 0;
+      const parts = [
+        upkeep > 0 ? `治安対策費 -${upkeep}G` : null,
+        repFine > 0 ? `不信賠償・手数料 -${repFine}G` : null,
+      ].filter(Boolean);
+      newLogs.push({
+        day,
+        message: `【運営負担】${parts.join('・')} を支払った。`,
+        kind: 'warning',
+      });
+    }
+    if (report.bankrupt) {
+      newLogs.push({
+        day,
+        message: `【資金破綻】負担を賄えず資金が ${report.bankruptShortfall ?? 0}G 不足し、ギルド運営が立ち行かなくなった。`,
+        kind: 'warning',
+      });
+    }
     if (newLogs.length > 0) {
       setChronicle((prev) => [...newLogs, ...prev].slice(0, 45));
     }
@@ -901,6 +1004,7 @@ export default function App() {
       report.townLevelAfter > report.townLevelBefore ||
       report.resolutions.some((r) => r.leveledUp);
     const hasLoss =
+      Boolean(report.bankrupt) ||
       (report.enemyRaidEvents?.length ?? 0) > 0 ||
       report.townLevelAfter < report.townLevelBefore ||
       report.reputationDepartures.length > 0 ||
@@ -966,6 +1070,7 @@ export default function App() {
     setDay(nextDayNumber);
     setDeskQuests(freshHand);
     setHandCapacity(capacity);
+    setDailyQuestSwapCount(0);
     setPartyAssignments({});
     setSelectedQuestId(sortQuests(freshHand)[0]?.id ?? null);
     setScoutCandidates([]);
@@ -989,6 +1094,12 @@ export default function App() {
 
   function proceedToNextDay() {
     if (parties.length === 0) {
+      setGameOverReason('no_parties');
+      setGameState('GAME_OVER');
+      return;
+    }
+    if (dayReport?.bankrupt) {
+      setGameOverReason('bankrupt');
       setGameState('GAME_OVER');
       return;
     }
@@ -1159,7 +1270,7 @@ export default function App() {
                 )}
                 <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/45 to-transparent p-5">
                   <p className="text-xs font-mono-tabular text-amber-300">
-                    初期状態 · 登録パーティー 2組 · 手元カード 8枚
+                    初期状態 · 登録パーティー 2組（上限3組） · 手元カード 6〜8枚
                   </p>
                   <p className="font-display text-lg font-bold text-white">
                     {TOWN_STAGES[0].title}
@@ -1258,17 +1369,18 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setActiveSubModal('reputation')}
-                  title="任務成功で上昇し、失敗や未派遣・治安悪化で低下します"
+                  title="任務成功で上昇し、失敗や未派遣・治安悪化で低下します（Lv.3以降で低いと毎日の維持負担増）"
                   className={`inline-flex items-center gap-1.5 font-mono-tabular font-semibold hover:underline ${repRank.colorClass}`}
                 >
                   <Award size={15} aria-hidden="true" />
                   <span>
-                    評判 {reputation}（{repRank.label}）
+                    評判 {reputation}（{repRank.label}
+                    {repPenaltyGold > 0 ? ` · 負担${repPenaltyGold}G` : ''}）
                   </span>
                 </button>
                 <span className="text-[#5C4B3C]" aria-hidden="true">·</span>
                 <span
-                  title="厄介ごとを放置・失敗すると上昇し、50%以上で評判低下と収益控除が発生します"
+                  title="厄介ごとや悪化依頼を放置・失敗すると上昇。Lv.3以降は25%以上で治安維持費が発生し、50%以上で収益控除や資金破綻(詰み)の危険が高まります"
                   className={`inline-flex items-center gap-1.5 font-mono-tabular font-semibold ${threatStage.colorClass}`}
                 >
                   <ShieldAlert size={15} aria-hidden="true" />
@@ -1529,13 +1641,19 @@ export default function App() {
                   手元の依頼表（{deskQuests.length}/{handCapacity}枚）
                 </h2>
                 <span className="inline-flex items-center rounded border border-[#4A3B2F] bg-[#241C16] px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-[#C8B9A6] whitespace-nowrap">
-                  難易度順
+                  優先・危険順
                 </span>
+                {deskDangerCount > 0 && (
+                  <span className="inline-flex items-center gap-1 rounded border border-rose-500/50 bg-rose-950/50 px-1.5 py-0.5 text-[10px] font-semibold text-rose-200 whitespace-nowrap">
+                    <ShieldAlert size={11} aria-hidden="true" />
+                    <span>要警戒 {deskDangerCount}件</span>
+                  </span>
+                )}
                 <span className="text-[11px] text-[#A89681] sm:hidden">
                   再タップで詳細
                 </span>
                 <span className="hidden text-xs text-[#A89681] sm:inline">
-                  選択中のカードをもう一度クリックすると詳細ポップアップが開きます
+                  重要任務・治安悪化の要因が左から順に並びます
                 </span>
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
@@ -1603,7 +1721,7 @@ export default function App() {
                   契約パーティー（{parties.length}/{currentStage.partyCap}組）
                 </span>
                 <span className="font-mono-tabular text-[11px] text-[#A89681]">
-                  最大6組
+                  上限3組
                 </span>
               </div>
               <ul className="grid grid-cols-2 gap-1.5">
@@ -1613,63 +1731,87 @@ export default function App() {
                   const isInjured = party.condition === 'injured';
                   const repShort = reputation < party.requiredReputation;
                   return (
-                    <li
-                      key={party.id}
-                      className="rounded-md border border-[#2D231B] bg-[#17120E] px-2 py-1.5"
-                    >
-                      <div className="flex items-center justify-between gap-1">
-                        <div className="flex min-w-0 items-center gap-1">
-                          <ElementSymbol
-                            element={party.element}
-                            size={12}
-                            showLabel={false}
-                          />
-                          <span className="truncate text-[11px] font-semibold text-[#F5EFE6]">
-                            {party.name}
+                    <li key={party.id}>
+                      <button
+                        type="button"
+                        disabled={gameState !== 'PLAYING'}
+                        onClick={() => {
+                          setFocusPartyId(party.id);
+                          setActiveSubModal('party');
+                          sound.playPaperSelect();
+                        }}
+                        aria-label={`${party.name}（Lv.${party.level}）のパーティー画面を開く`}
+                        className={`w-full rounded-md border px-2 py-1.5 text-left transition-colors active:scale-[0.99] disabled:opacity-60 ${
+                          isInjured
+                            ? 'border-rose-500/45 bg-[#201414] hover:border-rose-400/70'
+                            : 'border-[#2D231B] bg-[#17120E] hover:border-amber-500/55 hover:bg-[#1E1712]'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <div className="flex min-w-0 items-center gap-1">
+                            <ElementSymbol
+                              element={party.element}
+                              size={12}
+                              showLabel={false}
+                            />
+                            <span className="truncate text-[11px] font-semibold text-[#F5EFE6]">
+                              {party.name}
+                            </span>
+                          </div>
+                          <span className="font-mono-tabular text-[10px] font-bold text-amber-300 shrink-0">
+                            Lv.{party.level}
                           </span>
                         </div>
-                        <span className="font-mono-tabular text-[10px] font-bold text-amber-300 shrink-0">
-                          Lv.{party.level}
-                        </span>
-                      </div>
-                      <div className="mt-0.5 flex items-center justify-between gap-1 font-mono-tabular text-[10px]">
-                        <span
-                          className={
-                            isOnMission
-                              ? 'text-sky-300'
+                        <div className="mt-0.5 flex items-center justify-between gap-1 font-mono-tabular text-[10px]">
+                          <span
+                            className={
+                              isOnMission
+                                ? 'text-sky-300'
+                                : isInjured
+                                  ? 'text-rose-300'
+                                  : assignedCount > 0
+                                    ? 'font-semibold text-amber-300'
+                                    : 'text-[#A89681]'
+                            }
+                          >
+                            {isOnMission && party.activeMission
+                              ? `遠征あと${party.activeMission.daysRemaining}日`
                               : isInjured
-                                ? 'text-rose-300'
+                                ? `療養あと${party.recoveryDays}日`
                                 : assignedCount > 0
-                                  ? 'font-semibold text-amber-300'
-                                  : 'text-[#A89681]'
-                          }
-                        >
-                          {isOnMission && party.activeMission
-                            ? `遠征あと${party.activeMission.daysRemaining}日`
-                            : isInjured
-                              ? `療養あと${party.recoveryDays}日`
-                              : assignedCount > 0
-                                ? `割当 ${assignedCount}/${MAX_QUESTS_PER_PARTY}`
-                                : '待機中'}
-                        </span>
-                        {repShort && (
-                          <span className="font-semibold text-orange-300 shrink-0">
-                            評判不足
+                                  ? `割当 ${assignedCount}/${MAX_QUESTS_PER_PARTY}`
+                                  : '待機中'}
                           </span>
-                        )}
-                      </div>
+                          {repShort && (
+                            <span className="font-semibold text-orange-300 shrink-0">
+                              評判不足
+                            </span>
+                          )}
+                        </div>
+                      </button>
                     </li>
                   );
                 })}
                 {Array.from({
                   length: Math.max(0, currentStage.partyCap - parties.length),
                 }).map((_, idx) => (
-                  <li
-                    key={`empty-slot-${idx}`}
-                    className="flex flex-col justify-center rounded-md border border-dashed border-[#2D231B] bg-[#14100C] px-2 py-1.5 text-[10px] text-[#7D6D5C]"
-                  >
-                    <span className="truncate">未契約枠</span>
-                    <span>募集中</span>
+                  <li key={`empty-slot-${idx}`}>
+                    <button
+                      type="button"
+                      disabled={gameState !== 'PLAYING'}
+                      onClick={openScoutModal}
+                      aria-label="未契約枠に新しいパーティーを招集する"
+                      className={`flex h-full w-full flex-col justify-center rounded-md border border-dashed px-2 py-1.5 text-left text-[10px] transition-colors active:scale-[0.99] disabled:opacity-60 ${
+                        freeRecruitTickets > 0
+                          ? 'border-emerald-600/60 bg-emerald-950/20 text-emerald-200 hover:border-emerald-400/80 hover:bg-emerald-950/35'
+                          : 'border-[#3B2F25] bg-[#14100C] text-[#9E8C77] hover:border-amber-500/60 hover:bg-[#1C1611] hover:text-[#D8CBB9]'
+                      }`}
+                    >
+                      <span className="truncate font-semibold">未契約枠</span>
+                      <span>
+                        {freeRecruitTickets > 0 ? '無料招待あり' : 'タップで招集'}
+                      </span>
+                    </button>
                   </li>
                 ))}
               </ul>
@@ -1870,7 +2012,7 @@ export default function App() {
                 {(() => {
                   const swapCost = selectedQuest.isTrouble
                     ? (selectedQuest.hushCost ?? 90)
-                    : SWAP_QUEST_COST;
+                    : normalSwapCost;
                   return (
                     <div className="mt-4 space-y-2.5 border-t border-[#D3C2A8] pt-3">
                       <p className="text-xs text-[#5E4D3E]">
@@ -1881,8 +2023,8 @@ export default function App() {
                             : selectedQuest.isTrouble
                               ? '契約パーティーへ割り振るか、高額なもみ消し費で別件へ差し替えられます'
                               : selectedQuest.isPersistent
-                                ? '権力者からの依頼は契約パーティーへ任せるか、「他の依頼を探す」でのみ回避できます'
-                                : '契約パーティーへ依頼するか、資金を払って別の依頼書と入れ替えられます'}
+                                ? 'この依頼は翌日へ残ります。契約パーティーへ任せるか、「他の依頼を探す」（同日内は段階値上げ）で差し替えられます'
+                                : '契約パーティーへ依頼するか、資金を払って別の依頼書と入れ替えられます（同日内の差替は回数ごとに値上がりします）'}
                       </p>
                       <div className="flex flex-col gap-2">
                         <button
@@ -1912,7 +2054,9 @@ export default function App() {
                               ? '重要任務のため差し替え不可'
                               : selectedQuest.isTrouble
                                 ? `もみ消し費で別件へ（${swapCost}G）`
-                                : `他の依頼を探す（${swapCost}G）`}
+                                : dailyQuestSwapCount > 0
+                                  ? `他の依頼を探す（${swapCost}G · 本日${dailyQuestSwapCount + 1}回目）`
+                                  : `他の依頼を探す（${swapCost}G）`}
                           </span>
                         </button>
                       </div>
@@ -2058,8 +2202,9 @@ export default function App() {
         swapCost={
           selectedQuest?.isTrouble
             ? (selectedQuest.hushCost ?? 90)
-            : SWAP_QUEST_COST
+            : normalSwapCost
         }
+        dailySwapCount={dailyQuestSwapCount}
         onOpenAssign={() => {
           setIsPartyAssignOpen(true);
           sound.playPaperSelect();
@@ -2077,7 +2222,7 @@ export default function App() {
         reputation={reputation}
         gold={gold}
         supportCost={SUPPORT_PATIENCE_COST}
-        healCost={HEAL_INJURY_COST}
+        healCost={healInjuryCost}
         onAssignQuest={handQuestToParty}
         onDiscardQuest={discardQuestFromParty}
         onSupportPatience={supportPartyPatience}
@@ -2124,11 +2269,22 @@ export default function App() {
         townLevel={townLevel}
         prosperity={prosperity}
         development={development}
+        sectorInvestCounts={sectorInvestCounts}
         day={day}
         gold={gold}
-        investCost={INVEST_TOWN_COST}
         investProsperityGain={investProsperityGain}
         onInvestSector={investInSector}
+      />
+
+      {/* TOWN RANK UP CELEBRATION MODAL */}
+      <TownRankUpModal
+        event={townRankUpEvent}
+        onOpenScout={() => {
+          setTownRankUpEvent(null);
+          setActiveSubModal(null);
+          openScoutModal();
+        }}
+        onClose={() => setTownRankUpEvent(null)}
       />
 
       {/* GUILD INFO MODAL */}
@@ -2153,15 +2309,22 @@ export default function App() {
       {/* PARTY INFO MODAL */}
       <PartyInfoModal
         isOpen={activeSubModal === 'party'}
-        onClose={() => setActiveSubModal(null)}
-        onSwitchTab={setActiveSubModal}
+        onClose={() => {
+          setActiveSubModal(null);
+          setFocusPartyId(null);
+        }}
+        onSwitchTab={(tab) => {
+          setFocusPartyId(null);
+          setActiveSubModal(tab);
+        }}
         parties={parties}
         partyCap={currentStage.partyCap}
         reputation={reputation}
         gold={gold}
         freeTickets={freeRecruitTickets}
         supportCost={SUPPORT_PATIENCE_COST}
-        healCost={HEAL_INJURY_COST}
+        healCost={healInjuryCost}
+        focusPartyId={focusPartyId}
         onOpenDetail={(partyId) => setDetailPartyId(partyId)}
         onSupportPatience={supportPartyPatience}
         onHealInjury={healPartyInjury}
@@ -2175,6 +2338,7 @@ export default function App() {
         onSwitchTab={setActiveSubModal}
         reputation={reputation}
         threat={threat}
+        townLevel={townLevel}
         freeTickets={freeRecruitTickets}
         parties={parties}
         onOpenScout={openScoutModal}
@@ -2206,26 +2370,26 @@ export default function App() {
             <div className="flex-1 space-y-4 overflow-y-auto overscroll-contain p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] text-sm leading-relaxed text-[#DDD0BF] desk-scroll sm:p-6">
               <div>
                 <h3 className="font-semibold text-amber-300">
-                  1. 街の発展度・敵襲による「街Lv低下」と「ギルドの評判」
+                  1. 契約パーティー上限（最大3組）と「勇者パーティー」
                 </h3>
                 <p className="mt-1 text-xs">
-                  街Lvが初めて上がるたびに「パーティー無料招待枠」が1回付与されます。ただし各章の「討伐目標（ボス）」を放置したり討伐に失敗したりすると、街の発展度が削られ街Lvが下がる危険があります。一方「ギルドの評判」は任務成功で上がり、失敗・全軍未派遣・高脅威・手切れ金なしの契約解除で低下します。
+                  契約できるパーティーは初期2組・街Lv.2以降は最大3組まで（手元カードは最大8枚）です。通常の募集パーティーの上限はLv.7ですが、初期所属の「暁光の勇者一行」だけは大器晩成型として最高Lv.8へ到達できます。勇者パーティーも契約解除は可能ですが、一度手放すと再募集には登場しません。
                 </p>
               </div>
               <div>
                 <h3 className="font-semibold text-amber-300">
-                  2. 地域の脅威度と「町の厄介ごと」・もみ消し費
+                  2. 合成による長期遠征の駆け引きと「他の依頼を探す」
                 </h3>
                 <p className="mt-1 text-xs">
-                  手元に届く「町の厄介ごと」を割り振らず放置したり失敗したりすると脅威度が上昇し、50%以上で毎日評判低下や取り分控除が発生します。誰かに任せて達成するか、高額な「もみ消し費」を払って別件へ差し替えて抑えましょう。
+                  2枚以上をまとめて「長期合成（2日以上）」にすると報酬・発展・経験値に上乗せが付く一方、成功率が下がり失敗時の療養日数が+1日増えます。また不在中は他部隊だけで治安を守る判断が必要です。「他の依頼を探す」は同日内では使うたびに費用が段階的に上昇し、翌朝リセットされます。
                 </p>
               </div>
               <div>
                 <h3 className="font-semibold text-amber-300">
-                  3. 成長の鈍化・4択募集・契約解除による部隊入れ替え
+                  3. 街Lv.3以降の治安維持費・評判ペナルティと資金破綻
                 </h3>
                 <p className="mt-1 text-xs">
-                  部隊のレベルアップはLv.2以降さらに緩やかになり、格下依頼ではほとんど成長しません。ギルド評判を高めるほど4択募集に高レベル帯の精鋭が登場するため、手切れ金を払って契約解除しながら部隊を入れ替えていきましょう。
+                  街の発展度が増すLv.3以降では、脅威度の上昇（25%〜）や評判の低迷（25未満）に対して毎日の治安維持費・手数料が重く課され、払えずに資金が底を突くと「資金破綻」でギルド閉鎖（ゲームオーバー）となります。ボスや厄介ごと・放置悪化依頼（左から優先・危険順に配置）を計画的に処理しましょう。
                 </p>
               </div>
               <div>
@@ -2233,7 +2397,7 @@ export default function App() {
                   4. 全5章の連続任務・ボス討伐と「最終ボス」
                 </h3>
                 <p className="mt-1 text-xs">
-                  各章の連続任務（緑枠）を順番に達成すると、その章の「討伐目標（赤枠ボス）」が出現します。ボス戦は1部隊での単独出撃となり、第5章の最終ボス「災厄の古龍・イグニヴァル」を討伐するとゲームクリアです。最高Lv.8の部隊なら気質を問わず90%以上の勝率で討伐できます。
+                  各章の連続任務（緑枠）を順番に達成すると、その章の「討伐目標（赤枠ボス）」が出現します。ボス戦は1部隊での単独出撃となり、放置や失敗で街の発展度が大きく損なわれます。第5章の最終ボス「災厄の古龍・イグニヴァル」を討伐するとクリアです。
                 </p>
               </div>
               <div>
@@ -2241,7 +2405,7 @@ export default function App() {
                   5. 街の投資バランスと「連日再掲・放置悪化」の依頼
                 </h3>
                 <p className="mt-1 text-xs">
-                  発展した分野ほどその系統の正規依頼が集まりやすくなり、報酬にもわずかな上乗せが付きます。反対に「村の様子」のグラフで平均より遅れている分野ほど、ボードに残り続ける「連日再掲（青枠）」や放置で難易度・脅威度が上がる「放置悪化（赤紫枠）」「町の厄介ごと」が発生しやすくなります。
+                  投資は分野ごとに回数を重ねると必要資金が少しずつ上がり、街Lvが上がると初期額へ戻ります。発展が遅れた分野ほど「連日再掲（青枠）」や放置で難易度・脅威度が上がる「放置悪化（赤紫枠）」「町の厄介ごと」が発生しやすくなります。
                 </p>
               </div>
             </div>
@@ -2319,16 +2483,22 @@ export default function App() {
         >
           <div className="w-full max-w-md overflow-hidden rounded-xl border border-rose-800/60 bg-[#211A15] p-5 text-center text-[#F5EFE6] shadow-2xl sm:p-6">
             <p className="text-xs font-mono-tabular text-rose-400">
-              業務継続不可 · {day}日目
+              {gameOverReason === 'bankrupt'
+                ? `資金破綻 · ${day}日目`
+                : `業務継続不可 · ${day}日目`}
             </p>
             <h2
               id="gameover-modal-title"
               className="mt-1 font-display text-xl font-bold text-[#F5EFE6] sm:text-2xl"
             >
-              在籍パーティーがいなくなりました
+              {gameOverReason === 'bankrupt'
+                ? '資金破綻によりギルドを閉鎖しました'
+                : '在籍パーティーがいなくなりました'}
             </h2>
             <p className="mt-3 text-sm leading-relaxed text-[#CFC0AE]">
-              全滅や待機限界による離脱で全てのパーティーを失い、ギルドは閉鎖を余儀なくされました。
+              {gameOverReason === 'bankrupt'
+                ? `治安悪化による維持費や評判低下に伴う負担（不足 ${dayReport?.bankruptShortfall ?? 0}G）を賄えず、ギルドの運転資金が底を突きました。`
+                : '全滅や待機限界による離脱で全てのパーティーを失い、ギルドは閉鎖を余儀なくされました。'}
             </p>
             <div className="mt-5 grid grid-cols-2 gap-3 rounded-lg border border-[#3A2E24] bg-[#19130F] p-3 font-mono-tabular text-xs">
               <div>

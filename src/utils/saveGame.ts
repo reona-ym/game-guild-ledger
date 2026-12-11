@@ -34,6 +34,8 @@ export interface SavedGameData {
   completedScenarioKeys?: string[];
   highestTownLevel?: number;
   tutorialDismissed?: boolean;
+  sectorInvestCounts?: TownDevelopment;
+  dailyQuestSwapCount?: number;
 }
 
 const SAVE_STORAGE_KEY = 'frontier_guild_ledger_save_v1';
@@ -165,6 +167,15 @@ export function loadSavedGame(): SavedGameData | null {
           ? Math.max(parsed.townLevel, parsed.highestTownLevel)
           : parsed.townLevel,
       tutorialDismissed: Boolean(parsed.tutorialDismissed),
+      sectorInvestCounts: isValidDevelopment(parsed.sectorInvestCounts)
+        ? parsed.sectorInvestCounts
+        : { fire: 0, water: 0, wind: 0, earth: 0, light: 0, dark: 0 },
+      dailyQuestSwapCount:
+        typeof parsed.dailyQuestSwapCount === 'number' &&
+        Number.isFinite(parsed.dailyQuestSwapCount) &&
+        parsed.dailyQuestSwapCount >= 0
+          ? Math.floor(parsed.dailyQuestSwapCount)
+          : 0,
     };
   } catch {
     return null;

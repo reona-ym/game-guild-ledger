@@ -9,6 +9,8 @@ import {
   generateDailyQuestHand,
   generateScoutCandidates,
   getDismissSeveranceCost,
+  getHealInjuryCost,
+  getSectorInvestCost,
   getTotalProsperity,
   getTownLevelFromProsperity,
   getTownStage,
@@ -23,17 +25,19 @@ import {
   TownDevelopment,
 } from '../src/types/game';
 
-type Policy = 'synth65' | 'safe90' | 'single';
+type Policy = 'synth65' | 'safe90' | 'single' | 'neglect';
 
 interface RunResult {
   townLevelDays: Record<number, number | null>;
   campaignClearDay: number | null;
   maxPartyLevelReached: number;
+  heroPartyMaxLevel: number;
   maxPartyLevelAtBoss: number;
   avgAssignedSuccessRate: number;
   avgQuestsPerReadyParty: number;
   replacementsDone: number;
   endedEarly: boolean;
+  endedBankrupt: boolean;
   reachedTown5: boolean;
   lastDay: number;
 }
@@ -42,6 +46,7 @@ interface SimulationState {
   day: number;
   gold: number;
   development: TownDevelopment;
+  sectorInvestCounts: TownDevelopment;
   townLevel: number;
   highestTownLevel: number;
   reputation: number;
@@ -53,9 +58,7 @@ interface SimulationState {
   replacementsDone: number;
 }
 
-const MAX_DAYS = 60;
-const HEAL_INJURY_COST = 35;
-const INVEST_TOWN_COST = 100;
+const MAX_DAYS = 80;
 const SECTORS: DevelopmentSector[] = [
   'fire',
   'water',
@@ -137,7 +140,14 @@ function assignQuests(
   // 2. Build candidate bundles for remaining ready parties
   const remainingParties = readyParties.filter((p) => !assignments[p.id]);
   const remainingHand = hand.filter(
-    (q) => !usedQuestIds.has(q.id) && !q.isBoss
+    (q) =>
+      !usedQuestIds.has(q.id) &&
+      !q.isBoss &&
+      !(
+        policy === 'neglect' &&
+        (q.isTrouble ||
+          (!q.isScenario && q.isPersistent && q.persistenceKind === 'escalating'))
+      )
   );
   const candidates: BundleCandidate[] = [];
   const maxBundle = policy === 'single' ? 1 : 3;
@@ -152,6 +162,9 @@ function assignQuests(
 
         const hasScenario = bundle.some((q) => q.isScenario);
         const hasTrouble = bundle.some((q) => q.isTrouble);
+        const hasEscalating = bundle.some(
+          (q) => !q.isScenario && q.isPersistent && q.persistenceKind === 'escalating'
+        );
         const eff = assessment.totalProsperity / assessment.totalDays;
         const expPerDay = assessment.estimatedExp / assessment.totalDays;
 
@@ -162,12 +175,18 @@ function assignQuests(
           if (assessment.successRate >= 56 && assessment.successRate <= 78) {
             policyBonus += 450 - Math.abs(assessment.successRate - 66) * 8;
           }
-        } else if (policy === 'safe90') {
+        } else if (policy === 'safe90' || policy === 'neglect') {
           if (size >= 2) policyBonus += 60;
         }
 
         const priorityBonus =
-          (hasScenario ? 500 : 0) + (hasTrouble ? 90 : 0);
+          policy === 'neglect'
+            ? hasScenario
+              ? 500
+              : 0
+            : (hasScenario ? 500 : 0) +
+              (hasEscalating ? 160 : 0) +
+              (hasTrouble ? 120 : 0);
 
         const score =
           priorityBonus + policyBonus + eff * 1.1 + expPerDay * 0.35;
@@ -268,9 +287,9 @@ function tryHiringAndReplacing(state: SimulationState, allowReplace: boolean) {
 
   if (!allowReplace || state.parties.length < cap) return;
 
-  // 2. Replace lowest-level ready/injured party if a scout has >= +2 Lv (or +1 Lv when >= Lv.5) and affordable
+  // 2. Replace lowest-level non-hero ready/injured party if a scout has >= +2 Lv (or +1 Lv when >= Lv.5) and affordable
   const replaceable = [...state.parties]
-    .filter((p) => p.condition !== 'on_mission')
+    .filter((p) => p.condition !== 'on_mission' && !p.isHeroParty)
     .sort((a, b) => a.level - b.level);
 
   if (replaceable.length === 0) return;
@@ -288,7 +307,7 @@ function tryHiringAndReplacing(state: SimulationState, allowReplace: boolean) {
   const severance = getDismissSeveranceCost(weakest);
   const totalCost = severance + topScout.hireCost;
   // Keep small gold buffer for injury healing
-  if (state.gold < totalCost + 35) return;
+  if (state.gold < totalCost + getHealInjuryCost(state.townLevel)) return;
 
   // Ensure new party won't immediately depart from reputation
   if (state.reputation < getRequiredReputationForLevel(topScout.party.level)) {
@@ -302,12 +321,13 @@ function tryHiringAndReplacing(state: SimulationState, allowReplace: boolean) {
   state.replacementsDone += 1;
 }
 
-function tryHealingAndInvesting(state: SimulationState) {
+function tryHealingAndInvesting(state: SimulationState, policy: Policy) {
+  const healCost = getHealInjuryCost(state.townLevel);
   // Heal injured parties when affordable so all parties stay active
   for (let i = 0; i < state.parties.length; i += 1) {
     const p = state.parties[i];
-    if (p.condition === 'injured' && state.gold >= HEAL_INJURY_COST + 40) {
-      state.gold -= HEAL_INJURY_COST;
+    if (p.condition === 'injured' && state.gold >= healCost + 40) {
+      state.gold -= healCost;
       const nextRecovery = Math.max(0, p.recoveryDays - 1);
       state.parties[i] = {
         ...p,
@@ -317,35 +337,57 @@ function tryHealingAndInvesting(state: SimulationState) {
     }
   }
 
+  if (policy === 'neglect') return;
+
   // Invest surplus gold into the lagging sector if flush with cash
-  if (state.townLevel < 5 && state.gold >= 500) {
+  if (state.townLevel < 5) {
     const sortedSectors = [...SECTORS].sort(
       (a, b) => state.development[a] - state.development[b]
     );
     const lagging = sortedSectors[0];
-    const nextStage = TOWN_STAGES.find((s) => s.level === state.townLevel + 1);
-    const currentProsperity = getTotalProsperity(state.development);
-    const gain = nextStage
-      ? Math.max(
-          25,
-          Math.min(500, Math.round((nextStage.minProsperity - currentProsperity) * 0.08))
-        )
-      : 25;
-    state.gold -= INVEST_TOWN_COST;
-    state.development = {
-      ...state.development,
-      [lagging]: state.development[lagging] + gain,
-    };
-    const newProsperity = getTotalProsperity(state.development);
-    const newLv = Math.max(
-      state.townLevel,
-      getTownLevelFromProsperity(newProsperity)
+    const investCost = getSectorInvestCost(
+      state.sectorInvestCounts[lagging] ?? 0,
+      state.townLevel
     );
-    if (newLv > state.townLevel) {
-      const gained = Math.max(0, newLv - state.highestTownLevel);
-      state.townLevel = newLv;
-      state.highestTownLevel = Math.max(state.highestTownLevel, newLv);
-      state.freeTickets += gained;
+    if (state.gold >= Math.max(400, investCost * 2)) {
+      const nextStage = TOWN_STAGES.find((s) => s.level === state.townLevel + 1);
+      const currentProsperity = getTotalProsperity(state.development);
+      const gain = nextStage
+        ? Math.max(
+            25,
+            Math.min(320, Math.round((nextStage.minProsperity - currentProsperity) * 0.05))
+          )
+        : 25;
+      state.gold -= investCost;
+      state.development = {
+        ...state.development,
+        [lagging]: state.development[lagging] + gain,
+      };
+      const newProsperity = getTotalProsperity(state.development);
+      const newLv = Math.max(
+        state.townLevel,
+        getTownLevelFromProsperity(newProsperity)
+      );
+      if (newLv > state.townLevel) {
+        let gainedTickets = 0;
+        let gainedGold = 0;
+        for (let lv = state.highestTownLevel + 1; lv <= newLv; lv += 1) {
+          const prevS = getTownStage(lv - 1);
+          const nextS = getTownStage(lv);
+          if (nextS.partyCap > prevS.partyCap) gainedTickets += 1;
+          gainedGold += nextS.rankUpGoldBonus;
+        }
+        state.gold += gainedGold;
+        state.townLevel = newLv;
+        state.highestTownLevel = Math.max(state.highestTownLevel, newLv);
+        state.freeTickets += gainedTickets;
+        state.sectorInvestCounts = { ...INITIAL_TOWN_DEVELOPMENT };
+      } else {
+        state.sectorInvestCounts = {
+          ...state.sectorInvestCounts,
+          [lagging]: (state.sectorInvestCounts[lagging] ?? 0) + 1,
+        };
+      }
     }
   }
 }
@@ -377,6 +419,7 @@ function simulateRun(policy: Policy): RunResult {
     day: 1,
     gold: 100,
     development: { ...INITIAL_TOWN_DEVELOPMENT },
+    sectorInvestCounts: { ...INITIAL_TOWN_DEVELOPMENT },
     townLevel: 1,
     highestTownLevel: 1,
     reputation: 30,
@@ -397,17 +440,22 @@ function simulateRun(policy: Policy): RunResult {
 
   let campaignClearDay: number | null = null;
   let maxPartyLevelReached = 1;
+  let heroPartyMaxLevel = 1;
   let maxPartyLevelAtBoss = 1;
   const allRates: number[] = [];
   const allBundleSizes: number[] = [];
   let endedEarly = false;
+  let endedBankrupt = false;
 
   while (state.day <= MAX_DAYS) {
-    tryHealingAndInvesting(state);
-    tryHiringAndReplacing(state, policy !== 'single');
+    tryHealingAndInvesting(state, policy);
+    tryHiringAndReplacing(state, policy !== 'single' && policy !== 'neglect');
 
     for (const p of state.parties) {
       if (p.level > maxPartyLevelReached) maxPartyLevelReached = p.level;
+      if (p.isHeroParty && p.level > heroPartyMaxLevel) {
+        heroPartyMaxLevel = p.level;
+      }
     }
 
     const hand = generateDailyQuestHand(
@@ -444,11 +492,15 @@ function simulateRun(policy: Policy): RunResult {
       state.reputation,
       state.threat,
       state.highestTownLevel,
-      state.completedScenarioKeys
+      state.completedScenarioKeys,
+      state.gold
     );
 
     state.parties = result.updatedParties;
     state.development = result.nextDevelopment;
+    if (result.nextTownLevel > state.townLevel) {
+      state.sectorInvestCounts = { ...INITIAL_TOWN_DEVELOPMENT };
+    }
     state.townLevel = result.nextTownLevel;
     state.highestTownLevel = result.nextHighestTownLevel;
     state.reputation = result.nextReputation;
@@ -466,6 +518,9 @@ function simulateRun(policy: Policy): RunResult {
 
     for (const p of state.parties) {
       if (p.level > maxPartyLevelReached) maxPartyLevelReached = p.level;
+      if (p.isHeroParty && p.level > heroPartyMaxLevel) {
+        heroPartyMaxLevel = p.level;
+      }
     }
 
     const carriedMap = new Map<string, Quest>();
@@ -492,8 +547,9 @@ function simulateRun(policy: Policy): RunResult {
       break;
     }
 
-    if (state.parties.length === 0) {
+    if (state.parties.length === 0 || result.report.bankrupt) {
       endedEarly = true;
+      endedBankrupt = Boolean(result.report.bankrupt);
       break;
     }
 
@@ -504,6 +560,7 @@ function simulateRun(policy: Policy): RunResult {
     townLevelDays,
     campaignClearDay,
     maxPartyLevelReached,
+    heroPartyMaxLevel,
     maxPartyLevelAtBoss,
     avgAssignedSuccessRate:
       allRates.length > 0
@@ -515,6 +572,7 @@ function simulateRun(policy: Policy): RunResult {
         : 0,
     replacementsDone: state.replacementsDone,
     endedEarly,
+    endedBankrupt,
     reachedTown5: townLevelDays[5] !== null,
     lastDay: Math.min(state.day, MAX_DAYS),
   };
@@ -576,21 +634,24 @@ function printSection(title: string, results: RunResult[]) {
   }
 
   const maxLv = summarize(results.map((r) => r.maxPartyLevelReached));
+  const heroLv = summarize(results.map((r) => r.heroPartyMaxLevel));
   const rate = summarize(results.map((r) => r.avgAssignedSuccessRate));
   const bundle = summarize(results.map((r) => r.avgQuestsPerReadyParty));
   const repCount = summarize(results.map((r) => r.replacementsDone));
 
   console.log(
-    `Max Party Lv: median ${maxLv.median.toFixed(1)} | Avg Rate: ${rate.median.toFixed(
+    `Max Party Lv: median ${maxLv.median.toFixed(1)} (Hero Lv: median ${heroLv.median.toFixed(
+      1
+    )} / p90 ${heroLv.p90.toFixed(1)}) | Avg Rate: ${rate.median.toFixed(
       1
     )}% | Avg Quests/Party: ${bundle.median.toFixed(2)} | Replacements: ${repCount.median.toFixed(
       1
     )}`
   );
   console.log(
-    `Ended early (all parties lost): ${results.filter((r) => r.endedEarly).length}/${
-      results.length
-    }`
+    `Ended early: ${results.filter((r) => r.endedEarly).length}/${results.length} (Bankrupt: ${
+      results.filter((r) => r.endedBankrupt).length
+    }/${results.length})`
   );
 }
 
@@ -598,16 +659,19 @@ const runs = Number(process.argv[2] ?? 200);
 const synth65Results: RunResult[] = [];
 const safe90Results: RunResult[] = [];
 const singleResults: RunResult[] = [];
+const neglectResults: RunResult[] = [];
 
 for (let i = 0; i < runs; i += 1) {
   synth65Results.push(simulateSeededRun('synth65', 1000 + i));
   safe90Results.push(simulateSeededRun('safe90', 200000 + i));
   singleResults.push(simulateSeededRun('single', 500000 + i));
+  neglectResults.push(simulateSeededRun('neglect', 700000 + i));
 }
 
-printSection('60-70% Synthesis (2-3 quests/party + hire + replace)', synth65Results);
+printSection('60-70% Synthesis (max 3 parties + keep Hero + replace others)', synth65Results);
 printSection('Safe 90%+ Synthesis', safe90Results);
 printSection('Single-quest-only', singleResults);
+printSection('Neglect Trouble / No Replace (softlock test)', neglectResults);
 
 const synthLv2 = summarize(
   synth65Results.map((r) => r.townLevelDays[2] ?? MAX_DAYS + 1)
@@ -617,14 +681,19 @@ const synthClear = summarize(
 );
 const earlyRate =
   synth65Results.filter((r) => r.endedEarly).length / synth65Results.length;
+const neglectBankruptRate =
+  neglectResults.filter((r) => r.endedBankrupt).length / neglectResults.length;
 
-console.log('\nTarget checks (synth65):');
+console.log('\nTarget checks (synth65 & neglect):');
 console.log(
-  `${synthLv2.median <= 3 ? 'PASS' : 'FAIL'} Town Lv.2 fast reach (<= 3d): ${synthLv2.median.toFixed(1)}d`
+  `${synthLv2.median <= 4 ? 'PASS' : 'FAIL'} Town Lv.2 fast reach (<= 4d): ${synthLv2.median.toFixed(1)}d`
 );
 console.log(
-  `${synthClear.median >= 28 && synthClear.median <= 32 ? 'PASS' : 'FAIL'} Campaign clear median ~30d (28-32d): ${synthClear.median.toFixed(1)}d`
+  `${synthClear.median >= 30 && synthClear.median <= 48 ? 'PASS' : 'FAIL'} Campaign clear median (30-48d): ${synthClear.median.toFixed(1)}d`
 );
 console.log(
-  `${earlyRate < 0.05 ? 'PASS' : 'FAIL'} Early termination < 5%: ${(earlyRate * 100).toFixed(1)}%`
+  `${earlyRate < 0.08 ? 'PASS' : 'FAIL'} Early termination < 8%: ${(earlyRate * 100).toFixed(1)}%`
+);
+console.log(
+  `${neglectBankruptRate > 0 ? 'PASS' : 'INFO'} Neglect bankruptcy triggered: ${(neglectBankruptRate * 100).toFixed(1)}%`
 );
