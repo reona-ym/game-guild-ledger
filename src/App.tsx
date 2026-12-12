@@ -12,6 +12,7 @@ import {
   Flag,
   Flame,
   HelpCircle,
+  ListChecks,
   RefreshCw,
   Repeat,
   RotateCcw,
@@ -50,6 +51,7 @@ import {
   ELEMENT_INFO,
   MAX_QUESTS_PER_PARTY,
   QUEST_CATEGORY_META,
+  TOWN_RANK_UP_PROSPERITY_BONUS,
   TOWN_STAGES,
 } from './data/guildData';
 import { getDailyHandSize } from './data/balance';
@@ -66,9 +68,12 @@ import {
   TownDevelopment,
 } from './types/game';
 import {
+  addProsperityToDevelopment,
+  autoAssignQuests,
   drawSingleQuest,
   generateDailyQuestHand,
   generateScoutCandidates,
+  getBossRaidDamageForQuest,
   getDismissSeveranceCost,
   getHealInjuryCost,
   getQuestSwapCost,
@@ -84,6 +89,8 @@ import {
 } from './utils/gameLogic';
 import { sortQuests } from './utils/questSort';
 import {
+  APP_SEMVER,
+  APP_VERSION,
   clearSavedGame,
   loadSavedGame,
   ResumableGameState,
@@ -98,7 +105,6 @@ const REROLL_SCOUT_COST = 15;
 const SUPPORT_PATIENCE_COST = 30;
 const INVEST_PROSPERITY_GAIN_MIN = 25;
 const INVEST_PROSPERITY_GAIN_MAX = 320;
-const APP_VERSION = 'V0.1.2';
 
 export default function App() {
   const [gameState, setGameState] = useState<GameState>('TITLE_MENU');
@@ -135,9 +141,9 @@ export default function App() {
   );
   const [highestTownLevel, setHighestTownLevel] = useState<number>(1);
   const [dailyQuestSwapCount, setDailyQuestSwapCount] = useState<number>(0);
-  const [gameOverReason, setGameOverReason] = useState<'no_parties' | 'bankrupt'>(
-    'no_parties'
-  );
+  const [gameOverReason, setGameOverReason] = useState<
+    'no_parties' | 'bankrupt' | 'town_collapsed'
+  >('no_parties');
   const [tutorialDismissed, setTutorialDismissed] = useState<boolean>(false);
   const [victoryAcknowledged, setVictoryAcknowledged] = useState<boolean>(false);
 
@@ -199,6 +205,7 @@ export default function App() {
       gameState === 'DISPATCH_ANIMATION' ? 'ROUND_SUMMARY' : gameState;
     saveGame({
       version: 1,
+      appVersion: APP_SEMVER,
       savedAt: Date.now(),
       resumeState,
       day,
@@ -259,9 +266,10 @@ export default function App() {
       )
     );
   }, [nextStage, prosperity]);
+  const penaltyTownLevel = Math.max(townLevel, highestTownLevel);
   const repRank = getReputationRank(reputation);
-  const threatStage = getThreatStage(threat, townLevel);
-  const repPenaltyGold = getReputationPenaltyGold(reputation, townLevel);
+  const threatStage = getThreatStage(threat, penaltyTownLevel);
+  const repPenaltyGold = getReputationPenaltyGold(reputation, penaltyTownLevel);
   const healInjuryCost = getHealInjuryCost(townLevel);
   const normalSwapCost = getQuestSwapCost(dailyQuestSwapCount);
 
@@ -308,6 +316,20 @@ export default function App() {
   const readyPartyCount = useMemo(
     () => parties.filter((p) => p.condition === 'ready').length,
     [parties]
+  );
+
+  const isAutoAssignUnlocked = townLevel >= 2;
+
+  const canAutoAssign = useMemo(
+    () =>
+      isAutoAssignUnlocked &&
+      gameState === 'PLAYING' &&
+      parties.some(
+        (p) =>
+          p.condition === 'ready' && (partyAssignments[p.id]?.length ?? 0) === 0
+      ) &&
+      deskQuests.some((q) => !q.isBoss),
+    [isAutoAssignUnlocked, gameState, parties, partyAssignments, deskQuests]
   );
 
   const ongoingPartyCount = useMemo(
@@ -457,6 +479,28 @@ export default function App() {
     sound.playPaperSelect();
   }
 
+  function returnToTitleMenu(clearSave = false) {
+    if (clearSave) {
+      clearSavedGame();
+      setSavedGame(null);
+    } else {
+      setSavedGame(loadSavedGame());
+    }
+    setActiveSubModal(null);
+    setFocusPartyId(null);
+    setTownRankUpEvent(null);
+    setIsHelpOpen(false);
+    setIsScoutOpen(false);
+    setIsQuestDetailOpen(false);
+    setIsPartyAssignOpen(false);
+    setIsConfirmNextDayOpen(false);
+    setIsConfirmNewGameOpen(false);
+    setDetailPartyId(null);
+    setDispatchTransition(null);
+    setGameState('TITLE_MENU');
+    sound.playPaperSelect();
+  }
+
   function handleStartFromBeginningClick() {
     if (savedGame) {
       setIsConfirmNewGameOpen(true);
@@ -521,6 +565,36 @@ export default function App() {
       prev.some((q) => q.id === targetQuest.id) ? prev : [...prev, targetQuest]
     );
     setSelectedQuestId((curr) => curr ?? targetQuest.id);
+    sound.playSkip();
+  }
+
+  function handleAutoAssignQuests() {
+    if (!canAutoAssign) return;
+    const result = autoAssignQuests(parties, deskQuests, partyAssignments, 80);
+    if (result.assignedQuestCount === 0) return;
+
+    const sortedRemaining = sortQuests(result.remainingDeskQuests);
+    setPartyAssignments(result.nextAssignments);
+    setDeskQuests(result.remainingDeskQuests);
+    setSelectedQuestId((curr) =>
+      curr && result.remainingDeskQuests.some((q) => q.id === curr)
+        ? curr
+        : (sortedRemaining[0]?.id ?? null)
+    );
+    sound.playStamp();
+  }
+
+  function clearAllAssignments() {
+    const returned = Object.values(partyAssignments).flat();
+    if (returned.length === 0) return;
+    const merged = [
+      ...deskQuests,
+      ...returned.filter((rq) => !deskQuests.some((dq) => dq.id === rq.id)),
+    ];
+    const sortedMerged = sortQuests(merged);
+    setPartyAssignments({});
+    setDeskQuests(merged);
+    setSelectedQuestId((curr) => curr ?? sortedMerged[0]?.id ?? null);
     sound.playSkip();
   }
 
@@ -738,6 +812,7 @@ export default function App() {
     const nextHighest = Math.max(priorPeak, nextLevel);
     let gainedTickets = 0;
     let gainedGoldBonus = 0;
+    let gainedProsperityBonus = 0;
     if (nextLevel > priorPeak) {
       for (let lv = priorPeak + 1; lv <= nextLevel; lv += 1) {
         const prevStageInfo = getTownStage(lv - 1);
@@ -746,11 +821,16 @@ export default function App() {
           gainedTickets += 1;
         }
         gainedGoldBonus += nextStageInfo.rankUpGoldBonus;
+        gainedProsperityBonus += TOWN_RANK_UP_PROSPERITY_BONUS;
       }
     }
+    const finalDev =
+      gainedProsperityBonus > 0
+        ? addProsperityToDevelopment(nextDev, gainedProsperityBonus)
+        : nextDev;
     const meta = DEVELOPMENT_SECTOR_META[sector];
     setGold((g) => g - cost + gainedGoldBonus);
-    setDevelopment(nextDev);
+    setDevelopment(finalDev);
 
     const logs: ChronicleEntry[] = [
       {
@@ -770,6 +850,7 @@ export default function App() {
       }
       const newStage = getTownStage(nextLevel);
       const rewardSummary = [
+        gainedProsperityBonus > 0 ? `発展+${gainedProsperityBonus}` : null,
         gainedTickets > 0 ? `無料招待枠 +${gainedTickets}` : null,
         gainedGoldBonus > 0 ? `発展祝金 +${gainedGoldBonus}G` : null,
       ]
@@ -787,6 +868,7 @@ export default function App() {
         toLevel: nextLevel,
         gainedTickets,
         gainedGoldBonus,
+        gainedProsperityBonus,
       });
       sound.playLevelUp();
     } else {
@@ -858,6 +940,9 @@ export default function App() {
     if (report.townLevelAfter > report.townLevelBefore) {
       const stage = getTownStage(report.townLevelAfter);
       const bonusNote = [
+        (report.rankUpProsperityBonus ?? 0) > 0
+          ? `発展+${report.rankUpProsperityBonus}`
+          : null,
         report.freeTicketsGained > 0
           ? `無料招待枠 +${report.freeTicketsGained}`
           : null,
@@ -883,11 +968,15 @@ export default function App() {
       });
     }
     for (const ev of report.enemyRaidEvents ?? []) {
+      const escText =
+        (ev.consecutiveDays ?? 1) >= 2
+          ? `（連日${ev.consecutiveDays}日目・被害${ev.multiplier ?? 1}倍）`
+          : '';
       newLogs.push({
         day,
         message: `【敵襲】「${ev.enemyTitle}」の${
           ev.reason === 'ignored' ? '放置' : '討伐失敗'
-        }により、街の発展度が ${ev.prosperityLost} 失われた！`,
+        }${escText}により、街の発展度が ${ev.prosperityLost} 失われた！`,
         kind: 'warning',
       });
     }
@@ -988,6 +1077,14 @@ export default function App() {
         kind: 'warning',
       });
     }
+    if (report.townCollapsed) {
+      newLogs.push({
+        day,
+        message:
+          '【防衛崩壊】ボスの連続襲撃により防衛を維持できず、街の防衛が崩壊した！',
+        kind: 'warning',
+      });
+    }
     if (report.bankrupt) {
       newLogs.push({
         day,
@@ -1004,6 +1101,7 @@ export default function App() {
       report.townLevelAfter > report.townLevelBefore ||
       report.resolutions.some((r) => r.leveledUp);
     const hasLoss =
+      Boolean(report.townCollapsed) ||
       Boolean(report.bankrupt) ||
       (report.enemyRaidEvents?.length ?? 0) > 0 ||
       report.townLevelAfter < report.townLevelBefore ||
@@ -1095,6 +1193,11 @@ export default function App() {
   function proceedToNextDay() {
     if (parties.length === 0) {
       setGameOverReason('no_parties');
+      setGameState('GAME_OVER');
+      return;
+    }
+    if (dayReport?.townCollapsed) {
+      setGameOverReason('town_collapsed');
       setGameState('GAME_OVER');
       return;
     }
@@ -1380,7 +1483,7 @@ export default function App() {
                 </button>
                 <span className="text-[#5C4B3C]" aria-hidden="true">·</span>
                 <span
-                  title="厄介ごとや悪化依頼を放置・失敗すると上昇。Lv.3以降は25%以上で治安維持費が発生し、50%以上で収益控除や資金破綻(詰み)の危険が高まります"
+                  title="厄介ごとや悪化依頼・ボスを放置すると上昇。Lv.3以降は一度到達した最高街Lv基準で治安維持費が発生し、50%以上で収益控除や資金破綻の危険が高まります"
                   className={`inline-flex items-center gap-1.5 font-mono-tabular font-semibold ${threatStage.colorClass}`}
                 >
                   <ShieldAlert size={15} aria-hidden="true" />
@@ -1635,8 +1738,8 @@ export default function App() {
                 aria-label="手元の依頼カード"
                 className="min-w-0 rounded-xl border border-[#3B2F25] bg-[#1E1712]/95 p-3 sm:p-4"
               >
-            <div className="mb-2.5 flex items-center justify-between gap-2 border-b border-[#33271E] pb-2 sm:mb-3">
-              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5 sm:gap-x-3">
+            <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-[#33271E] pb-2 sm:mb-3">
+              <div className="flex min-w-0 basis-full flex-wrap items-center gap-x-2 gap-y-0.5 sm:basis-auto sm:flex-1 sm:gap-x-3">
                 <h2 className="font-display text-sm font-bold text-[#F5EFE6] sm:text-base whitespace-nowrap">
                   手元の依頼表（{deskQuests.length}/{handCapacity}枚）
                 </h2>
@@ -1656,29 +1759,57 @@ export default function App() {
                   重要任務・治安悪化の要因が左から順に並びます
                 </span>
               </div>
-              <div className="flex items-center gap-1.5 shrink-0">
-                {totalAssignedQuestsCount > 0 && (
+              <div className="flex w-full min-w-0 flex-wrap items-center justify-end gap-1.5 sm:w-auto">
+                <button
+                  type="button"
+                  onClick={handleAutoAssignQuests}
+                  disabled={!canAutoAssign}
+                  title={
+                    isAutoAssignUnlocked
+                      ? '達成率80%前後を目安に未割当の待機部隊へ自動で依頼を割り振ります（ボス・重要度の優先選択は行いません）'
+                      : '街Lv.2に発展すると解放されます（達成率80%前後を目安に自動割り振り）'
+                  }
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-md border border-[#4A3B2F] bg-[#241C16] px-2.5 text-xs font-semibold text-[#F5EFE6] transition-colors hover:border-amber-500/60 hover:text-amber-200 disabled:cursor-not-allowed disabled:opacity-45 sm:h-9 sm:px-3 whitespace-nowrap shrink-0"
+                >
+                  <ListChecks size={13} className="text-amber-400" aria-hidden="true" />
+                  <span>
+                    {isAutoAssignUnlocked ? (
+                      '自動割り振り'
+                    ) : (
+                      <>
+                        <span className="sm:hidden">自動(Lv.2〜)</span>
+                        <span className="hidden sm:inline">自動割り振り（Lv.2で解放）</span>
+                      </>
+                    )}
+                  </span>
+                </button>
+                <div className="flex items-center gap-1.5 shrink-0">
                   <button
                     type="button"
                     onClick={() => {
                       setIsPartyAssignOpen(true);
                       sound.playPaperSelect();
                     }}
-                    className="inline-flex min-h-[36px] items-center gap-1 rounded-md border border-amber-600/50 bg-[#271F18] px-2 text-[11px] font-semibold text-amber-200 transition-colors hover:bg-[#32271E] sm:px-2.5 sm:text-xs whitespace-nowrap shrink-0"
+                    disabled={gameState !== 'PLAYING'}
+                    className={`inline-flex min-h-[38px] items-center gap-1 rounded-md border px-2.5 text-xs font-semibold transition-colors disabled:opacity-45 sm:h-9 whitespace-nowrap shrink-0 ${
+                      totalAssignedQuestsCount > 0
+                        ? 'border-amber-600/50 bg-[#271F18] text-amber-200 hover:bg-[#32271E]'
+                        : 'border-[#4A3B2F] bg-[#1D1611] text-[#C8B9A6] hover:border-amber-500/60 hover:text-amber-200'
+                    }`}
                   >
                     <Users size={12} aria-hidden="true" />
                     <span>割当 {totalAssignedQuestsCount}件</span>
                   </button>
-                )}
-                <button
-                  type="button"
-                  onClick={handleNextDayClick}
-                  disabled={gameState !== 'PLAYING'}
-                  className="inline-flex min-h-[36px] items-center gap-1 rounded-lg bg-amber-600 px-3 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-amber-500 disabled:opacity-50 sm:h-9 sm:px-3.5 whitespace-nowrap shrink-0"
-                >
-                  <Stamp size={13} aria-hidden="true" />
-                  <span>次の日へ</span>
-                </button>
+                  <button
+                    type="button"
+                    onClick={handleNextDayClick}
+                    disabled={gameState !== 'PLAYING'}
+                    className="inline-flex min-h-[38px] items-center gap-1 rounded-lg bg-amber-600 px-3 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-amber-500 disabled:opacity-50 sm:h-9 sm:px-3.5 whitespace-nowrap shrink-0"
+                  >
+                    <Stamp size={13} aria-hidden="true" />
+                    <span>次の日へ</span>
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -1820,22 +1951,27 @@ export default function App() {
             {selectedQuest && (
               <div className="parchment-sheet mx-auto hidden w-full max-w-2xl flex-col justify-between rounded-xl border border-[#C6B193] p-6 shadow-xl lg:flex">
                 <div className="space-y-4">
-                  {selectedQuest.isBoss && (
-                    <div className="flex items-center justify-between gap-2 rounded-md border border-red-700/60 bg-red-900/15 px-3 py-2 text-xs font-semibold text-red-950">
-                      <span className="inline-flex items-center gap-1.5">
-                        <Swords size={14} className="text-red-700" aria-hidden="true" />
-                        <span>
-                          {selectedQuest.scenarioStepLabel ?? '討伐目標（ボス）'}
-                          {selectedQuest.bossTargetLevel
-                            ? ` · 推奨Lv.${selectedQuest.bossTargetLevel}`
-                            : ''}
+                  {selectedQuest.isBoss && (() => {
+                    const raid = getBossRaidDamageForQuest(selectedQuest);
+                    return (
+                      <div className="flex items-center justify-between gap-2 rounded-md border border-red-700/60 bg-red-900/15 px-3 py-2 text-xs font-semibold text-red-950">
+                        <span className="inline-flex items-center gap-1.5">
+                          <Swords size={14} className="text-red-700" aria-hidden="true" />
+                          <span>
+                            {selectedQuest.scenarioStepLabel ?? '討伐目標（ボス）'}
+                            {selectedQuest.bossTargetLevel
+                              ? ` · 推奨Lv.${selectedQuest.bossTargetLevel}`
+                              : ''}
+                          </span>
                         </span>
-                      </span>
-                      <span className="font-mono-tabular font-normal text-red-950">
-                        放置・失敗で街発展 -{selectedQuest.bossTownDamage ?? 150}（街Lv低下恐れ）
-                      </span>
-                    </div>
-                  )}
+                        <span className="font-mono-tabular font-normal text-red-950">
+                          放置・失敗で街発展 -{raid.damage}
+                          {raid.days >= 2 ? `（連日${raid.days}日目 · ${raid.multiplier}倍）` : ''}
+                          ＆脅威+{raid.threatAdded}%
+                        </span>
+                      </div>
+                    );
+                  })()}
 
                   {selectedQuest.isScenario && !selectedQuest.isBoss && (
                     <div className="flex items-center justify-between gap-2 rounded-md border border-emerald-700/50 bg-emerald-900/10 px-3 py-2 text-xs font-semibold text-emerald-950">
@@ -2225,6 +2361,7 @@ export default function App() {
         healCost={healInjuryCost}
         onAssignQuest={handQuestToParty}
         onDiscardQuest={discardQuestFromParty}
+        onClearAllAssignments={clearAllAssignments}
         onSupportPatience={supportPartyPatience}
         onHealInjury={healPartyInjury}
         onOpenPartyDetail={(partyId) => setDetailPartyId(partyId)}
@@ -2339,6 +2476,7 @@ export default function App() {
         reputation={reputation}
         threat={threat}
         townLevel={townLevel}
+        highestTownLevel={highestTownLevel}
         freeTickets={freeRecruitTickets}
         parties={parties}
         onOpenScout={openScoutModal}
@@ -2389,15 +2527,15 @@ export default function App() {
                   3. 街Lv.3以降の治安維持費・評判ペナルティと資金破綻
                 </h3>
                 <p className="mt-1 text-xs">
-                  街の発展度が増すLv.3以降では、脅威度の上昇（25%〜）や評判の低迷（25未満）に対して毎日の治安維持費・手数料が重く課され、払えずに資金が底を突くと「資金破綻」でギルド閉鎖（ゲームオーバー）となります。ボスや厄介ごと・放置悪化依頼（左から優先・危険順に配置）を計画的に処理しましょう。
+                  街の発展度が増すLv.3以降では、脅威度の上昇（25%〜）や評判の低迷（25未満）に対して毎日の治安維持費・手数料が重く課されます（一度到達した最高街Lv基準で維持費が継続算定されます）。払えずに資金が底を突くと「資金破綻」でギルド閉鎖（ゲームオーバー）となります。
                 </p>
               </div>
               <div>
                 <h3 className="font-semibold text-amber-300">
-                  4. 全5章の連続任務・ボス討伐と「最終ボス」
+                  4. 全5章の連続任務・ボス討伐と「防衛崩壊」
                 </h3>
                 <p className="mt-1 text-xs">
-                  各章の連続任務（緑枠）を順番に達成すると、その章の「討伐目標（赤枠ボス）」が出現します。ボス戦は1部隊での単独出撃となり、放置や失敗で街の発展度が大きく損なわれます。第5章の最終ボス「災厄の古龍・イグニヴァル」を討伐するとクリアです。
+                  各章の連続任務（緑枠）を順番に達成すると、その章の「討伐目標（赤枠ボス）」が出現します。ボス戦は1部隊での単独出撃となり、放置や失敗を重ねると発展度被害と脅威度が加速度的に膨らみ（最大5倍）、発展度が0になるかLv.2以上からLv.1へ転落すると「防衛崩壊」でゲームオーバーになります。第5章の最終ボス「災厄の古龍・イグニヴァル」を討伐するとクリアです。
                 </p>
               </div>
               <div>
@@ -2408,6 +2546,18 @@ export default function App() {
                   投資は分野ごとに回数を重ねると必要資金が少しずつ上がり、街Lvが上がると初期額へ戻ります。発展が遅れた分野ほど「連日再掲（青枠）」や放置で難易度・脅威度が上がる「放置悪化（赤紫枠）」「町の厄介ごと」が発生しやすくなります。
                 </p>
               </div>
+              {gameState !== 'TITLE_MENU' && (
+                <div className="border-t border-[#3A2E24] pt-4">
+                  <button
+                    type="button"
+                    onClick={() => returnToTitleMenu(false)}
+                    className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-[#4A3B2F] bg-[#19130F] px-4 text-xs font-semibold text-[#E5D7C6] transition-colors hover:border-amber-500/60 hover:bg-[#2A2018] hover:text-amber-200 whitespace-nowrap"
+                  >
+                    <RotateCcw size={14} aria-hidden="true" />
+                    <span>トップ画面に戻る</span>
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -2483,28 +2633,34 @@ export default function App() {
         >
           <div className="w-full max-w-md overflow-hidden rounded-xl border border-rose-800/60 bg-[#211A15] p-5 text-center text-[#F5EFE6] shadow-2xl sm:p-6">
             <p className="text-xs font-mono-tabular text-rose-400">
-              {gameOverReason === 'bankrupt'
-                ? `資金破綻 · ${day}日目`
-                : `業務継続不可 · ${day}日目`}
+              {gameOverReason === 'town_collapsed'
+                ? `防衛崩壊 · ${day}日目`
+                : gameOverReason === 'bankrupt'
+                  ? `資金破綻 · ${day}日目`
+                  : `業務継続不可 · ${day}日目`}
             </p>
             <h2
               id="gameover-modal-title"
               className="mt-1 font-display text-xl font-bold text-[#F5EFE6] sm:text-2xl"
             >
-              {gameOverReason === 'bankrupt'
-                ? '資金破綻によりギルドを閉鎖しました'
-                : '在籍パーティーがいなくなりました'}
+              {gameOverReason === 'town_collapsed'
+                ? '街の防衛が崩壊しました'
+                : gameOverReason === 'bankrupt'
+                  ? '資金破綻によりギルドを閉鎖しました'
+                  : '在籍パーティーがいなくなりました'}
             </h2>
             <p className="mt-3 text-sm leading-relaxed text-[#CFC0AE]">
-              {gameOverReason === 'bankrupt'
-                ? `治安悪化による維持費や評判低下に伴う負担（不足 ${dayReport?.bankruptShortfall ?? 0}G）を賄えず、ギルドの運転資金が底を突きました。`
-                : '全滅や待機限界による離脱で全てのパーティーを失い、ギルドは閉鎖を余儀なくされました。'}
+              {gameOverReason === 'town_collapsed'
+                ? '討伐目標の放置や敗退を重ねて街の防衛力を維持できなくなり（発展度枯渇またはLv.1への転落）、ギルド拠点は崩壊しました。'
+                : gameOverReason === 'bankrupt'
+                  ? `治安悪化による維持費や評判低下に伴う負担（不足 ${dayReport?.bankruptShortfall ?? 0}G）を賄えず、ギルドの運転資金が底を突きました。`
+                  : '全滅や待機限界による離脱で全てのパーティーを失い、ギルドは閉鎖を余儀なくされました。'}
             </p>
             <div className="mt-5 grid grid-cols-2 gap-3 rounded-lg border border-[#3A2E24] bg-[#19130F] p-3 font-mono-tabular text-xs">
               <div>
-                <p className="text-[#9E8C77]">到達街ランク</p>
+                <p className="text-[#9E8C77]">最高到達ランク</p>
                 <p className="mt-0.5 text-base font-bold text-white">
-                  Lv.{townLevel}
+                  Lv.{Math.max(townLevel, highestTownLevel)}
                 </p>
               </div>
               <div>
@@ -2517,11 +2673,11 @@ export default function App() {
             <div className="mt-6 flex justify-center">
               <button
                 type="button"
-                onClick={startNewGame}
+                onClick={() => returnToTitleMenu(true)}
                 className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg bg-amber-600 px-6 text-sm font-semibold text-white hover:bg-amber-500 sm:h-11 sm:min-h-0 sm:w-auto whitespace-nowrap shrink-0"
               >
                 <RotateCcw size={15} aria-hidden="true" />
-                <span>もう一度遊ぶ</span>
+                <span>トップ画面へ戻る</span>
               </button>
             </div>
           </div>

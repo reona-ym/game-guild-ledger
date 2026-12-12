@@ -176,6 +176,8 @@ export interface EnemyRaidEvent {
   reason: 'ignored' | 'failed';
   prosperityLost: number;
   townLevelDropped: boolean;
+  consecutiveDays?: number;
+  multiplier?: number;
 }
 
 export interface DayReport {
@@ -195,10 +197,13 @@ export interface DayReport {
   securityUpkeepGold?: number;
   reputationPenaltyGold?: number;
   rankUpGoldBonus?: number;
+  rankUpProsperityBonus?: number;
   bankrupt?: boolean;
   bankruptShortfall?: number;
+  townCollapsed?: boolean;
   townLevelBefore: number;
   townLevelAfter: number;
+  highestTownLevelAfter?: number;
   freeTicketsGained: number;
   reputationBefore: number;
   reputationAfter: number;

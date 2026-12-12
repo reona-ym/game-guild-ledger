@@ -16,6 +16,7 @@ export interface TownRankUpEvent {
   toLevel: number;
   gainedTickets: number;
   gainedGoldBonus?: number;
+  gainedProsperityBonus?: number;
 }
 
 interface TownRankUpModalProps {
@@ -141,6 +142,14 @@ export function TownRankUpModal({
                 <Coins size={14} className="shrink-0" aria-hidden="true" />
                 <span>
                   発展祝金として +{event.gainedGoldBonus} G をギルドへ支給！
+                </span>
+              </p>
+            )}
+            {(event.gainedProsperityBonus ?? 0) > 0 && (
+              <p className="flex items-center gap-1.5 font-semibold text-emerald-300">
+                <Sparkles size={14} className="shrink-0" aria-hidden="true" />
+                <span>
+                  発展記念の基盤整備として街の発展度 +{event.gainedProsperityBonus} を獲得！
                 </span>
               </p>
             )}

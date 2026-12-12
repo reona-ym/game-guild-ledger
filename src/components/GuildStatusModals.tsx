@@ -561,6 +561,7 @@ interface ReputationModalProps {
   reputation: number;
   threat: number;
   townLevel: number;
+  highestTownLevel?: number;
   freeTickets: number;
   parties: AdventurerParty[];
   onOpenScout: () => void;
@@ -574,6 +575,7 @@ export function ReputationModal({
   reputation,
   threat,
   townLevel,
+  highestTownLevel,
   freeTickets,
   parties,
   onOpenScout,
@@ -581,9 +583,10 @@ export function ReputationModal({
 }: ReputationModalProps) {
   if (!isOpen) return null;
 
+  const effectivePenaltyLevel = Math.max(townLevel, highestTownLevel ?? townLevel);
   const repRank = getReputationRank(reputation);
-  const threatStage = getThreatStage(threat, townLevel);
-  const repPenaltyGold = getReputationPenaltyGold(reputation, townLevel);
+  const threatStage = getThreatStage(threat, effectivePenaltyLevel);
+  const repPenaltyGold = getReputationPenaltyGold(reputation, effectivePenaltyLevel);
 
   return (
     <div
@@ -653,6 +656,11 @@ export function ReputationModal({
                 {repPenaltyGold > 0 && (
                   <p className="text-rose-200">
                     低評判（{reputation}）により、毎晩の信用保証・違約金として {repPenaltyGold}G が徴収されます。支払不能になるとギルドは破産します。
+                  </p>
+                )}
+                {effectivePenaltyLevel > townLevel && (
+                  <p className="text-amber-200/90">
+                    ※ 過去に街Lv.{effectivePenaltyLevel}へ到達した規模に基づき、維持負担はLv.{effectivePenaltyLevel}基準で継続算定されています。
                   </p>
                 )}
               </div>

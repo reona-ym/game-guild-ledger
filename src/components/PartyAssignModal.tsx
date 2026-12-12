@@ -7,6 +7,7 @@ import {
   Crown,
   HeartPulse,
   Info,
+  RotateCcw,
   ShieldAlert,
   Sparkles,
   Users,
@@ -34,6 +35,7 @@ interface PartyAssignModalProps {
   healCost: number;
   onAssignQuest: (partyId: string) => void;
   onDiscardQuest: (partyId: string, questId: string) => void;
+  onClearAllAssignments?: () => void;
   onSupportPatience: (partyId: string) => void;
   onHealInjury: (partyId: string) => void;
   onOpenPartyDetail: (partyId: string) => void;
@@ -51,6 +53,7 @@ export function PartyAssignModal({
   healCost,
   onAssignQuest,
   onDiscardQuest,
+  onClearAllAssignments,
   onSupportPatience,
   onHealInjury,
   onOpenPartyDetail,
@@ -190,11 +193,24 @@ export function PartyAssignModal({
         <div className="flex-1 space-y-3 overflow-y-auto overscroll-contain p-3.5 pb-[max(1rem,env(safe-area-inset-bottom))] desk-scroll sm:space-y-4 sm:p-5">
           {/* TOP: Fanned Party Deck */}
           <section aria-label="契約パーティー選択">
-            <div className="mb-1 flex items-center justify-between text-xs text-[#BBA993]">
+            <div className="mb-1 flex flex-wrap items-center justify-between gap-2 text-xs text-[#BBA993]">
               <span>契約パーティー（{parties.length}組）</span>
-              <span className="text-[11px] text-[#9E8C77]">
-                カードをタップして詳細・割り振り
-              </span>
+              <div className="flex items-center gap-2">
+                {onClearAllAssignments &&
+                  Object.values(partyAssignments).some((l) => l.length > 0) && (
+                    <button
+                      type="button"
+                      onClick={onClearAllAssignments}
+                      className="inline-flex min-h-[32px] items-center gap-1 rounded border border-[#4A3B2F] bg-[#19130F] px-2.5 text-[11px] font-medium text-[#E5D7C6] transition-colors hover:border-amber-500/60 hover:text-amber-200 whitespace-nowrap shrink-0"
+                    >
+                      <RotateCcw size={11} aria-hidden="true" />
+                      <span>すべて戻す</span>
+                    </button>
+                  )}
+                <span className="text-[11px] text-[#9E8C77]">
+                  カードをタップして詳細・割り振り
+                </span>
+              </div>
             </div>
             <PartyFanDeck
               parties={parties}

@@ -83,6 +83,8 @@ export const RECEPTIONIST_DIARY_LOGS: string[] = [
   '帳簿のインクを乾かしながら、明日の朝に届くはずの新しい依頼束に思いを巡らせる。どのパーティーにどの仕事を託すべきか、受付の腕の見せ所だ。',
 ];
 
+export const TOWN_RANK_UP_PROSPERITY_BONUS = 200;
+
 export const TOWN_STAGES: TownStageInfo[] = [
   {
     level: 1,
@@ -101,48 +103,48 @@ export const TOWN_STAGES: TownStageInfo[] = [
     title: '活気ある宿場町',
     subtitle: '商隊と鍛冶屋が集い、依頼の数も増え始めた',
     minProsperity: 120,
-    nextProsperity: 900,
+    nextProsperity: 1100,
     maxQuestDifficulty: 3,
     partyCap: 3,
     rankUpGoldBonus: 0,
     imagePath: '/src/assets/images/village_stage_two_1796436749858.jpg',
-    unlockNote: '★3の中級依頼が解禁 · 無料招待枠+1（登録上限 3組）',
+    unlockNote: '★3の中級依頼・自動割り振りが解禁 · 発展+200 · 無料招待枠+1（上限3組）',
   },
   {
     level: 3,
     title: '交易の拠点都市',
     subtitle: '石畳の広場が賑わい、治安と評判の管理が問われ始める街',
-    minProsperity: 900,
-    nextProsperity: 4200,
+    minProsperity: 1100,
+    nextProsperity: 4600,
     maxQuestDifficulty: 4,
     partyCap: 3,
     rankUpGoldBonus: 180,
     imagePath: '/src/assets/images/village_stage_two_1796436749858.jpg',
-    unlockNote: '★4の上級依頼が解禁 · 発展祝金 +180G（治安悪化時の負担増）',
+    unlockNote: '★4の上級依頼が解禁 · 発展+200 · 発展祝金 +180G（治安悪化時の負担増）',
   },
   {
     level: 4,
     title: '城壁の要塞都市',
     subtitle: '魔物討伐の要衝として王国からも注目される街',
-    minProsperity: 4200,
-    nextProsperity: 13500,
+    minProsperity: 4600,
+    nextProsperity: 14100,
     maxQuestDifficulty: 5,
     partyCap: 3,
     rankUpGoldBonus: 320,
     imagePath: '/src/assets/images/village_stage_three_1796436750354.jpg',
-    unlockNote: '★5の難関依頼が解禁 · 発展祝金 +320G（登録上限 3組）',
+    unlockNote: '★5の難関依頼が解禁 · 発展+200 · 発展祝金 +320G（登録上限 3組）',
   },
   {
     level: 5,
     title: '王都級ギルド都市',
     subtitle: '数多の英雄が集う、大陸随一の冒険者ギルド',
-    minProsperity: 13500,
+    minProsperity: 14100,
     nextProsperity: null,
     maxQuestDifficulty: 5,
     partyCap: 3,
     rankUpGoldBonus: 550,
     imagePath: '/src/assets/images/village_stage_three_1796436750354.jpg',
-    unlockNote: '街の発展目標達成 · 発展祝金 +550G（登録上限 3組）',
+    unlockNote: '街の発展目標達成 · 発展+200 · 発展祝金 +550G（登録上限 3組）',
   },
 ];
 

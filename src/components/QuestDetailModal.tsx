@@ -18,6 +18,7 @@ import {
   QUEST_CATEGORY_META,
 } from '../data/guildData';
 import { Quest } from '../types/game';
+import { getBossRaidDamageForQuest } from '../utils/gameLogic';
 import { DifficultyStars, ElementSymbol } from './AttributeIcon';
 
 interface QuestDetailModalProps {
@@ -74,20 +75,25 @@ export function QuestDetailModal({
         <div className="flex-1 overflow-y-auto overscroll-contain p-3.5 pb-[max(1rem,env(safe-area-inset-bottom))] desk-scroll sm:p-5">
           <div className="parchment-sheet rounded-xl border border-[#C6B193] p-4 shadow-lg sm:p-6">
             <div className="space-y-3 sm:space-y-4">
-              {quest.isBoss && (
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-red-700/60 bg-red-900/15 px-3 py-2 text-xs font-semibold text-red-950">
-                  <span className="inline-flex items-center gap-1.5">
-                    <Swords size={14} className="text-red-700" aria-hidden="true" />
-                    <span>
-                      【最重要・必須】{quest.scenarioStepLabel ?? '討伐目標（ボス）'}
-                      {quest.bossTargetLevel ? ` · 推奨Lv.${quest.bossTargetLevel}` : ''}
+              {quest.isBoss && (() => {
+                const raid = getBossRaidDamageForQuest(quest);
+                return (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-red-700/60 bg-red-900/15 px-3 py-2 text-xs font-semibold text-red-950">
+                    <span className="inline-flex items-center gap-1.5">
+                      <Swords size={14} className="text-red-700" aria-hidden="true" />
+                      <span>
+                        【最重要・必須】{quest.scenarioStepLabel ?? '討伐目標（ボス）'}
+                        {quest.bossTargetLevel ? ` · 推奨Lv.${quest.bossTargetLevel}` : ''}
+                      </span>
                     </span>
-                  </span>
-                  <span className="font-mono-tabular font-normal text-red-950">
-                    放置・失敗で街発展 -{quest.bossTownDamage ?? 150}＆脅威+12%
-                  </span>
-                </div>
-              )}
+                    <span className="font-mono-tabular font-normal text-red-950">
+                      放置・失敗で街発展 -{raid.damage}
+                      {raid.days >= 2 ? `（連日${raid.days}日目 · ${raid.multiplier}倍）` : ''}
+                      ＆脅威+{raid.threatAdded}%
+                    </span>
+                  </div>
+                );
+              })()}
 
               {quest.isScenario && !quest.isBoss && (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-emerald-700/50 bg-emerald-900/10 px-3 py-2 text-xs font-semibold text-emerald-950">

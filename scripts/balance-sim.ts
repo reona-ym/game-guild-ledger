@@ -2,9 +2,12 @@ import {
   createStarterParties,
   DEVELOPMENT_SECTOR_META,
   getRequiredReputationForLevel,
+  TOWN_RANK_UP_PROSPERITY_BONUS,
   TOWN_STAGES,
 } from '../src/data/guildData';
 import {
+  addProsperityToDevelopment,
+  autoAssignQuests,
   evaluateSynthesizedQuests,
   generateDailyQuestHand,
   generateScoutCandidates,
@@ -25,7 +28,7 @@ import {
   TownDevelopment,
 } from '../src/types/game';
 
-type Policy = 'synth65' | 'safe90' | 'single' | 'neglect';
+type Policy = 'synth65' | 'safe90' | 'single' | 'neglect' | 'auto80';
 
 interface RunResult {
   townLevelDays: Record<number, number | null>;
@@ -38,6 +41,7 @@ interface RunResult {
   replacementsDone: number;
   endedEarly: boolean;
   endedBankrupt: boolean;
+  endedCollapsed: boolean;
   reachedTown5: boolean;
   lastDay: number;
 }
@@ -113,6 +117,19 @@ function assignQuests(
   const bundleSizes: number[] = [];
 
   if (readyParties.length === 0 || hand.length === 0) {
+    return { assignments, successRates, bundleSizes };
+  }
+
+  if (policy === 'auto80') {
+    const auto = autoAssignQuests(parties, hand, {}, 80);
+    for (const party of readyParties) {
+      const list = auto.nextAssignments[party.id];
+      if (!list || list.length === 0) continue;
+      assignments[party.id] = list;
+      const evalRes = evaluateSynthesizedQuests(list, party);
+      successRates.push(evalRes.successRate);
+      bundleSizes.push(list.length);
+    }
     return { assignments, successRates, bundleSizes };
   }
 
@@ -371,11 +388,19 @@ function tryHealingAndInvesting(state: SimulationState, policy: Policy) {
       if (newLv > state.townLevel) {
         let gainedTickets = 0;
         let gainedGold = 0;
+        let gainedProsperity = 0;
         for (let lv = state.highestTownLevel + 1; lv <= newLv; lv += 1) {
           const prevS = getTownStage(lv - 1);
           const nextS = getTownStage(lv);
           if (nextS.partyCap > prevS.partyCap) gainedTickets += 1;
           gainedGold += nextS.rankUpGoldBonus;
+          gainedProsperity += TOWN_RANK_UP_PROSPERITY_BONUS;
+        }
+        if (gainedProsperity > 0) {
+          state.development = addProsperityToDevelopment(
+            state.development,
+            gainedProsperity
+          );
         }
         state.gold += gainedGold;
         state.townLevel = newLv;
@@ -446,6 +471,7 @@ function simulateRun(policy: Policy): RunResult {
   const allBundleSizes: number[] = [];
   let endedEarly = false;
   let endedBankrupt = false;
+  let endedCollapsed = false;
 
   while (state.day <= MAX_DAYS) {
     tryHealingAndInvesting(state, policy);
@@ -547,9 +573,14 @@ function simulateRun(policy: Policy): RunResult {
       break;
     }
 
-    if (state.parties.length === 0 || result.report.bankrupt) {
+    if (
+      state.parties.length === 0 ||
+      result.report.bankrupt ||
+      result.report.townCollapsed
+    ) {
       endedEarly = true;
       endedBankrupt = Boolean(result.report.bankrupt);
+      endedCollapsed = Boolean(result.report.townCollapsed);
       break;
     }
 
@@ -573,6 +604,7 @@ function simulateRun(policy: Policy): RunResult {
     replacementsDone: state.replacementsDone,
     endedEarly,
     endedBankrupt,
+    endedCollapsed,
     reachedTown5: townLevelDays[5] !== null,
     lastDay: Math.min(state.day, MAX_DAYS),
   };
@@ -651,6 +683,8 @@ function printSection(title: string, results: RunResult[]) {
   console.log(
     `Ended early: ${results.filter((r) => r.endedEarly).length}/${results.length} (Bankrupt: ${
       results.filter((r) => r.endedBankrupt).length
+    }/${results.length}, Collapsed: ${
+      results.filter((r) => r.endedCollapsed).length
     }/${results.length})`
   );
 }
@@ -660,16 +694,19 @@ const synth65Results: RunResult[] = [];
 const safe90Results: RunResult[] = [];
 const singleResults: RunResult[] = [];
 const neglectResults: RunResult[] = [];
+const auto80Results: RunResult[] = [];
 
 for (let i = 0; i < runs; i += 1) {
   synth65Results.push(simulateSeededRun('synth65', 1000 + i));
   safe90Results.push(simulateSeededRun('safe90', 200000 + i));
   singleResults.push(simulateSeededRun('single', 500000 + i));
   neglectResults.push(simulateSeededRun('neglect', 700000 + i));
+  auto80Results.push(simulateSeededRun('auto80', 900000 + i));
 }
 
 printSection('60-70% Synthesis (max 3 parties + keep Hero + replace others)', synth65Results);
 printSection('Safe 90%+ Synthesis', safe90Results);
+printSection('Auto-Assign ~80% Only (no manual intervention)', auto80Results);
 printSection('Single-quest-only', singleResults);
 printSection('Neglect Trouble / No Replace (softlock test)', neglectResults);
 
@@ -683,8 +720,14 @@ const earlyRate =
   synth65Results.filter((r) => r.endedEarly).length / synth65Results.length;
 const neglectBankruptRate =
   neglectResults.filter((r) => r.endedBankrupt).length / neglectResults.length;
+const auto80Lv2 = summarize(
+  auto80Results.map((r) => r.townLevelDays[2] ?? MAX_DAYS + 1)
+);
+const auto80FailRate =
+  auto80Results.filter((r) => r.endedEarly || r.campaignClearDay === null).length /
+  auto80Results.length;
 
-console.log('\nTarget checks (synth65 & neglect):');
+console.log('\nTarget checks (synth65 & auto80 & neglect):');
 console.log(
   `${synthLv2.median <= 4 ? 'PASS' : 'FAIL'} Town Lv.2 fast reach (<= 4d): ${synthLv2.median.toFixed(1)}d`
 );
@@ -696,4 +739,7 @@ console.log(
 );
 console.log(
   `${neglectBankruptRate > 0 ? 'PASS' : 'INFO'} Neglect bankruptcy triggered: ${(neglectBankruptRate * 100).toFixed(1)}%`
+);
+console.log(
+  `${auto80Lv2.median <= 4 ? 'PASS' : 'FAIL'} Auto80 reaches Lv.2 easily (${auto80Lv2.median.toFixed(1)}d) while Lv.3+ needs manual (${(auto80FailRate * 100).toFixed(1)}% uncleared/lost on auto-only)`
 );

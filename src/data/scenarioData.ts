@@ -628,6 +628,7 @@ export function buildScenarioQuest(
     rewardProsperity: tpl.rewardProsperity,
     rewardExp: tpl.rewardExp,
     isPersistent: true,
+    boardDaysStayed: 1,
     isTrouble: false,
     isScenario: true,
     scenarioChapter: tpl.scenarioChapter,

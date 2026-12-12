@@ -12,8 +12,14 @@ export type ResumableGameState =
   | 'SUNRISE'
   | 'VICTORY';
 
+export const APP_SEMVER = '0.2.1';
+export const APP_VERSION = `V${APP_SEMVER}`;
+// 0.2 以下のセーブデータは「つづきから」無効（非互換な変更を加えた場合のみ引き上げる）
+export const MIN_COMPATIBLE_SAVE_VERSION = '0.2.1';
+
 export interface SavedGameData {
   version: 1;
+  appVersion?: string;
   savedAt: number;
   resumeState: ResumableGameState;
   day: number;
@@ -60,6 +66,30 @@ function isValidDevelopment(value: unknown): value is TownDevelopment {
   );
 }
 
+function parseSemverParts(version: string): [number, number, number] | null {
+  const normalized = version.trim().replace(/^v/i, '');
+  if (!/^\d+(\.\d+){0,2}$/.test(normalized)) return null;
+  const [major = 0, minor = 0, patch = 0] = normalized
+    .split('.')
+    .map((n) => Number(n));
+  return [major, minor, patch];
+}
+
+function compareSemver(a: string, b: string): number {
+  const pa = parseSemverParts(a);
+  const pb = parseSemverParts(b);
+  if (!pa || !pb) return -1;
+  for (let i = 0; i < 3; i += 1) {
+    if (pa[i] !== pb[i]) return pa[i] - pb[i];
+  }
+  return 0;
+}
+
+function isCompatibleSaveAppVersion(appVersion: unknown): boolean {
+  if (typeof appVersion !== 'string') return false;
+  return compareSemver(appVersion, MIN_COMPATIBLE_SAVE_VERSION) >= 0;
+}
+
 export function loadSavedGame(): SavedGameData | null {
   if (typeof window === 'undefined') return null;
   try {
@@ -67,7 +97,10 @@ export function loadSavedGame(): SavedGameData | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<SavedGameData> | null;
     if (!parsed || typeof parsed !== 'object') return null;
-    if (parsed.version !== 1) return null;
+    if (parsed.version !== 1 || !isCompatibleSaveAppVersion(parsed.appVersion)) {
+      clearSavedGame();
+      return null;
+    }
     if (
       typeof parsed.resumeState !== 'string' ||
       !VALID_RESUME_STATES.has(parsed.resumeState as ResumableGameState)
@@ -136,6 +169,7 @@ export function loadSavedGame(): SavedGameData | null {
 
     return {
       version: 1,
+      appVersion: parsed.appVersion,
       savedAt: typeof parsed.savedAt === 'number' ? parsed.savedAt : Date.now(),
       resumeState: parsed.resumeState as ResumableGameState,
       day: parsed.day,
@@ -185,7 +219,11 @@ export function loadSavedGame(): SavedGameData | null {
 export function saveGame(data: SavedGameData): void {
   if (typeof window === 'undefined') return;
   try {
-    window.localStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(data));
+    const payload: SavedGameData = {
+      ...data,
+      appVersion: data.appVersion ?? APP_SEMVER,
+    };
+    window.localStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(payload));
   } catch {
     // Ignore storage quota / privacy mode errors
   }

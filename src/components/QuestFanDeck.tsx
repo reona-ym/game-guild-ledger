@@ -267,7 +267,9 @@ export function QuestFanDeck({
                         }`}
                       >
                         {q.isBoss
-                          ? 'ボス'
+                          ? (q.boardDaysStayed ?? 1) >= 2
+                            ? `激化${q.boardDaysStayed}`
+                            : 'ボス'
                           : q.isScenario
                             ? '必須'
                             : isEscalating
@@ -314,7 +316,9 @@ export function QuestFanDeck({
                       }`}
                     >
                       {q.isBoss
-                        ? 'ボス'
+                        ? (q.boardDaysStayed ?? 1) >= 2
+                          ? `激化${q.boardDaysStayed}日目`
+                          : 'ボス'
                         : q.isScenario
                           ? '必須'
                           : isEscalating

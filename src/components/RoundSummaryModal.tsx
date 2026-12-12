@@ -46,7 +46,10 @@ export function RoundSummaryModal({ report, onProceed }: RoundSummaryModalProps)
   const leveledTown = report.townLevelAfter > report.townLevelBefore;
   const droppedTown = report.townLevelAfter < report.townLevelBefore;
   const newStage = getTownStage(report.townLevelAfter);
-  const threatStage = getThreatStage(report.threatAfter, report.townLevelBefore);
+  const threatStage = getThreatStage(
+    report.threatAfter,
+    report.highestTownLevelAfter ?? report.townLevelBefore
+  );
   const netProsperity =
     report.totalProsperityDelta - (report.totalProsperityLost ?? 0);
   const nothingHappened =
@@ -146,6 +149,11 @@ export function RoundSummaryModal({ report, onProceed }: RoundSummaryModalProps)
                       </span>
                     </p>
                   )}
+                  {(report.rankUpProsperityBonus ?? 0) > 0 && (
+                    <p className="pt-1 text-xs font-semibold text-emerald-300">
+                      発展記念の基盤整備として街の発展度 +{report.rankUpProsperityBonus} を獲得しました！
+                    </p>
+                  )}
                   {(report.rankUpGoldBonus ?? 0) > 0 && (
                     <p className="pt-1 text-xs font-semibold text-amber-300">
                       発展祝金として +{report.rankUpGoldBonus} G を獲得しました！
@@ -166,12 +174,27 @@ export function RoundSummaryModal({ report, onProceed }: RoundSummaryModalProps)
                   </p>
                   {report.enemyRaidEvents!.map((ev, idx) => (
                     <p key={idx} className="text-xs text-red-100/90">
-                      「{ev.enemyTitle}」を{ev.reason === 'ignored' ? '迎撃せず放置した' : '討伐しきれなかった'}ため、街の発展度が <strong className="font-mono-tabular text-red-300">-{ev.prosperityLost}</strong> 失われました。
+                      「{ev.enemyTitle}」を{ev.reason === 'ignored' ? '迎撃せず放置した' : '討伐しきれなかった'}
+                      {(ev.consecutiveDays ?? 1) >= 2
+                        ? `（連日${ev.consecutiveDays}日目・被害${ev.multiplier ?? 1}倍）`
+                        : ''}
+                      ため、街の発展度が <strong className="font-mono-tabular text-red-300">-{ev.prosperityLost}</strong> 失われました。
                     </p>
                   ))}
                   {droppedTown && (
                     <p className="text-xs font-bold text-rose-300">
                       街ランクが Lv.{report.townLevelBefore} → Lv.{report.townLevelAfter}「{newStage.title}」へ低下しました！
+                    </p>
+                  )}
+                  {report.townCollapsed && (
+                    <p className="text-xs font-bold text-rose-200">
+                      {report.townLevelAfter < 2 &&
+                      Math.max(
+                        report.townLevelBefore,
+                        report.highestTownLevelAfter ?? report.townLevelBefore
+                      ) >= 2
+                        ? '【防衛崩壊】街ランクがLv.1へ転落し、街の防衛が崩壊しました！'
+                        : '【防衛崩壊】街の発展度が0となり、街の防衛が崩壊しました！'}
                     </p>
                   )}
                 </div>
