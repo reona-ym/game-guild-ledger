@@ -1,0 +1,268 @@
+import {
+  AlertTriangle,
+  CalendarDays,
+  Compass,
+  Crown,
+  Flag,
+  Flame,
+  RefreshCw,
+  Repeat,
+  Swords,
+  Users,
+} from 'lucide-react';
+import {
+  DEVELOPMENT_SECTOR_META,
+  ELEMENT_INFO,
+  QUEST_CATEGORY_META,
+} from '../../data/guildData';
+import { Quest } from '../../types/game';
+import { getBossRaidDamageForQuest } from '../../utils/gameLogic';
+import { DifficultyStars, ElementSymbol } from '../AttributeIcon';
+
+interface QuestParchmentProps {
+  quest: Quest;
+  gold: number;
+  swapCost: number;
+  dailySwapCount: number;
+  onOpenAssign: () => void;
+  onSwapQuest: () => void;
+  className?: string;
+}
+
+export function QuestParchment({
+  quest,
+  gold,
+  swapCost,
+  dailySwapCount,
+  onOpenAssign,
+  onSwapQuest,
+  className = '',
+}: QuestParchmentProps) {
+  return (
+    <div
+      className={`parchment-sheet mx-auto flex w-full max-w-2xl flex-col justify-between rounded-xl border border-[#c6b193] p-5 shadow-xl ${className}`}
+    >
+      <div className="space-y-4">
+        {quest.isBoss &&
+          (() => {
+            const raid = getBossRaidDamageForQuest(quest);
+            return (
+              <div className="flex items-center justify-between gap-2 rounded-md border border-red-700/60 bg-red-900/15 px-3 py-2 text-xs font-semibold text-red-950">
+                <span className="inline-flex items-center gap-1.5">
+                  <Swords size={14} className="text-red-700" aria-hidden="true" />
+                  <span>
+                    {quest.scenarioStepLabel ?? '討伐目標（ボス）'}
+                    {quest.bossTargetLevel ? ` · 推奨Lv.${quest.bossTargetLevel}` : ''}
+                  </span>
+                </span>
+                <span className="font-mono-tabular font-normal text-red-950">
+                  放置・失敗で街発展 -{raid.damage}
+                  {raid.days >= 2 ? `（連日${raid.days}日目 · ${raid.multiplier}倍）` : ''}
+                  ＆脅威+{raid.threatAdded}%
+                </span>
+              </div>
+            );
+          })()}
+
+        {quest.isScenario && !quest.isBoss && (
+          <div className="flex items-center justify-between gap-2 rounded-md border border-emerald-700/50 bg-emerald-900/10 px-3 py-2 text-xs font-semibold text-emerald-950">
+            <span className="inline-flex items-center gap-1.5">
+              <Flag size={14} className="text-emerald-700" aria-hidden="true" />
+              <span>{quest.scenarioStepLabel ?? '連続任務'}</span>
+            </span>
+            <span className="font-normal text-emerald-950/90">
+              達成で章の討伐目標へ近づきます
+            </span>
+          </div>
+        )}
+
+        {!quest.isScenario &&
+          quest.isPersistent &&
+          (() => {
+            const sector = quest.persistenceSector ?? QUEST_CATEGORY_META[quest.category].sector;
+            const sectorMeta = DEVELOPMENT_SECTOR_META[sector];
+            const kind = quest.persistenceKind ?? 'patron';
+            const bannerStyle =
+              kind === 'escalating'
+                ? 'border-rose-700/55 bg-rose-900/15 text-rose-950'
+                : kind === 'recurring'
+                  ? 'border-sky-700/45 bg-sky-900/10 text-sky-950'
+                  : 'border-purple-700/45 bg-purple-900/10 text-purple-950';
+            const reasonText =
+              quest.persistenceReason ??
+              (kind === 'escalating'
+                ? sectorMeta.escalatingReason
+                : kind === 'recurring'
+                  ? sectorMeta.recurringReason
+                  : sectorMeta.patronReason);
+            return (
+              <div className={`space-y-1 rounded-md border px-3 py-2 text-xs ${bannerStyle}`}>
+                <div className="flex items-center justify-between gap-2 font-semibold">
+                  <span className="inline-flex items-center gap-1.5">
+                    {kind === 'escalating' ? (
+                      <Flame size={14} className="text-rose-700" aria-hidden="true" />
+                    ) : kind === 'recurring' ? (
+                      <Repeat size={14} className="text-sky-700" aria-hidden="true" />
+                    ) : (
+                      <Crown size={14} className="text-purple-700" aria-hidden="true" />
+                    )}
+                    <span>
+                      {kind === 'escalating'
+                        ? `放置悪化 · ${quest.boardDaysStayed ?? 1}日目（${sectorMeta.label}）`
+                        : kind === 'recurring'
+                          ? `連日再掲 · ${quest.boardDaysStayed ?? 1}/${quest.maxBoardDays ?? 3}日目（${sectorMeta.label}）`
+                          : `有力者からの依頼（${sectorMeta.label}）`}
+                    </span>
+                  </span>
+                  <span className="font-mono-tabular font-normal opacity-90">
+                    {kind === 'escalating'
+                      ? `放置で脅威度+${3 + Math.min(4, quest.boardDaysStayed ?? 1)}% · 発展-2`
+                      : kind === 'recurring'
+                        ? `最大${quest.maxBoardDays ?? 3}日間掲示`
+                        : '完了・差替まで継続'}
+                  </span>
+                </div>
+                <p className="text-[11px] leading-snug opacity-90">{reasonText}</p>
+              </div>
+            );
+          })()}
+
+        {quest.isTrouble && (
+          <div className="flex items-center justify-between gap-2 rounded-md border border-orange-700/50 bg-orange-900/15 px-3 py-2 text-xs font-semibold text-orange-950">
+            <span className="inline-flex items-center gap-1.5">
+              <AlertTriangle size={14} className="text-orange-700" aria-hidden="true" />
+              <span>町の厄介ごと</span>
+            </span>
+            <span className="font-mono-tabular font-normal text-orange-950">
+              放置・失敗で脅威度 +{quest.troubleThreatValue ?? 14}%
+            </span>
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[#5e4d3e]">
+          <span className="inline-flex items-center gap-1.5 font-semibold text-[#3b2c20]">
+            単体難易度{' '}
+            <DifficultyStars difficulty={quest.difficulty} variant="parchment" />
+          </span>
+          <span aria-hidden="true">·</span>
+          <span className="font-semibold text-[#4a3828]">
+            {QUEST_CATEGORY_META[quest.category].label}
+          </span>
+          <span aria-hidden="true">·</span>
+          <span className="inline-flex items-center gap-1 font-mono-tabular font-semibold text-[#3b2c20]">
+            <CalendarDays size={13} aria-hidden="true" />
+            <span>所要 {quest.durationDays}日</span>
+          </span>
+          <span aria-hidden="true">·</span>
+          <span>依頼主: {quest.client}</span>
+        </div>
+
+        <div>
+          <p className="text-xs text-[#6b5847]">現場: {quest.location}</p>
+          <h2 className="mt-1 font-display text-2xl font-bold leading-snug text-[#1e1610] [text-wrap:balance]">
+            {quest.title}
+          </h2>
+        </div>
+
+        <p className="text-sm leading-relaxed text-[#33271d]">{quest.description}</p>
+
+        <div className="rounded-lg border border-[#cbb89c] bg-[#ede2ce]/80 p-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#4a3828]">
+              <Compass size={14} aria-hidden="true" />
+              <span>現地の調査メモ</span>
+            </span>
+            <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#2e2218]">
+              向いている性格:{' '}
+              <ElementSymbol element={quest.weakness} size={14} variant="parchment" />
+            </span>
+          </div>
+          <p className="mt-1.5 text-xs leading-relaxed text-[#463628]">
+            {quest.hint}（{ELEMENT_INFO[quest.weakness].specialty}）
+          </p>
+          {(() => {
+            const primarySector = QUEST_CATEGORY_META[quest.category].sector;
+            const meta = DEVELOPMENT_SECTOR_META[primarySector];
+            const boostMeta = DEVELOPMENT_SECTOR_META[meta.rippleBoostSector];
+            const strainMeta = DEVELOPMENT_SECTOR_META[meta.rippleStrainSector];
+            return (
+              <p className="mt-1.5 border-t border-[#d3c2a8]/80 pt-1.5 text-[11px] text-[#5e4d3e]">
+                発展波及: <strong className="text-[#2e2218]">{meta.label}++</strong>
+                {' · '}
+                <span className="text-emerald-800">{boostMeta.label}+</span>
+                {' · '}
+                <span className="text-rose-800">{strainMeta.label}-</span>
+              </p>
+            );
+          })()}
+        </div>
+
+        <div className="grid grid-cols-3 gap-3 border-y border-[#d3c2a8] py-3 text-center">
+          <div>
+            <p className="text-[11px] text-[#6b5847]">ギルドの取り分</p>
+            <p className="font-mono-tabular text-base font-bold text-[#2b1f16]">
+              +{quest.rewardGold} G
+            </p>
+          </div>
+          <div className="border-x border-[#d3c2a8]">
+            <p className="text-[11px] text-[#6b5847]">街の発展度</p>
+            <p className="font-mono-tabular text-base font-bold text-[#2b1f16]">
+              +{quest.rewardProsperity}
+            </p>
+          </div>
+          <div>
+            <p className="text-[11px] text-[#6b5847]">基本経験値</p>
+            <p className="font-mono-tabular text-base font-bold text-[#2b1f16]">
+              +{quest.rewardExp} EXP
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <div className="mt-4 space-y-2.5 border-t border-[#d3c2a8] pt-3">
+        <p className="text-xs text-[#5e4d3e]">
+          {quest.isBoss
+            ? '討伐目標のボスは単独パーティーでのみ出撃でき、放置や失敗で街の発展が損なわれます'
+            : quest.isScenario
+              ? 'シナリオの連続任務は差し替えできません。達成して次の目標を解放しましょう'
+              : quest.isTrouble
+                ? '契約パーティーへ割り振るか、高額なもみ消し費で別件へ差し替えられます'
+                : quest.isPersistent
+                  ? 'この依頼は翌日へ残ります。契約パーティーへ任せるか、「他の依頼を探す」（同日内は段階値上げ）で差し替えられます'
+                  : '契約パーティーへ依頼するか、資金を払って別の依頼書と入れ替えられます（同日内の差替は回数ごとに値上がりします）'}
+        </p>
+        <div className="flex flex-col gap-2">
+          <button
+            type="button"
+            onClick={onOpenAssign}
+            className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-brass px-4 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-brass-soft whitespace-nowrap"
+          >
+            <Users size={16} aria-hidden="true" />
+            <span>契約パーティーに依頼する</span>
+          </button>
+          <button
+            type="button"
+            disabled={Boolean(quest.isScenario) || gold < swapCost}
+            onClick={onSwapQuest}
+            className={`inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-md border px-3 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45 whitespace-nowrap ${
+              quest.isTrouble
+                ? 'border-orange-700/70 bg-orange-900/15 text-orange-950 hover:bg-orange-900/25'
+                : 'border-[#9e876a] bg-[#ede2ce] text-[#2e2218] hover:bg-[#e2d2b7]'
+            }`}
+          >
+            <RefreshCw size={13} aria-hidden="true" />
+            <span>
+              {quest.isScenario
+                ? '重要任務のため差し替え不可'
+                : quest.isTrouble
+                  ? `もみ消し費で別件へ（${swapCost}G）`
+                  : dailySwapCount > 0
+                    ? `他の依頼を探す（${swapCost}G · 本日${dailySwapCount + 1}回目）`
+                    : `他の依頼を探す（${swapCost}G）`}
+            </span>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

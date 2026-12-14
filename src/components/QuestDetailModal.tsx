@@ -10,7 +10,6 @@ import {
   ScrollText,
   Swords,
   Users,
-  X,
 } from 'lucide-react';
 import {
   DEVELOPMENT_SECTOR_META,
@@ -20,6 +19,7 @@ import {
 import { Quest } from '../types/game';
 import { getBossRaidDamageForQuest } from '../utils/gameLogic';
 import { DifficultyStars, ElementSymbol } from './AttributeIcon';
+import { SheetFrame } from './game/SheetFrame';
 
 interface QuestDetailModalProps {
   quest: Quest | null;
@@ -45,35 +45,16 @@ export function QuestDetailModal({
   if (!isOpen || !quest) return null;
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-start justify-center overscroll-contain bg-black/80 p-0 backdrop-blur-xs sm:items-center sm:p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="quest-detail-modal-title"
+    <SheetFrame
+      open
+      onClose={onClose}
+      size="lg"
+      title="依頼書の詳細"
+      titleId="quest-detail-modal-title"
+      icon={<ScrollText size={19} className="shrink-0 text-amber-400" aria-hidden="true" />}
     >
-      <div className="flex h-dvh w-full max-w-xl flex-col overflow-hidden bg-[#211A15] text-[#F5EFE6] shadow-2xl sm:h-auto sm:max-h-[90dvh] sm:rounded-xl sm:border sm:border-[#4A3B2F]">
-        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[#3A2E24] px-4 py-3 sm:px-6 sm:py-4">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <ScrollText size={19} className="shrink-0 text-amber-400" aria-hidden="true" />
-            <h2
-              id="quest-detail-modal-title"
-              className="truncate font-display text-lg font-bold sm:text-xl"
-            >
-              依頼書の詳細
-            </h2>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#4A3B2F] px-3 text-xs font-medium text-[#E5D7C6] transition-colors hover:bg-[#31261E] sm:h-10 sm:text-sm whitespace-nowrap shrink-0"
-          >
-            <X size={15} aria-hidden="true" />
-            <span>閉じる</span>
-          </button>
-        </div>
-
-        <div className="flex-1 overflow-y-auto overscroll-contain p-3.5 pb-[max(1rem,env(safe-area-inset-bottom))] desk-scroll sm:p-5">
-          <div className="parchment-sheet rounded-xl border border-[#C6B193] p-4 shadow-lg sm:p-6">
+      <div className="p-3.5 sm:p-5">
+        <div className="parchment-sheet rounded-xl border border-[#C6B193] p-4 shadow-lg sm:p-6">
             <div className="space-y-3 sm:space-y-4">
               {quest.isBoss && (() => {
                 const raid = getBossRaidDamageForQuest(quest);
@@ -289,7 +270,6 @@ export function QuestDetailModal({
             </div>
           </div>
         </div>
-      </div>
-    </div>
+    </SheetFrame>
   );
 }

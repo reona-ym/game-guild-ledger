@@ -1,5 +1,22 @@
 @import "tailwindcss";
 
+@theme {
+  --color-frame: #16110e;
+  --color-panel: #1e1813;
+  --color-panel-raised: #241c16;
+  --color-line: #3b2f25;
+  --color-line-strong: #4a3b2f;
+  --color-brass: #d97706;
+  --color-brass-soft: #f59e0b;
+  --color-ink: #f5efe6;
+  --color-ink-muted: #bba993;
+  --color-parchment: #f6efe2;
+  --color-parchment-ink: #231b15;
+  --color-positive: #34d399;
+  --color-warning: #fb923c;
+  --color-danger: #f43f5e;
+}
+
 @layer base {
   :root {
     --font-display: "Shippori Mincho", Georgia, serif;
@@ -71,4 +88,66 @@
 
 .desk-scroll::-webkit-scrollbar-thumb:hover {
   background: rgba(214, 196, 170, 0.36);
+}
+
+/* Command-center surfaces */
+.game-panel {
+  background-color: var(--color-panel);
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.035),
+    rgba(0, 0, 0, 0.14)
+  );
+  border: 1px solid var(--color-line);
+  border-radius: 0.75rem;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.05),
+    0 10px 24px -16px rgba(0, 0, 0, 0.9);
+}
+
+.game-panel-raised {
+  background-color: var(--color-panel-raised);
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.05),
+    rgba(0, 0, 0, 0.16)
+  );
+  border: 1px solid var(--color-line-strong);
+  border-radius: 0.75rem;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.07),
+    0 12px 28px -18px rgba(0, 0, 0, 0.95);
+}
+
+.brass-frame {
+  border: 1px solid rgba(217, 119, 6, 0.5);
+  box-shadow:
+    inset 0 0 0 1px rgba(245, 158, 11, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.gauge-track {
+  position: relative;
+  overflow: hidden;
+  border-radius: 3px;
+  background-color: #241b14;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.55);
+}
+
+.gauge-track::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image: repeating-linear-gradient(
+    to right,
+    transparent 0,
+    transparent calc(10% - 1px),
+    rgba(255, 255, 255, 0.1) calc(10% - 1px),
+    rgba(255, 255, 255, 0.1) 10%
+  );
+}
+
+.safe-bottom {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
 }

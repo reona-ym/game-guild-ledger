@@ -1,0 +1,88 @@
+import { Award, Building2, ScrollText, Stamp, Users } from 'lucide-react';
+
+export type ActiveArea = 'desk' | 'town' | 'party' | 'records';
+
+interface MobileDockProps {
+  activeArea: ActiveArea;
+  onChangeArea: (area: ActiveArea) => void;
+  assignedQuestCount: number;
+  assignedPartyCount: number;
+  canDispatch: boolean;
+  onNextDay: () => void;
+}
+
+const TABS: { key: ActiveArea; label: string; icon: typeof ScrollText }[] = [
+  { key: 'desk', label: '受付', icon: ScrollText },
+  { key: 'town', label: '街', icon: Building2 },
+  { key: 'party', label: '部隊', icon: Users },
+  { key: 'records', label: '記録', icon: Award },
+];
+
+export function MobileDock({
+  activeArea,
+  onChangeArea,
+  assignedQuestCount,
+  assignedPartyCount,
+  canDispatch,
+  onNextDay,
+}: MobileDockProps) {
+  return (
+    <div className="fixed inset-x-0 bottom-0 z-30 border-t border-[#342820] bg-frame/98 shadow-[0_-8px_24px_rgba(0,0,0,0.5)] lg:hidden">
+      <div className="flex items-center justify-between gap-2 px-3 pt-2">
+        <div className="min-w-0">
+          <p className="font-mono-tabular text-[11px] font-semibold text-amber-200">
+            割当 {assignedQuestCount}件
+            <span className="text-[#9c8b78]"> / {assignedPartyCount}組</span>
+          </p>
+          <p className="truncate text-[9px] text-[#9c8b78]">
+            {assignedQuestCount > 0
+              ? '準備完了。派遣を実行できます'
+              : '依頼カードを部隊へ渡してください'}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={onNextDay}
+          disabled={!canDispatch}
+          className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-lg bg-brass px-4 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-brass-soft active:translate-y-px disabled:bg-[#352a21] disabled:text-[#8e7d6a]"
+        >
+          <Stamp size={15} aria-hidden="true" />
+          <span>次の日へ</span>
+        </button>
+      </div>
+
+      <nav
+        aria-label="主要画面の切り替え"
+        className="mt-1 grid grid-cols-4 border-t border-[#241c16]"
+        style={{ paddingBottom: 'max(0.25rem, env(safe-area-inset-bottom))' }}
+      >
+        {TABS.map((tab) => {
+          const Icon = tab.icon;
+          const isActive = activeArea === tab.key;
+          return (
+            <button
+              key={tab.key}
+              type="button"
+              onClick={() => onChangeArea(tab.key)}
+              aria-current={isActive ? 'page' : undefined}
+              className={`flex min-h-[52px] flex-col items-center justify-center gap-0.5 px-1 text-[11px] font-semibold transition-colors active:bg-panel-raised ${
+                isActive
+                  ? 'text-amber-300'
+                  : 'text-[#9c8b78] hover:text-[#d8cbb9]'
+              }`}
+            >
+              <Icon size={18} aria-hidden="true" />
+              <span>{tab.label}</span>
+              <span
+                aria-hidden="true"
+                className={`h-0.5 w-6 rounded-full ${
+                  isActive ? 'bg-amber-400' : 'bg-transparent'
+                }`}
+              />
+            </button>
+          );
+        })}
+      </nav>
+    </div>
+  );
+}

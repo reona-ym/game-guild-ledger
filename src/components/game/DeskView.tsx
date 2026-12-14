@@ -1,0 +1,185 @@
+import { ListChecks, ScrollText, ShieldAlert, Users } from 'lucide-react';
+import type { getScenarioProgress } from '../../data/scenarioData';
+import { Quest } from '../../types/game';
+import { DifficultyStars } from '../AttributeIcon';
+import { ChapterObjectiveCard } from './ChapterObjectiveCard';
+import { GameButton } from './GameButton';
+import { Badge } from './Panel';
+import { QuestFanDeck } from '../QuestFanDeck';
+import { QuestParchment } from './QuestParchment';
+import { TutorialTip } from './TutorialTip';
+
+interface DeskViewProps {
+  variant: 'desktop' | 'mobile';
+  scenarioProgress: ReturnType<typeof getScenarioProgress>;
+  activeBossInProgress: boolean;
+  tutorialTip: { title: string; body: string } | null;
+  onDismissTutorial: () => void;
+  sortedQuests: Quest[];
+  deskQuestCount: number;
+  handCapacity: number;
+  selectedQuest: Quest | null;
+  selectedQuestId: string | null;
+  deskDangerCount: number;
+  onSelectQuest: (questId: string) => void;
+  onOpenQuestDetail: () => void;
+  onOpenAssign: () => void;
+  canAutoAssign: boolean;
+  isAutoAssignUnlocked: boolean;
+  onAutoAssign: () => void;
+  gold: number;
+  swapCost: number;
+  dailySwapCount: number;
+  onSwapQuest: () => void;
+}
+
+export function DeskView({
+  variant,
+  scenarioProgress,
+  activeBossInProgress,
+  tutorialTip,
+  onDismissTutorial,
+  sortedQuests,
+  deskQuestCount,
+  handCapacity,
+  selectedQuest,
+  selectedQuestId,
+  deskDangerCount,
+  onSelectQuest,
+  onOpenQuestDetail,
+  onOpenAssign,
+  canAutoAssign,
+  isAutoAssignUnlocked,
+  onAutoAssign,
+  gold,
+  swapCost,
+  dailySwapCount,
+  onSwapQuest,
+}: DeskViewProps) {
+  const isMobile = variant === 'mobile';
+
+  return (
+    <div className="flex min-w-0 flex-col gap-3">
+      {isMobile && (
+        <>
+          <ChapterObjectiveCard
+            scenarioProgress={scenarioProgress}
+            activeBossInProgress={activeBossInProgress}
+            compact
+          />
+          {tutorialTip && (
+            <TutorialTip
+              tip={tutorialTip}
+              onDismiss={onDismissTutorial}
+              compact
+            />
+          )}
+        </>
+      )}
+
+      <section
+        aria-label="手元の依頼カード"
+        className="game-panel min-w-0 p-3 sm:p-4"
+      >
+        <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-[#33271e] pb-2">
+          <div className="flex min-w-0 basis-full flex-wrap items-center gap-x-2 gap-y-1 sm:basis-auto sm:flex-1 sm:gap-x-3">
+            <h2 className="font-display text-sm font-bold text-ink sm:text-base whitespace-nowrap">
+              手元の依頼表（{deskQuestCount}/{handCapacity}枚）
+            </h2>
+            <Badge tone="neutral">重要度順</Badge>
+            {deskDangerCount > 0 && (
+              <Badge tone="danger">
+                <ShieldAlert size={11} aria-hidden="true" />
+                要警戒 {deskDangerCount}件
+              </Badge>
+            )}
+          </div>
+
+            {isMobile && (
+              <GameButton
+                size="md"
+                variant="secondary"
+                className="ml-auto"
+                onClick={onAutoAssign}
+                disabled={!canAutoAssign}
+              title={
+                isAutoAssignUnlocked
+                  ? '成功率80%前後を目安に未割当の待機部隊へ自動で割り振ります'
+                  : '街Lv.2で解放されます'
+              }
+            >
+              <ListChecks size={12} className="text-amber-400" aria-hidden="true" />
+              <span>{isAutoAssignUnlocked ? '自動割り振り' : '自動（Lv.2〜）'}</span>
+            </GameButton>
+          )}
+        </div>
+
+        {sortedQuests.length === 0 ? (
+          <div className="space-y-3 rounded-lg border border-dashed border-line bg-[#18120e] px-4 py-6 text-center text-xs text-[#9c8b77]">
+            <p>
+              手元の依頼カードはすべてパーティーへ渡されました。そのまま派遣を実行するか、割当を調整できます。
+            </p>
+            <GameButton
+              size="md"
+              variant="secondary"
+              onClick={onOpenAssign}
+              className="mx-auto"
+            >
+              <Users size={14} aria-hidden="true" />
+              <span>割り振り済みを確認・戻す</span>
+            </GameButton>
+          </div>
+        ) : (
+          <QuestFanDeck
+            quests={sortedQuests}
+            selectedQuestId={selectedQuestId}
+            onSelectQuest={onSelectQuest}
+          />
+        )}
+
+        {isMobile && selectedQuest && (
+          <div className="mt-2 rounded-lg border border-line bg-[#19130f] p-2.5">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <DifficultyStars difficulty={selectedQuest.difficulty} variant="dark" size={10} />
+                  <span className="truncate text-[11px] font-semibold text-ink">
+                    {selectedQuest.title}
+                  </span>
+                </div>
+                <p className="mt-0.5 font-mono-tabular text-[10px] text-ink-muted">
+                  所要 {selectedQuest.durationDays}日 · +{selectedQuest.rewardGold}G · 発展+
+                  {selectedQuest.rewardProsperity}
+                </p>
+              </div>
+              <span className="shrink-0 rounded border border-line-strong px-1.5 py-0.5 text-[9px] text-[#c8b9a6]">
+                選択中
+              </span>
+            </div>
+            <div className="mt-2 grid grid-cols-2 gap-1.5">
+              <GameButton size="md" variant="secondary" onClick={onOpenQuestDetail}>
+                <ScrollText size={12} aria-hidden="true" />
+                <span>明細</span>
+              </GameButton>
+              <GameButton size="md" variant="primary" onClick={onOpenAssign}>
+                <Users size={12} aria-hidden="true" />
+                <span>割り振る</span>
+              </GameButton>
+            </div>
+          </div>
+        )}
+      </section>
+
+      {!isMobile && selectedQuest && (
+        <QuestParchment
+          quest={selectedQuest}
+          gold={gold}
+          swapCost={swapCost}
+          dailySwapCount={dailySwapCount}
+          onOpenAssign={onOpenAssign}
+          onSwapQuest={onSwapQuest}
+        />
+      )}
+    </div>
+  );
+}

@@ -23,6 +23,7 @@ import { AdventurerParty, Quest } from '../types/game';
 import { evaluateSynthesizedQuests } from '../utils/gameLogic';
 import { DifficultyStars, ElementSymbol, PartyEmblem } from './AttributeIcon';
 import { PartyFanDeck } from './PartyFanDeck';
+import { SheetFrame } from './game/SheetFrame';
 
 interface PartyAssignModalProps {
   isOpen: boolean;
@@ -143,54 +144,58 @@ export function PartyAssignModal({
   const PreviewIcon = previewRiskStyles?.icon;
 
   return (
-    <div
-      className="fixed inset-0 z-[60] flex items-start justify-center overscroll-contain bg-black/80 p-0 backdrop-blur-xs sm:items-center sm:p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="party-assign-modal-title"
-    >
-      <div className="flex h-dvh w-full max-w-xl flex-col overflow-hidden bg-[#211A15] text-[#F5EFE6] shadow-2xl sm:h-auto sm:max-h-[92dvh] sm:rounded-xl sm:border sm:border-[#4A3B2F]">
-        {/* Modal Header */}
-        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[#3A2E24] px-4 py-3 sm:px-6 sm:py-3.5">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <Users size={19} className="shrink-0 text-amber-400" aria-hidden="true" />
-            <h2
-              id="party-assign-modal-title"
-              className="truncate font-display text-lg font-bold sm:text-xl"
-            >
-              {quest ? '契約パーティーに依頼する' : '契約パーティーの割り振り確認'}
-            </h2>
-          </div>
+    <SheetFrame
+      open
+      onClose={onClose}
+      size="lg"
+      zClassName="z-[60]"
+      titleId="party-assign-modal-title"
+      title={quest ? '契約パーティーに依頼する' : '契約パーティーの割り振り確認'}
+      icon={<Users size={19} className="shrink-0 text-amber-400" aria-hidden="true" />}
+      footer={
+        selectedParty && quest ? (
           <button
             type="button"
-            onClick={onClose}
-            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#4A3B2F] px-3 text-xs font-medium text-[#E5D7C6] transition-colors hover:bg-[#31261E] sm:h-10 sm:text-sm whitespace-nowrap shrink-0"
+            disabled={!canAddHere}
+            onClick={() => onAssignQuest(selectedParty.id)}
+            className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg bg-amber-600 px-4 text-sm font-semibold text-white shadow-md transition-colors hover:bg-amber-500 disabled:cursor-not-allowed disabled:bg-[#352A21] disabled:text-[#8E7D6A] whitespace-nowrap"
           >
-            <X size={15} aria-hidden="true" />
-            <span>閉じる</span>
+            <span>
+              {isInjured
+                ? '療養中のため渡せません'
+                : isOnMission
+                  ? '遠征中のため渡せません'
+                  : blockedByBossRule
+                    ? 'ボス討伐は単独出撃のみ'
+                    : isFull
+                      ? `割当上限（${MAX_QUESTS_PER_PARTY}枚）です`
+                      : assignedList.length > 0
+                        ? 'この依頼を合成追加'
+                        : quest.isBoss
+                          ? '討伐部隊を出撃させる'
+                          : 'この依頼を渡す'}
+            </span>
           </button>
-        </div>
-
-        {/* Target Quest Strip */}
+        ) : undefined
+      }
+    >
+      <div className="space-y-3 p-3.5 sm:space-y-4 sm:p-5">
         {quest && (
-          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[#342820] bg-[#19130F] px-4 py-2 text-xs sm:px-6">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#342820] bg-[#19130f] px-3 py-2 text-xs">
             <div className="flex min-w-0 items-center gap-2">
               <DifficultyStars difficulty={quest.difficulty} variant="dark" size={11} />
               <ElementSymbol element={quest.weakness} size={13} showLabel={false} />
-              <span className="truncate font-semibold text-[#F5EFE6]">
+              <span className="truncate font-semibold text-[#f5efe6]">
                 {quest.title}
               </span>
             </div>
-            <div className="flex items-center gap-2 font-mono-tabular text-[11px] text-[#D8CBB9] shrink-0">
+            <div className="flex shrink-0 items-center gap-2 font-mono-tabular text-[11px] text-[#d8cbb9]">
               <span>所要 {quest.durationDays}日</span>
               <span>·</span>
               <span className="font-bold text-amber-300">+{quest.rewardGold}G</span>
             </div>
           </div>
         )}
-
-        {/* Single-Page Body: Top Fanned Party Deck -> Party Details -> Assign Button */}
-        <div className="flex-1 space-y-3 overflow-y-auto overscroll-contain p-3.5 pb-[max(1rem,env(safe-area-inset-bottom))] desk-scroll sm:space-y-4 sm:p-5">
           {/* TOP: Fanned Party Deck */}
           <section aria-label="契約パーティー選択">
             <div className="mb-1 flex flex-wrap items-center justify-between gap-2 text-xs text-[#BBA993]">
@@ -490,39 +495,13 @@ export function PartyAssignModal({
                 </div>
               </div>
 
-              {/* BOTTOM: Primary Hand-Over Button directly beneath Party Details */}
-              {quest && (
-                <button
-                  type="button"
-                  disabled={!canAddHere}
-                  onClick={() => onAssignQuest(selectedParty.id)}
-                  className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg bg-amber-600 px-4 text-sm font-semibold text-white shadow-md transition-colors hover:bg-amber-500 disabled:cursor-not-allowed disabled:bg-[#352A21] disabled:text-[#8E7D6A] whitespace-nowrap"
-                >
-                  <span>
-                    {isInjured
-                      ? '療養中のため渡せません'
-                      : isOnMission
-                        ? '遠征中のため渡せません'
-                        : blockedByBossRule
-                          ? 'ボス討伐は単独出撃のみ'
-                          : isFull
-                            ? `割当上限（${MAX_QUESTS_PER_PARTY}枚）です`
-                            : assignedList.length > 0
-                              ? 'この依頼を合成追加'
-                              : quest.isBoss
-                                ? '討伐部隊を出撃させる'
-                                : 'この依頼を渡す'}
-                  </span>
-                </button>
-              )}
             </section>
           ) : (
             <div className="rounded-lg border border-[#3B2F25] bg-[#19130F] p-4 text-center text-xs text-[#BBA993]">
               在籍している契約パーティーがありません。
             </div>
           )}
-        </div>
       </div>
-    </div>
+    </SheetFrame>
   );
 }
