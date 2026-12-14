@@ -1,10 +1,12 @@
 import { ListChecks, ScrollText, ShieldAlert, Users } from 'lucide-react';
 import type { getScenarioProgress } from '../../data/scenarioData';
-import { Quest } from '../../types/game';
+import { AdventurerParty, Quest } from '../../types/game';
 import { DifficultyStars } from '../AttributeIcon';
 import { ChapterObjectiveCard } from './ChapterObjectiveCard';
 import { GameButton } from './GameButton';
 import { Badge } from './Panel';
+import { PartyContractNotice } from './PartyContractNotice';
+import { PartyInjuryNotice } from './PartyInjuryNotice';
 import { QuestFanDeck } from '../QuestFanDeck';
 import { QuestParchment } from './QuestParchment';
 import { TutorialTip } from './TutorialTip';
@@ -31,6 +33,12 @@ interface DeskViewProps {
   swapCost: number;
   dailySwapCount: number;
   onSwapQuest: () => void;
+  openPartySlots: number;
+  freeRecruitTickets: number;
+  onOpenScout: () => void;
+  injuredParties: AdventurerParty[];
+  healCost: number;
+  onOpenParty: () => void;
 }
 
 export function DeskView({
@@ -55,6 +63,12 @@ export function DeskView({
   swapCost,
   dailySwapCount,
   onSwapQuest,
+  openPartySlots,
+  freeRecruitTickets,
+  onOpenScout,
+  injuredParties,
+  healCost,
+  onOpenParty,
 }: DeskViewProps) {
   const isMobile = variant === 'mobile';
 
@@ -62,6 +76,20 @@ export function DeskView({
     <div className="flex min-w-0 flex-col gap-3">
       {isMobile && (
         <>
+          {injuredParties.length > 0 && (
+            <PartyInjuryNotice
+              injuredParties={injuredParties}
+              healCost={healCost}
+              onOpen={onOpenParty}
+            />
+          )}
+          {openPartySlots > 0 && (
+            <PartyContractNotice
+              openSlots={openPartySlots}
+              freeTickets={freeRecruitTickets}
+              onOpen={onOpenScout}
+            />
+          )}
           <ChapterObjectiveCard
             scenarioProgress={scenarioProgress}
             activeBossInProgress={activeBossInProgress}

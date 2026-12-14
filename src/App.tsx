@@ -19,6 +19,8 @@ import { CommandBar } from './components/game/CommandBar';
 import { DeskView } from './components/game/DeskView';
 import { DesktopHud, MobileHud } from './components/game/GameHud';
 import { MobileDock, type ActiveArea } from './components/game/MobileDock';
+import { PartyContractNotice } from './components/game/PartyContractNotice';
+import { PartyInjuryNotice } from './components/game/PartyInjuryNotice';
 import { PartyPanel } from './components/game/PartyPanel';
 import { RecordsView } from './components/game/RecordsView';
 import { SheetFrame } from './components/game/SheetFrame';
@@ -321,6 +323,11 @@ export default function App() {
 
   const ongoingPartyCount = useMemo(
     () => parties.filter((p) => p.condition === 'on_mission').length,
+    [parties]
+  );
+
+  const injuredParties = useMemo(
+    () => parties.filter((p) => p.condition === 'injured'),
     [parties]
   );
 
@@ -1493,6 +1500,15 @@ export default function App() {
                     }
                     dailySwapCount={dailyQuestSwapCount}
                     onSwapQuest={swapSelectedQuest}
+                    openPartySlots={Math.max(0, currentStage.partyCap - parties.length)}
+                    freeRecruitTickets={freeRecruitTickets}
+                    onOpenScout={openScoutModal}
+                    injuredParties={injuredParties}
+                    healCost={healInjuryCost}
+                    onOpenParty={() => {
+                      setActiveArea('party');
+                      sound.playPaperSelect();
+                    }}
                   />
                 </div>
               )}
@@ -1573,6 +1589,22 @@ export default function App() {
                   onOpenHelp={() => setIsHelpOpen(true)}
                   onModalOpenChange={setIsTownSheetOpen}
                 />
+                {injuredParties.length > 0 && (
+                  <PartyInjuryNotice
+                    compact
+                    injuredParties={injuredParties}
+                    healCost={healInjuryCost}
+                    onOpen={openPartyDrawer}
+                  />
+                )}
+                {parties.length < currentStage.partyCap && (
+                  <PartyContractNotice
+                    compact
+                    openSlots={currentStage.partyCap - parties.length}
+                    freeTickets={freeRecruitTickets}
+                    onOpen={openScoutModal}
+                  />
+                )}
                 <ChapterObjectiveCard
                   scenarioProgress={scenarioProgress}
                   activeBossInProgress={activeBossInProgress}
@@ -1621,6 +1653,15 @@ export default function App() {
                   }
                   dailySwapCount={dailyQuestSwapCount}
                   onSwapQuest={swapSelectedQuest}
+                  openPartySlots={Math.max(0, currentStage.partyCap - parties.length)}
+                  freeRecruitTickets={freeRecruitTickets}
+                  onOpenScout={openScoutModal}
+                  injuredParties={injuredParties}
+                  healCost={healInjuryCost}
+                  onOpenParty={() => {
+                    setActiveArea('party');
+                    sound.playPaperSelect();
+                  }}
                 />
               </section>
 
@@ -1670,6 +1711,7 @@ export default function App() {
             assignedPartyCount={activeDispatchedPartiesCount}
             canDispatch={gameState === 'PLAYING'}
             onNextDay={handleNextDayClick}
+            injuredPartyCount={injuredParties.length}
           />
 
           {isRecordsOpen && (
@@ -1720,7 +1762,7 @@ export default function App() {
           )}
 
           {isPartyDrawerOpen && (
-            <div className="fixed inset-0 z-40 hidden lg:block xl:hidden">
+            <div className="fixed inset-0 z-40 hidden lg:block">
               <button
                 type="button"
                 aria-label="部隊を閉じる"

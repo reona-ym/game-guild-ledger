@@ -9,6 +9,7 @@ interface MobileDockProps {
   assignedPartyCount: number;
   canDispatch: boolean;
   onNextDay: () => void;
+  injuredPartyCount: number;
 }
 
 const TABS: { key: ActiveArea; label: string; icon: typeof ScrollText }[] = [
@@ -25,6 +26,7 @@ export function MobileDock({
   assignedPartyCount,
   canDispatch,
   onNextDay,
+  injuredPartyCount,
 }: MobileDockProps) {
   return (
     <div className="fixed inset-x-0 bottom-0 z-30 border-t border-[#342820] bg-frame/98 shadow-[0_-8px_24px_rgba(0,0,0,0.5)] lg:hidden">
@@ -59,19 +61,34 @@ export function MobileDock({
         {TABS.map((tab) => {
           const Icon = tab.icon;
           const isActive = activeArea === tab.key;
+          const injuredCount =
+            tab.key === 'party' ? Math.min(injuredPartyCount, 3) : 0;
           return (
             <button
               key={tab.key}
               type="button"
               onClick={() => onChangeArea(tab.key)}
               aria-current={isActive ? 'page' : undefined}
+              aria-label={
+                injuredCount > 0 ? `部隊（療養${injuredPartyCount}組）` : undefined
+              }
               className={`flex min-h-[52px] flex-col items-center justify-center gap-0.5 px-1 text-[11px] font-semibold transition-colors active:bg-panel-raised ${
                 isActive
                   ? 'text-amber-300'
                   : 'text-[#9c8b78] hover:text-[#d8cbb9]'
               }`}
             >
-              <Icon size={18} aria-hidden="true" />
+              <span className="relative inline-flex">
+                <Icon size={18} aria-hidden="true" />
+                {injuredCount > 0 && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute -right-2 -top-1 inline-flex h-[15px] min-w-[15px] items-center justify-center rounded-full bg-rose-600 px-1 text-[9px] font-bold leading-none text-white"
+                  >
+                    {injuredCount}
+                  </span>
+                )}
+              </span>
               <span>{tab.label}</span>
               <span
                 aria-hidden="true"
