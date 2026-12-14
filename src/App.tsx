@@ -83,6 +83,7 @@ import {
   getThreatStage,
   getTotalProsperity,
   getTownLevelFromProsperity,
+  getTownSettlementLabel,
   getTownStage,
   INITIAL_TOWN_DEVELOPMENT,
   resolveDayDispatches,
@@ -403,7 +404,7 @@ export default function App() {
       {
         day: 1,
         message:
-          '辺境の開拓村にギルド出張所を開設。連続任務をこなしながら街を発展させ、各地の脅威を討伐しよう。',
+          '辺境の開拓村にギルド出張所を開いた。まずは届いた依頼を捌き、この土地の暮らしを立て直さねば。',
         kind: 'info',
       },
     ]);
@@ -1293,10 +1294,10 @@ export default function App() {
                   ギルド運営・依頼合成シミュレーション
                 </p>
                 <h1 className="font-display text-2xl font-bold leading-tight text-[#FBF6EE] sm:text-4xl [text-wrap:balance]">
-                  依頼カードを見極めて渡し、街を育てて災厄の古龍を討伐しよう。
+                  ギルドの受付として依頼を割り振り、街を発展させていきましょう。
                 </h1>
                 <p className="text-sm leading-relaxed text-[#CFC0AE] sm:text-base">
-                  あなたは辺境ギルドの受付担当です。全5章の連続任務と討伐目標を乗り越えて街を王都級都市へ導き、最終ボス「災厄の古龍・イグニヴァル」の討伐を目指しましょう。
+                  辺境の開拓村に赴任した受付係として、冒険者たちへ依頼を渡しながら街を育て、全5章の連続任務の先に待つ冒険を見届けましょう。
                 </p>
               </div>
 
@@ -1411,7 +1412,7 @@ export default function App() {
                   className="inline-flex min-h-[42px] min-w-0 items-center justify-center gap-1 rounded-lg border border-[#3E3126] bg-[#241C16] px-1.5 text-[11px] font-semibold text-[#F5EFE6] transition-colors hover:border-amber-500/60 hover:bg-[#2E241C] whitespace-nowrap"
                 >
                   <Building2 size={12} className="hidden min-[400px]:inline shrink-0 text-amber-400" aria-hidden="true" />
-                  <span>村の様子</span>
+                  <span>{getTownSettlementLabel(townLevel)}の様子</span>
                 </button>
                 <button
                   type="button"
@@ -1609,7 +1610,7 @@ export default function App() {
                   >
                     <span className="inline-flex items-center gap-2 whitespace-nowrap">
                       <Building2 size={16} className="text-amber-400" aria-hidden="true" />
-                      <span>村の様子</span>
+                      <span>{getTownSettlementLabel(townLevel)}の様子</span>
                     </span>
                     <span className="font-mono-tabular text-xs text-[#BBA993]">
                       Lv.{townLevel}
@@ -2221,7 +2222,7 @@ export default function App() {
             className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-amber-600 px-4 text-sm font-semibold text-white shadow-lg transition-colors hover:bg-amber-500 active:scale-[0.99] disabled:bg-[#352A21] disabled:text-[#8E7D6A] whitespace-nowrap"
           >
             <ScrollText size={16} aria-hidden="true" />
-            <span>クエスト明細</span>
+            <span>依頼の明細</span>
           </button>
         </div>
       )}
@@ -2457,6 +2458,7 @@ export default function App() {
         parties={parties}
         partyCap={currentStage.partyCap}
         reputation={reputation}
+        townLevel={townLevel}
         gold={gold}
         freeTickets={freeRecruitTickets}
         supportCost={SUPPORT_PATIENCE_COST}

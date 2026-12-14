@@ -27,6 +27,7 @@ import {
   getReputationPenaltyGold,
   getReputationRank,
   getThreatStage,
+  getTownSettlementLabel,
 } from '../utils/gameLogic';
 import { ElementSymbol, PartyEmblem } from './AttributeIcon';
 
@@ -35,23 +36,29 @@ export type SubModalKey = 'town' | 'guild' | 'party' | 'reputation';
 interface SubModalTabsProps {
   active: SubModalKey;
   onSwitch: (tab: SubModalKey) => void;
+  townLevel: number;
 }
 
-const SUB_MODAL_TABS: { key: SubModalKey; label: string; shortLabel: string }[] = [
-  { key: 'town', label: '村の様子', shortLabel: '村の様子' },
-  { key: 'guild', label: 'ギルド情報', shortLabel: 'ギルド情報' },
-  { key: 'party', label: 'パーティー情報', shortLabel: 'パーティー' },
-  { key: 'reputation', label: 'ギルドの評判', shortLabel: '評判' },
-];
+function getSubModalTabs(
+  townLevel: number
+): { key: SubModalKey; label: string; shortLabel: string }[] {
+  const townLabel = `${getTownSettlementLabel(townLevel)}の様子`;
+  return [
+    { key: 'town', label: townLabel, shortLabel: townLabel },
+    { key: 'guild', label: 'ギルド情報', shortLabel: 'ギルド情報' },
+    { key: 'party', label: 'パーティー情報', shortLabel: 'パーティー' },
+    { key: 'reputation', label: 'ギルドの評判', shortLabel: '評判' },
+  ];
+}
 
-export function SubModalTabs({ active, onSwitch }: SubModalTabsProps) {
+export function SubModalTabs({ active, onSwitch, townLevel }: SubModalTabsProps) {
   return (
     <div
       role="tablist"
       aria-label="ギルド管理画面の切り替え"
       className="grid shrink-0 grid-cols-4 gap-1 border-b border-[#3A2E24] bg-[#19130F] px-3 py-2 sm:px-6"
     >
-      {SUB_MODAL_TABS.map((tab) => {
+      {getSubModalTabs(townLevel).map((tab) => {
         const isActive = tab.key === active;
         return (
           <button
@@ -145,7 +152,7 @@ export function GuildInfoModal({
           </button>
         </div>
 
-        <SubModalTabs active="guild" onSwitch={onSwitchTab} />
+        <SubModalTabs active="guild" onSwitch={onSwitchTab} townLevel={townLevel} />
 
         <div className="flex-1 space-y-4 overflow-y-auto overscroll-contain p-4 desk-scroll sm:p-6">
           <div className="grid grid-cols-2 gap-2.5 text-xs font-mono-tabular">
@@ -323,6 +330,7 @@ interface PartyInfoModalProps {
   parties: AdventurerParty[];
   partyCap: number;
   reputation: number;
+  townLevel: number;
   gold: number;
   freeTickets: number;
   supportCost: number;
@@ -341,6 +349,7 @@ export function PartyInfoModal({
   parties,
   partyCap,
   reputation,
+  townLevel,
   gold,
   freeTickets,
   supportCost,
@@ -388,7 +397,7 @@ export function PartyInfoModal({
           </button>
         </div>
 
-        <SubModalTabs active="party" onSwitch={onSwitchTab} />
+        <SubModalTabs active="party" onSwitch={onSwitchTab} townLevel={townLevel} />
 
         <div className="flex-1 space-y-3 overflow-y-auto overscroll-contain p-4 desk-scroll sm:p-6">
           {parties.map((party) => {
@@ -613,7 +622,7 @@ export function ReputationModal({
           </button>
         </div>
 
-        <SubModalTabs active="reputation" onSwitch={onSwitchTab} />
+        <SubModalTabs active="reputation" onSwitch={onSwitchTab} townLevel={townLevel} />
 
         <div className="flex-1 space-y-4 overflow-y-auto overscroll-contain p-4 desk-scroll sm:p-6">
           <div className="grid grid-cols-2 divide-x divide-[#2E241C] rounded-lg border border-[#3A2E24] bg-[#19130F] p-4">

@@ -41,7 +41,7 @@ export const SCENARIO_CHAPTERS: ScenarioChapterDef[] = [
     chapter: 1,
     requiredTownLevel: 1,
     title: '第1章 · 開拓村の窓口を軌道に乗せよ',
-    goalSummary: '序盤の基本を覚え、街道を荒らす大猪を退けて宿場町へ発展させる。',
+    goalSummary: '街道を荒らす大猪を退け、開拓村を宿場町へ発展させる。',
     enemyName: '暴れ大猪・牙王',
     enemySubtitle: '開拓村の畑と街道を荒らし回る巨大な獣の群れの長',
     prerequisites: [
@@ -465,7 +465,7 @@ export const SCENARIO_CHAPTERS: ScenarioChapterDef[] = [
     title: '第5章 · 終焉の古龍と王都級ギルドの証明',
     goalSummary: '3つの前哨任務を制覇し、大陸を脅かす最終ボス「災厄の古龍・イグニヴァル」を討伐する。',
     enemyName: '災厄の古龍・イグニヴァル',
-    enemySubtitle: '王都級都市さえ灰燼に帰す伝説の古龍（討伐でゲームクリア）',
+    enemySubtitle: '王都級都市さえ灰燼に帰す伝説の古龍',
     prerequisites: [
       {
         scenarioKey: 'ch5_p1',
@@ -582,7 +582,7 @@ export const SCENARIO_CHAPTERS: ScenarioChapterDef[] = [
       client: '大陸ギルド総本部 & 国王陛下',
       location: '終焉の火口祭壇・頂上',
       description:
-        'ついに姿を現した伝説の古龍イグニヴァル。大器晩成の勇者一行が到達する最高峰（Lv.8）なら圧倒的優位に立てるほか、鍛え上げたLv.7精鋭でも気質を合わせれば勝機はある。放置や敗北を重ねれば王都級都市すら崩壊の危機に瀕する。ギルドのすべてを懸けて討伐せよ！',
+        '火口祭壇に姿を現した伝説の古龍イグニヴァル。その咆哮は王都級都市の城壁さえ揺るがし、討伐を誤れば街は灰燼に帰する。ギルドのすべてを懸け、この災厄を討ち果たせ！',
       hint: '勇者一行の最高Lv.8なら92%以上の勝率を発揮。通常部隊（最大Lv.7）でも大胆な突破力（炎）や高評判育成で十分に討伐可能。',
       difficulty: 5,
       category: 'fire',

@@ -17,6 +17,7 @@ import {
   getBaseInvestCost,
   getQuestCategoryWeights,
   getSectorInvestCost,
+  getTownSettlementLabel,
   getTownStage,
 } from '../utils/gameLogic';
 import { ElementSymbol } from './AttributeIcon';
@@ -126,7 +127,7 @@ export function TownModal({
                 id="town-modal-title"
                 className="truncate font-display text-base font-bold sm:text-xl"
               >
-                村の様子
+                {getTownSettlementLabel(townLevel)}の様子
               </h2>
             </div>
           )}
@@ -141,7 +142,7 @@ export function TownModal({
           </button>
         </div>
 
-        <SubModalTabs active="town" onSwitch={handleSwitchTab} />
+        <SubModalTabs active="town" onSwitch={handleSwitchTab} townLevel={townLevel} />
 
         {view === 'overview' ? (
           <div className="flex-1 space-y-1.5 overflow-y-auto overscroll-contain p-2.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:space-y-3.5 sm:p-5 desk-scroll">
@@ -192,7 +193,7 @@ export function TownModal({
                     <div className="flex items-center justify-between gap-2">
                       <div className="min-w-0">
                         <p className="text-[10px] text-[#9E8C77] sm:text-[11px]">
-                          村の総合発展度
+                          {getTownSettlementLabel(townLevel)}の総合発展度
                         </p>
                         <p className="font-mono-tabular text-xs font-bold text-amber-300 sm:text-sm">
                           {nextStage

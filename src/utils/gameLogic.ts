@@ -51,6 +51,13 @@ export function getTownStage(townLevel: number): TownStageInfo {
   return TOWN_STAGES[clamped - 1];
 }
 
+export function getTownSettlementLabel(townLevel: number): '村' | '町' | '街' {
+  const level = getTownStage(townLevel).level;
+  if (level <= 1) return '村';
+  if (level === 2) return '町';
+  return '街';
+}
+
 export function getTownLevelFromProsperity(prosperity: number): number {
   let level = 1;
   for (const stage of TOWN_STAGES) {

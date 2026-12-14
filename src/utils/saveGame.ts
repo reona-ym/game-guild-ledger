@@ -12,7 +12,7 @@ export type ResumableGameState =
   | 'SUNRISE'
   | 'VICTORY';
 
-export const APP_SEMVER = '0.2.1';
+export const APP_SEMVER = '0.2.2';
 export const APP_VERSION = `V${APP_SEMVER}`;
 // 0.2 以下のセーブデータは「つづきから」無効（非互換な変更を加えた場合のみ引き上げる）
 export const MIN_COMPATIBLE_SAVE_VERSION = '0.2.1';
