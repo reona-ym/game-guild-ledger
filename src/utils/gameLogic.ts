@@ -25,6 +25,7 @@ import {
 } from '../data/balance';
 import {
   buildScenarioQuest,
+  getRecommendedRouteFromDevelopment,
   getScenarioProgress,
 } from '../data/scenarioData';
 import {
@@ -42,6 +43,7 @@ import {
   QuestResolution,
   ReputationDepartureUpdate,
   RiskAssessment,
+  ScenarioRoute,
   ScoutCandidate,
   TownDevelopment,
 } from '../types/game';
@@ -489,7 +491,8 @@ export function generateDailyQuestHand(
   carriedQuests: Quest[] = [],
   currentThreat = 0,
   development: TownDevelopment = INITIAL_TOWN_DEVELOPMENT,
-  completedScenarioKeys?: string[]
+  completedScenarioKeys?: string[],
+  scenarioRoute: ScenarioRoute | null = null
 ): Quest[] {
   const stage = getTownStage(townLevel);
   const maxDiff = stage.maxQuestDifficulty;
@@ -508,7 +511,11 @@ export function generateDailyQuestHand(
   // Determine whether an active scenario quest should be injected today
   let scenarioQuestToInject: Quest | null = null;
   if (completedScenarioKeys) {
-    const progress = getScenarioProgress(completedScenarioKeys, townLevel);
+    const progress = getScenarioProgress(
+      completedScenarioKeys,
+      townLevel,
+      scenarioRoute
+    );
     if (!progress.waitingForTownLevel && progress.activeQuestTemplate) {
       const targetKey = progress.activeQuestTemplate.scenarioKey;
       const alreadyKept = kept.some((q) => q.scenarioKey === targetKey);
@@ -796,7 +803,7 @@ export function evaluateSynthesizedQuests(
 
     const adviceText =
       bossQuest.isFinalBoss && party.level >= 8
-        ? '勇者一行が到達した最高Lv.8の精鋭です。気質を問わず92%以上の勝率で古龍を打ち倒せます。'
+        ? '勇者一行が到達した最高Lv.8の精鋭です。気質を問わず92%以上の勝率で最終決戦を制覇できます。'
         : successRate >= 88
           ? '十分な戦力と相性が整っています。討伐成功の可能性が極めて高い決戦です。'
           : successRate >= 68
@@ -1303,7 +1310,8 @@ export function resolveDayDispatches(
   currentThreat: number,
   highestTownLevel = currentTownLevel,
   completedScenarioKeys: string[] = [],
-  currentGold = 0
+  currentGold = 0,
+  scenarioRoute: ScenarioRoute | null = null
 ): {
   updatedParties: AdventurerParty[];
   nextDevelopment: TownDevelopment;
@@ -1312,6 +1320,8 @@ export function resolveDayDispatches(
   nextHighestTownLevel: number;
   nextReputation: number;
   nextThreat: number;
+  nextScenarioRoute: ScenarioRoute | null;
+  lockedScenarioRoute: ScenarioRoute | null;
   newlyCompletedScenarioKeys: string[];
   report: DayReport;
 } {
@@ -1331,6 +1341,7 @@ export function resolveDayDispatches(
     multiplier: number;
   }[] = [];
   let finalBossDefeated = false;
+  let defeatedFinalBossTitle: string | null = null;
 
   let grossGoldEarned = 0;
   let totalProsperityGain = 0;
@@ -1387,6 +1398,7 @@ export function resolveDayDispatches(
           }
           if (q.isFinalBoss) {
             finalBossDefeated = true;
+            defeatedFinalBossTitle = q.title;
           }
         }
       }
@@ -1771,6 +1783,26 @@ export function resolveDayDispatches(
   const townCollapsed =
     enemyRaidEvents.length > 0 && (nextProsperity <= 0 || droppedBelowLv2);
   const nextHighestTownLevel = Math.max(priorPeakTownLevel, nextTownLevel);
+
+  // Lock scenario route at the exact moment the town reaches Lv.2 (before adding the balanced +200 rank-up bonus)
+  let nextScenarioRoute: ScenarioRoute | null = scenarioRoute;
+  let lockedScenarioRoute: ScenarioRoute | null = null;
+  if (!nextScenarioRoute && nextTownLevel >= 2) {
+    let topDeltaSector: DevelopmentSector | null = null;
+    let maxDelta = 0;
+    for (const key of ELEMENT_KEYS) {
+      if (developmentDeltas[key] > maxDelta) {
+        maxDelta = developmentDeltas[key];
+        topDeltaSector = key;
+      }
+    }
+    nextScenarioRoute = getRecommendedRouteFromDevelopment(
+      nextDevelopment,
+      topDeltaSector
+    );
+    lockedScenarioRoute = nextScenarioRoute;
+  }
+
   let freeTicketsGained = 0;
   let rankUpGoldBonus = 0;
   let rankUpProsperityBonus = 0;
@@ -1816,12 +1848,17 @@ export function resolveDayDispatches(
   if (newlyCompletedScenarioKeys.length > 0) {
     const beforeProgress = getScenarioProgress(
       completedScenarioKeys,
-      currentTownLevel
+      currentTownLevel,
+      scenarioRoute
     );
     const mergedKeys = Array.from(
       new Set([...completedScenarioKeys, ...newlyCompletedScenarioKeys])
     );
-    const afterProgress = getScenarioProgress(mergedKeys, nextTownLevel);
+    const afterProgress = getScenarioProgress(
+      mergedKeys,
+      nextTownLevel,
+      nextScenarioRoute
+    );
     if (
       !beforeProgress.isBossUnlocked &&
       afterProgress.isBossUnlocked &&
@@ -1852,6 +1889,8 @@ export function resolveDayDispatches(
     nextHighestTownLevel,
     nextReputation,
     nextThreat,
+    nextScenarioRoute,
+    lockedScenarioRoute,
     newlyCompletedScenarioKeys,
     report: {
       day,
@@ -1893,7 +1932,9 @@ export function resolveDayDispatches(
       totalProsperityLost,
       completedScenarioTitles,
       unlockedBossTitle,
+      lockedScenarioRoute,
       finalBossDefeated,
+      defeatedFinalBossTitle,
       updatedCarriedDeskQuests,
       escalatedQuests,
       expiredRecurringCount,

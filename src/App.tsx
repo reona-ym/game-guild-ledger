@@ -3,10 +3,13 @@ import {
   ArrowRight,
   BookOpen,
   Building2,
+  CheckCircle2,
+  Crown,
   HelpCircle,
   RotateCcw,
   ScrollText,
 } from 'lucide-react';
+import { ElementSymbol } from './components/AttributeIcon';
 import { DayTransitionOverlay } from './components/DayTransitionOverlay';
 import { PartyAssignModal } from './components/PartyAssignModal';
 import { PartyDetailModal } from './components/PartyDetailModal';
@@ -35,7 +38,14 @@ import {
   TOWN_STAGES,
 } from './data/guildData';
 import { getDailyHandSize } from './data/balance';
-import { getScenarioProgress, getTutorialTip } from './data/scenarioData';
+import {
+  getRecommendedRouteFromDevelopment,
+  getScenarioProgress,
+  getTutorialTip,
+  isFinalBossCleared,
+  ROUTE_ORDER,
+  SCENARIO_ROUTES,
+} from './data/scenarioData';
 import {
   AdventurerParty,
   ChronicleEntry,
@@ -44,6 +54,7 @@ import {
   DispatchTransitionData,
   GameState,
   Quest,
+  ScenarioRoute,
   ScoutCandidate,
   TownDevelopment,
 } from './types/game';
@@ -70,9 +81,12 @@ import { sortQuests } from './utils/questSort';
 import {
   APP_SEMVER,
   APP_VERSION,
+  ClearedRouteRecord,
   clearSavedGame,
+  loadClearedRoutes,
   loadSavedGame,
   ResumableGameState,
+  saveClearedRoute,
   SavedGameData,
   saveGame,
 } from './utils/saveGame';
@@ -115,6 +129,9 @@ export default function App() {
   const [dispatchTransition, setDispatchTransition] =
     useState<DispatchTransitionData | null>(null);
   const [chronicle, setChronicle] = useState<ChronicleEntry[]>([]);
+  const [scenarioRoute, setScenarioRoute] = useState<ScenarioRoute | null>(
+    null
+  );
   const [completedScenarioKeys, setCompletedScenarioKeys] = useState<string[]>(
     []
   );
@@ -129,6 +146,9 @@ export default function App() {
   const [savedGame, setSavedGame] = useState<SavedGameData | null>(() =>
     loadSavedGame()
   );
+  const [clearedRoutes, setClearedRoutes] = useState<
+    Partial<Record<ScenarioRoute, ClearedRouteRecord>>
+  >(() => loadClearedRoutes());
   const [activeArea, setActiveArea] = useState<ActiveArea>('desk');
   const [isRecordsOpen, setIsRecordsOpen] = useState<boolean>(false);
   const [isPartyDrawerOpen, setIsPartyDrawerOpen] = useState<boolean>(false);
@@ -211,6 +231,7 @@ export default function App() {
       selectedQuestId,
       dayReport,
       chronicle,
+      scenarioRoute,
       completedScenarioKeys,
       highestTownLevel,
       tutorialDismissed,
@@ -235,6 +256,7 @@ export default function App() {
     selectedQuestId,
     dayReport,
     chronicle,
+    scenarioRoute,
     completedScenarioKeys,
     highestTownLevel,
     dailyQuestSwapCount,
@@ -331,9 +353,14 @@ export default function App() {
     [parties]
   );
 
+  const recommendedRoute = useMemo(
+    () => getRecommendedRouteFromDevelopment(development),
+    [development]
+  );
+
   const scenarioProgress = useMemo(
-    () => getScenarioProgress(completedScenarioKeys, townLevel),
-    [completedScenarioKeys, townLevel]
+    () => getScenarioProgress(completedScenarioKeys, townLevel, scenarioRoute),
+    [completedScenarioKeys, townLevel, scenarioRoute]
   );
 
   const activeBossInDesk = useMemo(
@@ -375,7 +402,8 @@ export default function App() {
       [],
       0,
       INITIAL_TOWN_DEVELOPMENT,
-      []
+      [],
+      null
     );
     setDay(1);
     setGold(100);
@@ -401,6 +429,7 @@ export default function App() {
         kind: 'info',
       },
     ]);
+    setScenarioRoute(null);
     setCompletedScenarioKeys([]);
     setHighestTownLevel(1);
     setDailyQuestSwapCount(0);
@@ -453,6 +482,7 @@ export default function App() {
     setDayReport(data.dayReport);
     setDispatchTransition(null);
     setChronicle(data.chronicle);
+    setScenarioRoute(data.scenarioRoute ?? null);
     setCompletedScenarioKeys(data.completedScenarioKeys ?? []);
     setHighestTownLevel(
       Math.max(data.townLevel, data.highestTownLevel ?? data.townLevel)
@@ -825,6 +855,10 @@ export default function App() {
       townLevel,
       getTownLevelFromProsperity(nextProsperity)
     );
+    const newlyLockedRoute: ScenarioRoute | null =
+      !scenarioRoute && nextLevel >= 2
+        ? getRecommendedRouteFromDevelopment(nextDev, sector)
+        : null;
     const priorPeak = Math.max(townLevel, highestTownLevel);
     const nextHighest = Math.max(priorPeak, nextLevel);
     let gainedTickets = 0;
@@ -848,6 +882,9 @@ export default function App() {
     const meta = DEVELOPMENT_SECTOR_META[sector];
     setGold((g) => g - cost + gainedGoldBonus);
     setDevelopment(finalDev);
+    if (newlyLockedRoute) {
+      setScenarioRoute(newlyLockedRoute);
+    }
 
     const logs: ChronicleEntry[] = [
       {
@@ -856,6 +893,14 @@ export default function App() {
         kind: 'growth',
       },
     ];
+
+    if (newlyLockedRoute) {
+      logs.unshift({
+        day,
+        message: `【物語分岐確定】街の主軸が「${DEVELOPMENT_SECTOR_META[newlyLockedRoute].label}」に定まり、「${SCENARIO_ROUTES[newlyLockedRoute].routeTitle}」が幕を開けた！`,
+        kind: 'growth',
+      });
+    }
 
     if (nextLevel > townLevel) {
       setTownLevel(nextLevel);
@@ -886,6 +931,7 @@ export default function App() {
         gainedTickets,
         gainedGoldBonus,
         gainedProsperityBonus,
+        lockedScenarioRoute: newlyLockedRoute,
       });
       sound.playLevelUp();
     } else {
@@ -917,6 +963,7 @@ export default function App() {
       nextHighestTownLevel,
       nextReputation,
       nextThreat,
+      nextScenarioRoute,
       newlyCompletedScenarioKeys,
       report,
     } = resolveDayDispatches(
@@ -930,7 +977,8 @@ export default function App() {
       threat,
       highestTownLevel,
       completedScenarioKeys,
-      gold
+      gold,
+      scenarioRoute
     );
 
     setParties(updatedParties);
@@ -943,6 +991,9 @@ export default function App() {
     setHighestTownLevel(nextHighestTownLevel);
     setReputation(nextReputation);
     setThreat(nextThreat);
+    if (nextScenarioRoute !== scenarioRoute) {
+      setScenarioRoute(nextScenarioRoute);
+    }
     if (newlyCompletedScenarioKeys.length > 0) {
       setCompletedScenarioKeys((prev) =>
         Array.from(new Set([...prev, ...newlyCompletedScenarioKeys]))
@@ -1004,6 +1055,13 @@ export default function App() {
         kind: 'growth',
       });
     }
+    if (report.lockedScenarioRoute) {
+      newLogs.push({
+        day,
+        message: `【物語分岐確定】「${DEVELOPMENT_SECTOR_META[report.lockedScenarioRoute].label}」が主軸となり、「${SCENARIO_ROUTES[report.lockedScenarioRoute].routeTitle}」が始まった！`,
+        kind: 'growth',
+      });
+    }
     if (report.unlockedBossTitle) {
       newLogs.push({
         day,
@@ -1014,7 +1072,7 @@ export default function App() {
     if (report.finalBossDefeated) {
       newLogs.push({
         day,
-        message: '【祝・完全討伐】最終ボス「災厄の古龍・イグニヴァル」を討ち果たした！',
+        message: `【祝・完全制覇】最終目標「${report.defeatedFinalBossTitle ?? '最終決戦'}」を達成した！`,
         kind: 'growth',
       });
     }
@@ -1180,7 +1238,8 @@ export default function App() {
       carriedQuests,
       threat,
       development,
-      completedScenarioKeys
+      completedScenarioKeys,
+      scenarioRoute
     );
     setDay(nextDayNumber);
     setDeskQuests(freshHand);
@@ -1227,10 +1286,20 @@ export default function App() {
       setGameState('GAME_OVER');
       return;
     }
-    const isFinalBossCleared =
-      completedScenarioKeys.includes('ch5_final_boss') ||
+    const clearedFinalBoss =
+      isFinalBossCleared(completedScenarioKeys, scenarioRoute) ||
       Boolean(dayReport?.finalBossDefeated);
-    if (isFinalBossCleared && !victoryAcknowledged) {
+    if (clearedFinalBoss && !victoryAcknowledged) {
+      const resolvedRoute =
+        scenarioRoute ?? getRecommendedRouteFromDevelopment(development);
+      const nextCleared = saveClearedRoute({
+        route: resolvedRoute,
+        clearedDays: day,
+        clearedAt: Date.now(),
+        finalProsperity: prosperity,
+        finalReputation: reputation,
+      });
+      setClearedRoutes(nextCleared);
       setVictoryAcknowledged(true);
       setGameState('VICTORY');
       return;
@@ -1243,10 +1312,18 @@ export default function App() {
     dealNextDayHand(day + 1);
   }
 
-  function continueEndlessAfterVictory() {
-    setActiveArea('desk');
-    sound.playSunrise();
-    setGameState('SUNRISE');
+  function finishVictoryAndReturnToTitle() {
+    const resolvedRoute =
+      scenarioRoute ?? getRecommendedRouteFromDevelopment(development);
+    const nextCleared = saveClearedRoute({
+      route: resolvedRoute,
+      clearedDays: day,
+      clearedAt: Date.now(),
+      finalProsperity: prosperity,
+      finalReputation: reputation,
+    });
+    setClearedRoutes(nextCleared);
+    returnToTitleMenu(true);
   }
 
   const ctaLabel =
@@ -1326,10 +1403,10 @@ export default function App() {
                   ギルド運営・依頼合成シミュレーション
                 </p>
                 <h1 className="font-display text-2xl font-bold leading-tight text-[#FBF6EE] sm:text-4xl [text-wrap:balance]">
-                  ギルドの受付として依頼を割り振り、街を発展させていきましょう。
+                  ギルドの受付として依頼を割り振り、街の運命を導きましょう。
                 </h1>
                 <p className="text-sm leading-relaxed text-[#CFC0AE] sm:text-base">
-                  辺境の開拓村に赴任した受付係として、冒険者たちへ依頼を渡しながら街を育て、全5章の連続任務の先に待つ冒険を見届けましょう。
+                  辺境の開拓村に赴任した受付係として、冒険者へ依頼を渡しながら街を育てましょう。街Lv.2で最も伸びた分野に応じて、6つの異なる物語（全5章）へ分岐します。
                 </p>
               </div>
 
@@ -1337,8 +1414,11 @@ export default function App() {
                 <div className="space-y-2.5">
                   <p className="text-xs font-mono-tabular text-[#BBA993]">
                     自動保存 · {savedGame.day}日目 · Lv.{savedGame.townLevel}{' '}
-                    {getTownStage(savedGame.townLevel).title} · 所持金{' '}
-                    {savedGame.gold}G
+                    {getTownStage(savedGame.townLevel).title}
+                    {savedGame.scenarioRoute
+                      ? ` · ${SCENARIO_ROUTES[savedGame.scenarioRoute].routeTitle}`
+                      : ''}
+                    {' · '}所持金 {savedGame.gold}G
                   </p>
                   <div className="grid grid-cols-2 gap-2.5 sm:flex sm:flex-wrap sm:items-center sm:gap-3">
                     <button
@@ -1387,6 +1467,51 @@ export default function App() {
                   </button>
                 </div>
               )}
+
+              <div className="rounded-lg border border-[#342820] bg-[#19130F]/90 p-3">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-[#E8DBC9]">
+                    <Crown size={13} className="text-amber-300" aria-hidden="true" />
+                    <span>制覇ルート記録</span>
+                  </span>
+                  <span className="font-mono-tabular text-[11px] text-amber-300">
+                    {ROUTE_ORDER.filter((r) => Boolean(clearedRoutes[r])).length} / 6
+                  </span>
+                </div>
+                <div className="mt-2 grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+                  {ROUTE_ORDER.map((routeKey) => {
+                    const rec = clearedRoutes[routeKey];
+                    const def = SCENARIO_ROUTES[routeKey];
+                    return (
+                      <div
+                        key={routeKey}
+                        title={
+                          rec
+                            ? `${def.routeTitle}（最短 ${rec.clearedDays}日で制覇）`
+                            : `${def.routeTitle}（未制覇）`
+                        }
+                        className={`flex items-center justify-between gap-1.5 rounded border px-2 py-1 text-[11px] ${
+                          rec
+                            ? 'border-amber-500/40 bg-amber-950/25 text-[#F5EFE6]'
+                            : 'border-[#2D231B] bg-[#140F0C] text-[#786857]'
+                        }`}
+                      >
+                        <span className="inline-flex min-w-0 items-center gap-1.5">
+                          <ElementSymbol element={routeKey} size={11} showLabel={false} />
+                          <span className="truncate">{def.routeTitle}</span>
+                        </span>
+                        {rec && (
+                          <CheckCircle2
+                            size={11}
+                            className="shrink-0 text-emerald-400"
+                            aria-hidden="true"
+                          />
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
 
             <div className="lg:col-span-6">
@@ -1471,6 +1596,7 @@ export default function App() {
                   <DeskView
                     variant="mobile"
                     scenarioProgress={scenarioProgress}
+                    recommendedRoute={recommendedRoute}
                     activeBossInProgress={activeBossInProgress}
                     tutorialTip={tutorialTip}
                     onDismissTutorial={() => setTutorialDismissed(true)}
@@ -1520,6 +1646,8 @@ export default function App() {
                     prosperity={prosperity}
                     development={development}
                     sectorInvestCounts={sectorInvestCounts}
+                    scenarioRoute={scenarioRoute}
+                    recommendedRoute={recommendedRoute}
                     day={day}
                     gold={gold}
                     investProsperityGain={investProsperityGain}
@@ -1582,6 +1710,8 @@ export default function App() {
                   prosperity={prosperity}
                   development={development}
                   sectorInvestCounts={sectorInvestCounts}
+                  scenarioRoute={scenarioRoute}
+                  recommendedRoute={recommendedRoute}
                   day={day}
                   gold={gold}
                   investProsperityGain={investProsperityGain}
@@ -1608,6 +1738,7 @@ export default function App() {
                 <ChapterObjectiveCard
                   scenarioProgress={scenarioProgress}
                   activeBossInProgress={activeBossInProgress}
+                  recommendedRoute={recommendedRoute}
                 />
                 {tutorialTip && (
                   <TutorialTip
@@ -1624,6 +1755,7 @@ export default function App() {
                 <DeskView
                   variant="desktop"
                   scenarioProgress={scenarioProgress}
+                  recommendedRoute={recommendedRoute}
                   activeBossInProgress={activeBossInProgress}
                   tutorialTip={tutorialTip}
                   onDismissTutorial={() => setTutorialDismissed(true)}
@@ -2044,10 +2176,10 @@ export default function App() {
           </div>
           <div>
             <h3 className="font-semibold text-amber-300">
-              4. 全5章の連続任務・ボス討伐と「防衛崩壊」
+              4. 6分野ルート分岐・ボス討伐と「防衛崩壊」
             </h3>
             <p className="mt-1 text-xs">
-              各章の連続任務（緑枠）を順番に達成すると、その章の「討伐目標（赤枠ボス）」が出現します。ボス戦は1部隊での単独出撃となり、放置や失敗を重ねると発展度被害と脅威度が加速度的に膨らみ（最大5倍）、発展度が0になるかLv.2以上からLv.1へ転落すると「防衛崩壊」でゲームオーバーになります。第5章の最終ボス「災厄の古龍・イグニヴァル」を討伐するとクリアです。
+              各章の連続任務（緑枠）を順番に達成すると、その章の「討伐目標（赤枠ボス）」が出現します。街Lv.2到達時点で最も発展度の高い分野に応じて第2〜5章が6通りの物語へ分岐し、第5章の最終目標を達成するとルート別のエンディングを迎えてクリアとなります。ボス戦は1部隊での単独出撃となり、放置や失敗を重ねると発展度被害と脅威度が加速度的に膨らみ（最大5倍）、発展度が0になるかLv.2以上からLv.1へ転落すると「防衛崩壊」でゲームオーバーになります。
             </p>
           </div>
           <div>
@@ -2106,64 +2238,103 @@ export default function App() {
       </SheetFrame>
 
       {/* VICTORY MODAL */}
-      {gameState === 'VICTORY' && (
-        <div
-          className="fixed inset-0 z-[80] flex items-center justify-center bg-black/80 p-4 backdrop-blur-xs"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="victory-modal-title"
-        >
-          <div className="w-full max-w-lg overflow-hidden rounded-xl border border-amber-500/50 bg-[#211A15] p-6 text-center text-[#F5EFE6] shadow-2xl">
-            <p className="text-xs font-mono-tabular text-amber-300">
-              最終目標達成 · {day}日目
-            </p>
-            <h2
-              id="victory-modal-title"
-              className="mt-1 font-display text-2xl font-bold text-amber-200"
-            >
-              「災厄の古龍・イグニヴァル」を討伐しました！
-            </h2>
-            <p className="mt-3 text-sm leading-relaxed text-[#D8CBB9]">
-              小さな開拓村から始まったギルドは、あなたの的確な采配によって王都級都市へと成長し、ついに大陸を脅かす古龍を打ち倒しました！
-            </p>
-            <div className="mt-5 grid grid-cols-3 gap-3 rounded-lg border border-[#3A2E24] bg-[#19130F] p-3 font-mono-tabular text-xs">
-              <div>
-                <p className="text-[#9E8C77]">経過日数</p>
-                <p className="mt-0.5 text-base font-bold text-white">{day}日</p>
+      {gameState === 'VICTORY' && (() => {
+        const activeVictoryRoute =
+          scenarioRoute ?? getRecommendedRouteFromDevelopment(development);
+        const victoryRouteDef = SCENARIO_ROUTES[activeVictoryRoute];
+        const aceParty = [...parties].sort(
+          (a, b) => b.level - a.level || b.completedQuests - a.completedQuests
+        )[0];
+        const topSector = getRecommendedRouteFromDevelopment(development);
+
+        return (
+          <div
+            className="fixed inset-0 z-[80] flex items-center justify-center overscroll-contain bg-black/85 p-4 backdrop-blur-xs"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="victory-modal-title"
+          >
+            <div className="max-h-[92dvh] w-full max-w-xl overflow-y-auto overscroll-contain rounded-xl border border-amber-500/55 bg-[#211A15] p-5 text-center text-[#F5EFE6] shadow-2xl sm:p-6">
+              <div className="inline-flex items-center gap-2 rounded border border-amber-400/50 bg-amber-500/15 px-2.5 py-1 text-xs font-mono-tabular font-semibold text-amber-200">
+                <ElementSymbol element={activeVictoryRoute} size={13} showLabel={false} />
+                <span>
+                  完全制覇 · {victoryRouteDef.routeTitle}（{day}日目）
+                </span>
               </div>
-              <div>
-                <p className="text-[#9E8C77]">在籍部隊</p>
-                <p className="mt-0.5 text-base font-bold text-emerald-300">
-                  {parties.length}組
-                </p>
-              </div>
-              <div>
-                <p className="text-[#9E8C77]">発展度</p>
-                <p className="mt-0.5 text-base font-bold text-amber-300">
-                  {prosperity}
-                </p>
-              </div>
-            </div>
-            <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:justify-center">
-              <button
-                type="button"
-                onClick={continueEndlessAfterVictory}
-                className="inline-flex min-h-[48px] w-full items-center justify-center rounded-lg border border-[#4A3B2F] px-5 text-sm font-semibold text-[#F5EFE6] hover:bg-[#31261E] sm:h-11 sm:min-h-0 sm:w-auto whitespace-nowrap shrink-0"
+
+              <h2
+                id="victory-modal-title"
+                className="mt-3 font-display text-xl font-bold text-amber-200 sm:text-2xl [text-wrap:balance]"
               >
-                このまま続ける
-              </button>
-              <button
-                type="button"
-                onClick={startNewGame}
-                className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg bg-amber-600 px-5 text-sm font-semibold text-white hover:bg-amber-500 sm:h-11 sm:min-h-0 sm:w-auto whitespace-nowrap shrink-0"
-              >
-                <RotateCcw size={15} aria-hidden="true" />
-                <span>もう一度遊ぶ</span>
-              </button>
+                {victoryRouteDef.ending.headline}
+              </h2>
+
+              <p className="mt-3 text-sm leading-relaxed text-[#E2D5C4]">
+                {victoryRouteDef.ending.summary}
+              </p>
+
+              <p className="mt-3 rounded-lg border border-[#3A2E24] bg-[#19130F] px-3.5 py-2.5 text-xs italic leading-relaxed text-amber-200/90">
+                {victoryRouteDef.ending.epilogueQuote}
+              </p>
+
+              <div className="mt-4 grid grid-cols-2 gap-2.5 rounded-lg border border-[#3A2E24] bg-[#19130F] p-3 font-mono-tabular text-xs sm:grid-cols-4">
+                <div>
+                  <p className="text-[#9E8C77]">経過日数</p>
+                  <p className="mt-0.5 text-base font-bold text-white">{day}日</p>
+                </div>
+                <div>
+                  <p className="text-[#9E8C77]">最終発展度</p>
+                  <p className="mt-0.5 text-base font-bold text-amber-300">
+                    {prosperity}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[#9E8C77]">ギルド評判</p>
+                  <p className="mt-0.5 text-base font-bold text-emerald-300">
+                    {reputation}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[#9E8C77]">在籍部隊</p>
+                  <p className="mt-0.5 text-base font-bold text-[#F5EFE6]">
+                    {parties.length}組
+                  </p>
+                </div>
+              </div>
+
+              <div className="mt-3 rounded-lg border border-[#3A2E24] bg-[#18120E] p-3 text-left text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[#D8CBB9]">
+                  <span>
+                    最高発展分野：
+                    <strong className="ml-1 text-amber-200">
+                      {DEVELOPMENT_SECTOR_META[topSector].label}
+                    </strong>
+                  </span>
+                  {aceParty && (
+                    <span>
+                      主力部隊：
+                      <strong className="ml-1 text-emerald-300">
+                        {aceParty.name}（Lv.{aceParty.level}）
+                      </strong>
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div className="mt-5 flex justify-center">
+                <button
+                  type="button"
+                  onClick={finishVictoryAndReturnToTitle}
+                  className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg bg-amber-600 px-6 text-sm font-semibold text-white transition-colors hover:bg-amber-500 sm:h-11 sm:min-h-0 sm:w-auto whitespace-nowrap shrink-0"
+                >
+                  <RotateCcw size={15} aria-hidden="true" />
+                  <span>トップ画面へ戻る</span>
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* GAME OVER MODAL */}
       {gameState === 'GAME_OVER' && (

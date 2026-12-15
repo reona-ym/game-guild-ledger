@@ -1,6 +1,11 @@
-import { Coins } from 'lucide-react';
+import { Coins, Flag, Star } from 'lucide-react';
 import { DEVELOPMENT_SECTOR_META } from '../../data/guildData';
-import { DevelopmentSector, TownDevelopment } from '../../types/game';
+import { SCENARIO_ROUTES } from '../../data/scenarioData';
+import {
+  DevelopmentSector,
+  ScenarioRoute,
+  TownDevelopment,
+} from '../../types/game';
 import {
   getBaseInvestCost,
   getQuestCategoryWeights,
@@ -17,6 +22,8 @@ interface TownInvestSheetProps {
   gold: number;
   development: TownDevelopment;
   sectorInvestCounts: TownDevelopment;
+  scenarioRoute?: ScenarioRoute | null;
+  recommendedRoute?: ScenarioRoute;
   investProsperityGain: number;
   onInvestSector: (sector: DevelopmentSector) => void;
   onOpenHelp: () => void;
@@ -38,12 +45,16 @@ export function TownInvestSheet({
   gold,
   development,
   sectorInvestCounts,
+  scenarioRoute = null,
+  recommendedRoute = 'fire',
   investProsperityGain,
   onInvestSector,
   onOpenHelp,
 }: TownInvestSheetProps) {
   const { sharesPct } = getQuestCategoryWeights(development);
   const baseCost = getBaseInvestCost(townLevel);
+  const activeRouteDef = scenarioRoute ? SCENARIO_ROUTES[scenarioRoute] : null;
+  const forecastRouteDef = SCENARIO_ROUTES[recommendedRoute];
 
   return (
     <SheetFrame
@@ -63,6 +74,28 @@ export function TownInvestSheet({
           <InfoHint onOpenHelp={onOpenHelp} />
         </div>
 
+        <div className="flex items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-950/20 px-3 py-2 text-[11px] text-[#e8dbc9]">
+          <Flag size={13} className="shrink-0 text-amber-300" aria-hidden="true" />
+          {activeRouteDef ? (
+            <span>
+              進行ルート確定：
+              <strong className="ml-1 text-amber-200">
+                {activeRouteDef.routeTitle}
+              </strong>
+              （{DEVELOPMENT_SECTOR_META[activeRouteDef.route].label}）
+            </span>
+          ) : (
+            <span>
+              街Lv.2到達時の最上位分野へ分岐（現在：
+              <strong className="text-amber-200">
+                {DEVELOPMENT_SECTOR_META[recommendedRoute].label} →{' '}
+                {forecastRouteDef.routeTitle}
+              </strong>
+              ）
+            </span>
+          )}
+        </div>
+
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           {SECTOR_ORDER.map((sector) => {
             const meta = DEVELOPMENT_SECTOR_META[sector];
@@ -70,6 +103,8 @@ export function TownInvestSheet({
             const cost = getSectorInvestCost(sectorInvestCounts[sector] ?? 0, townLevel);
             const questShare = sharesPct[meta.targetCategory];
             const affordable = gold >= cost;
+            const isLeading = !scenarioRoute && sector === recommendedRoute;
+            const isLocked = scenarioRoute === sector;
             return (
               <button
                 key={sector}
@@ -85,8 +120,14 @@ export function TownInvestSheet({
                 <span className="flex min-w-0 items-center gap-2">
                   <ElementSymbol element={sector} size={16} showLabel={false} />
                   <span className="min-w-0">
-                    <span className="block truncate text-xs font-bold">
-                      {meta.investLabel}
+                    <span className="flex items-center gap-1.5 text-xs font-bold">
+                      <span className="truncate">{meta.investLabel}</span>
+                      {(isLeading || isLocked) && (
+                        <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-black/25 px-1.5 py-0.5 text-[9px] font-semibold text-amber-200">
+                          <Star size={9} className="fill-amber-200" aria-hidden="true" />
+                          {isLocked ? '進行中' : '分岐候補'}
+                        </span>
+                      )}
                     </span>
                     <span
                       className={`block truncate text-[10px] ${

@@ -3,13 +3,18 @@ import {
   ArrowRight,
   Building2,
   Coins,
+  Flag,
   Sparkles,
   Ticket,
   UserPlus,
   X,
 } from 'lucide-react';
 import { motion, useReducedMotion } from 'motion/react';
+import { DEVELOPMENT_SECTOR_META } from '../data/guildData';
+import { SCENARIO_ROUTES } from '../data/scenarioData';
+import { ScenarioRoute } from '../types/game';
 import { getBaseInvestCost, getTownStage } from '../utils/gameLogic';
+import { ElementSymbol } from './AttributeIcon';
 
 export interface TownRankUpEvent {
   fromLevel: number;
@@ -17,6 +22,7 @@ export interface TownRankUpEvent {
   gainedTickets: number;
   gainedGoldBonus?: number;
   gainedProsperityBonus?: number;
+  lockedScenarioRoute?: ScenarioRoute | null;
 }
 
 interface TownRankUpModalProps {
@@ -152,6 +158,28 @@ export function TownRankUpModal({
                   発展記念の基盤整備として街の発展度 +{event.gainedProsperityBonus} を獲得！
                 </span>
               </p>
+            )}
+            {event.lockedScenarioRoute && (
+              <div className="space-y-1 rounded-md border border-emerald-500/40 bg-emerald-950/30 p-2.5">
+                <p className="flex flex-wrap items-center gap-1.5 font-semibold text-emerald-200">
+                  <Flag size={13} className="shrink-0" aria-hidden="true" />
+                  <span>物語分岐確定：</span>
+                  <ElementSymbol
+                    element={event.lockedScenarioRoute}
+                    size={13}
+                    showLabel={false}
+                  />
+                  <span>
+                    {SCENARIO_ROUTES[event.lockedScenarioRoute].routeTitle}
+                  </span>
+                  <span className="text-[11px] font-normal text-emerald-300/90">
+                    （{DEVELOPMENT_SECTOR_META[event.lockedScenarioRoute].label}）
+                  </span>
+                </p>
+                <p className="text-[11px] leading-relaxed text-[#D8CBB9]">
+                  {SCENARIO_ROUTES[event.lockedScenarioRoute].routeShortDesc}
+                </p>
+              </div>
             )}
             <p className="text-[11px] text-[#BBA993]">
               街ランク上昇に伴い、分野別投資の回数がリセットされ、Lv.{event.toLevel}の初期額（{nextBaseCost}G）から再スタートします。

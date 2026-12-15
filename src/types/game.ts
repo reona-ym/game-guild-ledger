@@ -4,6 +4,8 @@ export type QuestCategory = ElementType;
 
 export type DevelopmentSector = ElementType;
 
+export type ScenarioRoute = DevelopmentSector;
+
 export type TownDevelopment = Record<ElementType, number>;
 
 export type PersistenceKind = 'patron' | 'recurring' | 'escalating';
@@ -220,7 +222,9 @@ export interface DayReport {
   totalProsperityLost?: number;
   completedScenarioTitles?: string[];
   unlockedBossTitle?: string | null;
+  lockedScenarioRoute?: ScenarioRoute | null;
   finalBossDefeated?: boolean;
+  defeatedFinalBossTitle?: string | null;
   updatedCarriedDeskQuests?: Quest[];
   escalatedQuests?: {
     title: string;

@@ -3,15 +3,22 @@ import {
   Building2,
   ChevronRight,
   Coins,
+  Flag,
   ListOrdered,
   MapPinned,
+  Star,
 } from 'lucide-react';
 import {
   DEVELOPMENT_SECTOR_META,
   ELEMENT_INFO,
   TOWN_STAGES,
 } from '../../data/guildData';
-import { DevelopmentSector, TownDevelopment } from '../../types/game';
+import { SCENARIO_ROUTES } from '../../data/scenarioData';
+import {
+  DevelopmentSector,
+  ScenarioRoute,
+  TownDevelopment,
+} from '../../types/game';
 import {
   getBaseInvestCost,
   getQuestCategoryWeights,
@@ -30,6 +37,8 @@ interface TownPanelProps {
   prosperity: number;
   development: TownDevelopment;
   sectorInvestCounts: TownDevelopment;
+  scenarioRoute?: ScenarioRoute | null;
+  recommendedRoute?: ScenarioRoute;
   day: number;
   gold: number;
   investProsperityGain: number;
@@ -43,6 +52,8 @@ export function TownPanel({
   prosperity,
   development,
   sectorInvestCounts,
+  scenarioRoute = null,
+  recommendedRoute = 'fire',
   day,
   gold,
   investProsperityGain,
@@ -86,6 +97,8 @@ export function TownPanel({
   const affordableSectorCount = SECTOR_ORDER.filter(
     (sector) => gold >= getSectorInvestCost(sectorInvestCounts[sector] ?? 0, townLevel)
   ).length;
+  const activeRouteDef = scenarioRoute ? SCENARIO_ROUTES[scenarioRoute] : null;
+  const forecastRouteDef = SCENARIO_ROUTES[recommendedRoute];
 
   return (
     <>
@@ -163,15 +176,23 @@ export function TownPanel({
                 3,
                 Math.min(100, Math.round((value / maxSectorValue) * 100))
               );
+              const isLeadingCandidate = !scenarioRoute && sector === recommendedRoute;
+              const isLockedRoute = scenarioRoute === sector;
               return (
                 <div
                   key={sector}
                   className="flex items-center gap-2"
                   title={`${meta.label}: ${value}（平均 ${avgSectorValue} · 依頼率 ${questShare}%）`}
                 >
-                  <ElementSymbol element={sector} size={13} showLabel={false} />
+                  <span className="relative inline-flex shrink-0 items-center">
+                    <ElementSymbol element={sector} size={13} showLabel={false} />
+                  </span>
                   <div
-                    className="gauge-track relative h-2.5 flex-1"
+                    className={`gauge-track relative h-2.5 flex-1 ${
+                      isLeadingCandidate || isLockedRoute
+                        ? 'ring-1 ring-amber-400/45'
+                        : ''
+                    }`}
                     role="progressbar"
                     aria-label={`${meta.label}の発展度 ${value}`}
                     aria-valuenow={value}
@@ -190,12 +211,27 @@ export function TownPanel({
                       style={{ left: `${avgMarkerPct}%` }}
                     />
                   </div>
+                  {(isLeadingCandidate || isLockedRoute) && (
+                    <Star
+                      size={10}
+                      className="shrink-0 fill-amber-300 text-amber-300"
+                      aria-hidden="true"
+                    />
+                  )}
                   <span className="w-7 shrink-0 text-right font-mono-tabular text-[10px] text-ink-muted">
                     {value}
                   </span>
                 </div>
               );
             })}
+            <p className="flex items-center gap-1.5 pt-0.5 text-[10px] text-[#cbb89e]">
+              <Flag size={10} className="shrink-0 text-amber-300" aria-hidden="true" />
+              <span className="truncate">
+                {activeRouteDef
+                  ? `進行ルート：${activeRouteDef.routeTitle}`
+                  : `Lv.2分岐候補：${DEVELOPMENT_SECTOR_META[recommendedRoute].label} → ${forecastRouteDef.routeTitle}`}
+              </span>
+            </p>
           </div>
 
           <div className="flex items-center justify-between gap-2 border-t border-[#2d231b] pt-2 text-[10px] text-[#9e8c77]">
@@ -242,6 +278,8 @@ export function TownPanel({
         gold={gold}
         development={development}
         sectorInvestCounts={sectorInvestCounts}
+        scenarioRoute={scenarioRoute}
+        recommendedRoute={recommendedRoute}
         investProsperityGain={investProsperityGain}
         onInvestSector={onInvestSector}
         onOpenHelp={onOpenHelp}

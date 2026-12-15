@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { motion, useReducedMotion } from 'motion/react';
 import { DEVELOPMENT_SECTOR_META } from '../data/guildData';
+import { SCENARIO_ROUTES } from '../data/scenarioData';
 import { DayReport, DevelopmentSector, DispatchOutcome } from '../types/game';
 import { getThreatStage, getTownStage } from '../utils/gameLogic';
 import { ElementSymbol, PartyEmblem } from './AttributeIcon';
@@ -202,11 +203,30 @@ export function RoundSummaryModal({ report, onProceed }: RoundSummaryModalProps)
             </div>
           )}
 
-          {((report.completedScenarioTitles?.length ?? 0) > 0 || report.unlockedBossTitle) && (
+          {((report.completedScenarioTitles?.length ?? 0) > 0 ||
+            Boolean(report.unlockedBossTitle) ||
+            Boolean(report.lockedScenarioRoute) ||
+            Boolean(report.finalBossDefeated)) && (
             <div className="rounded-lg border border-emerald-600/50 bg-emerald-950/30 p-4">
               <div className="flex items-start gap-3">
                 <Flag size={18} className="mt-0.5 shrink-0 text-emerald-300" aria-hidden="true" />
                 <div className="space-y-1 text-xs">
+                  {report.lockedScenarioRoute && (
+                    <p className="flex flex-wrap items-center gap-1.5 font-bold text-amber-200">
+                      <span>物語分岐確定：</span>
+                      <ElementSymbol
+                        element={report.lockedScenarioRoute}
+                        size={13}
+                        showLabel={false}
+                      />
+                      <span>
+                        {SCENARIO_ROUTES[report.lockedScenarioRoute].routeTitle}
+                      </span>
+                      <span className="font-normal text-[#D8CBB9]">
+                        （{DEVELOPMENT_SECTOR_META[report.lockedScenarioRoute].label}路線）
+                      </span>
+                    </p>
+                  )}
                   {report.completedScenarioTitles?.map((title) => (
                     <p key={title} className="font-semibold text-emerald-200">
                       シナリオ任務達成：「{title}」
@@ -219,7 +239,7 @@ export function RoundSummaryModal({ report, onProceed }: RoundSummaryModalProps)
                   )}
                   {report.finalBossDefeated && (
                     <p className="font-bold text-amber-200">
-                      災厄の古龍を討ち倒しました！ ギルドの凱旋報告へ進めます。
+                      最終目標「{report.defeatedFinalBossTitle ?? '最終決戦'}」を達成しました！ ギルドの凱旋・結末報告へ進めます。
                     </p>
                   )}
                 </div>

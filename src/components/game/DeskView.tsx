@@ -1,6 +1,6 @@
 import { ListChecks, ScrollText, ShieldAlert, Users } from 'lucide-react';
 import type { getScenarioProgress } from '../../data/scenarioData';
-import { AdventurerParty, Quest } from '../../types/game';
+import { AdventurerParty, Quest, ScenarioRoute } from '../../types/game';
 import { DifficultyStars } from '../AttributeIcon';
 import { ChapterObjectiveCard } from './ChapterObjectiveCard';
 import { GameButton } from './GameButton';
@@ -14,6 +14,7 @@ import { TutorialTip } from './TutorialTip';
 interface DeskViewProps {
   variant: 'desktop' | 'mobile';
   scenarioProgress: ReturnType<typeof getScenarioProgress>;
+  recommendedRoute?: ScenarioRoute;
   activeBossInProgress: boolean;
   tutorialTip: { title: string; body: string } | null;
   onDismissTutorial: () => void;
@@ -44,6 +45,7 @@ interface DeskViewProps {
 export function DeskView({
   variant,
   scenarioProgress,
+  recommendedRoute = 'fire',
   activeBossInProgress,
   tutorialTip,
   onDismissTutorial,
@@ -93,6 +95,7 @@ export function DeskView({
           <ChapterObjectiveCard
             scenarioProgress={scenarioProgress}
             activeBossInProgress={activeBossInProgress}
+            recommendedRoute={recommendedRoute}
             compact
           />
           {tutorialTip && (

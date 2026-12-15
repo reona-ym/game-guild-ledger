@@ -3,6 +3,7 @@ import {
   ChronicleEntry,
   DayReport,
   Quest,
+  ScenarioRoute,
   TownDevelopment,
 } from '../types/game';
 
@@ -37,6 +38,7 @@ export interface SavedGameData {
   dayReport: DayReport | null;
   chronicle: ChronicleEntry[];
   victoryAcknowledged: boolean;
+  scenarioRoute?: ScenarioRoute | null;
   completedScenarioKeys?: string[];
   highestTownLevel?: number;
   tutorialDismissed?: boolean;
@@ -44,7 +46,24 @@ export interface SavedGameData {
   dailyQuestSwapCount?: number;
 }
 
+export interface ClearedRouteRecord {
+  route: ScenarioRoute;
+  clearedDays: number;
+  clearedAt: number;
+  finalProsperity: number;
+  finalReputation: number;
+}
+
 const SAVE_STORAGE_KEY = 'frontier_guild_ledger_save_v1';
+const CLEARED_ROUTES_STORAGE_KEY = 'frontier_guild_ledger_cleared_routes_v1';
+const VALID_ROUTES: ReadonlySet<ScenarioRoute> = new Set([
+  'fire',
+  'water',
+  'wind',
+  'earth',
+  'light',
+  'dark',
+]);
 
 const VALID_RESUME_STATES: ReadonlySet<ResumableGameState> = new Set([
   'PLAYING',
@@ -167,6 +186,28 @@ export function loadSavedGame(): SavedGameData | null {
       return null;
     }
 
+    const parsedRoute =
+      typeof parsed.scenarioRoute === 'string' &&
+      VALID_ROUTES.has(parsed.scenarioRoute as ScenarioRoute)
+        ? (parsed.scenarioRoute as ScenarioRoute)
+        : null;
+    const rawCompletedKeys = Array.isArray(parsed.completedScenarioKeys)
+      ? parsed.completedScenarioKeys.filter(
+          (k): k is string => typeof k === 'string'
+        )
+      : [];
+    const parsedHighestTownLevel =
+      typeof parsed.highestTownLevel === 'number' &&
+      Number.isFinite(parsed.highestTownLevel)
+        ? Math.max(parsed.townLevel, parsed.highestTownLevel)
+        : parsed.townLevel;
+    const inferredLegacyRoute: ScenarioRoute | null =
+      parsedRoute ??
+      (parsedHighestTownLevel >= 2 ||
+      rawCompletedKeys.some((k) => /^ch[2-5]_/.test(k))
+        ? 'fire'
+        : null);
+
     return {
       version: 1,
       appVersion: parsed.appVersion,
@@ -190,16 +231,9 @@ export function loadSavedGame(): SavedGameData | null {
       dayReport: parsed.dayReport ?? null,
       chronicle: parsed.chronicle,
       victoryAcknowledged: Boolean(parsed.victoryAcknowledged),
-      completedScenarioKeys: Array.isArray(parsed.completedScenarioKeys)
-        ? parsed.completedScenarioKeys.filter(
-            (k): k is string => typeof k === 'string'
-          )
-        : [],
-      highestTownLevel:
-        typeof parsed.highestTownLevel === 'number' &&
-        Number.isFinite(parsed.highestTownLevel)
-          ? Math.max(parsed.townLevel, parsed.highestTownLevel)
-          : parsed.townLevel,
+      scenarioRoute: inferredLegacyRoute,
+      completedScenarioKeys: rawCompletedKeys,
+      highestTownLevel: parsedHighestTownLevel,
       tutorialDismissed: Boolean(parsed.tutorialDismissed),
       sectorInvestCounts: isValidDevelopment(parsed.sectorInvestCounts)
         ? parsed.sectorInvestCounts
@@ -225,7 +259,7 @@ export function saveGame(data: SavedGameData): void {
     };
     window.localStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(payload));
   } catch {
-    // Ignore storage quota / privacy mode errors
+    // Ignore storage storage quota / privacy mode errors
   }
 }
 
@@ -236,4 +270,77 @@ export function clearSavedGame(): void {
   } catch {
     // Ignore storage errors
   }
+}
+
+export function loadClearedRoutes(): Partial<
+  Record<ScenarioRoute, ClearedRouteRecord>
+> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(CLEARED_ROUTES_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, unknown> | null;
+    if (!parsed || typeof parsed !== 'object') return {};
+    const result: Partial<Record<ScenarioRoute, ClearedRouteRecord>> = {};
+    for (const route of VALID_ROUTES) {
+      const entry = parsed[route] as Partial<ClearedRouteRecord> | undefined;
+      if (
+        entry &&
+        typeof entry.clearedDays === 'number' &&
+        Number.isFinite(entry.clearedDays)
+      ) {
+        result[route] = {
+          route,
+          clearedDays: entry.clearedDays,
+          clearedAt:
+            typeof entry.clearedAt === 'number' ? entry.clearedAt : Date.now(),
+          finalProsperity:
+            typeof entry.finalProsperity === 'number'
+              ? entry.finalProsperity
+              : 0,
+          finalReputation:
+            typeof entry.finalReputation === 'number'
+              ? entry.finalReputation
+              : 0,
+        };
+      }
+    }
+    return result;
+  } catch {
+    return {};
+  }
+}
+
+export function saveClearedRoute(
+  record: ClearedRouteRecord
+): Partial<Record<ScenarioRoute, ClearedRouteRecord>> {
+  const existing = loadClearedRoutes();
+  const prev = existing[record.route];
+  const merged: Partial<Record<ScenarioRoute, ClearedRouteRecord>> = {
+    ...existing,
+    [record.route]: {
+      route: record.route,
+      clearedDays: prev
+        ? Math.min(prev.clearedDays, record.clearedDays)
+        : record.clearedDays,
+      clearedAt: record.clearedAt,
+      finalProsperity: prev
+        ? Math.max(prev.finalProsperity, record.finalProsperity)
+        : record.finalProsperity,
+      finalReputation: prev
+        ? Math.max(prev.finalReputation, record.finalReputation)
+        : record.finalReputation,
+    },
+  };
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(
+        CLEARED_ROUTES_STORAGE_KEY,
+        JSON.stringify(merged)
+      );
+    } catch {
+      // Ignore storage errors
+    }
+  }
+  return merged;
 }

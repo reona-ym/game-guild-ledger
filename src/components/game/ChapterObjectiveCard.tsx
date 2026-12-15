@@ -1,11 +1,15 @@
 import { Crown, Flag, Swords } from 'lucide-react';
-import type { getScenarioProgress } from '../../data/scenarioData';
+import { DEVELOPMENT_SECTOR_META } from '../../data/guildData';
+import { getScenarioProgress, SCENARIO_ROUTES } from '../../data/scenarioData';
+import { ScenarioRoute } from '../../types/game';
+import { ElementSymbol } from '../AttributeIcon';
 
 type ScenarioProgress = ReturnType<typeof getScenarioProgress>;
 
 interface ChapterObjectiveCardProps {
   scenarioProgress: ScenarioProgress;
   activeBossInProgress: boolean;
+  recommendedRoute?: ScenarioRoute;
   compact?: boolean;
   className?: string;
 }
@@ -13,9 +17,14 @@ interface ChapterObjectiveCardProps {
 export function ChapterObjectiveCard({
   scenarioProgress,
   activeBossInProgress,
+  recommendedRoute = 'fire',
   compact = false,
   className = '',
 }: ChapterObjectiveCardProps) {
+  const activeRouteDef = scenarioProgress.routeDef;
+  const forecastRouteDef = SCENARIO_ROUTES[recommendedRoute];
+  const forecastSectorMeta = DEVELOPMENT_SECTOR_META[recommendedRoute];
+
   return (
     <div
       className={`rounded-xl border ${
@@ -56,9 +65,36 @@ export function ChapterObjectiveCard({
         </span>
       </div>
 
+      {activeRouteDef ? (
+        <div
+          className={`flex items-center gap-1.5 text-[11px] font-semibold text-amber-200 ${
+            compact ? 'mt-1' : 'mt-2'
+          }`}
+        >
+          <ElementSymbol element={activeRouteDef.route} size={12} showLabel={false} />
+          <span className="truncate">{activeRouteDef.routeTitle}</span>
+          <span className="shrink-0 text-[10px] font-normal text-[#bba993]">
+            （{activeRouteDef.badgeLabel}）
+          </span>
+        </div>
+      ) : (
+        <div
+          className={`flex items-center gap-1.5 text-[10px] text-[#c7b6a1] ${
+            compact ? 'mt-1' : 'mt-2'
+          }`}
+        >
+          <ElementSymbol element={recommendedRoute} size={11} showLabel={false} />
+          <span className="truncate">
+            {compact
+              ? `Lv.2分岐候補：${forecastRouteDef.routeTitle}`
+              : `Lv.2で分岐（現最有力：${forecastSectorMeta.label} → ${forecastRouteDef.routeTitle}）`}
+          </span>
+        </div>
+      )}
+
       {!compact && (
         <>
-          <p className="mt-2 text-xs font-bold leading-snug text-ink">
+          <p className="mt-1.5 text-xs font-bold leading-snug text-ink">
             {scenarioProgress.currentChapterDef.title}
           </p>
           <p className="mt-1 text-[11px] leading-relaxed text-[#c7b6a1]">
@@ -74,7 +110,7 @@ export function ChapterObjectiveCard({
       >
         {scenarioProgress.isCampaignCompleted ? (
           <span className="font-semibold text-amber-300">
-            災厄の古龍を討伐済み · 自由運営中
+            {activeRouteDef?.routeTitle ?? '最終章'} 制覇済み
           </span>
         ) : scenarioProgress.waitingForTownLevel ? (
           <span className="font-semibold text-amber-300">

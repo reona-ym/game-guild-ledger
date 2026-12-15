@@ -1,10 +1,14 @@
 import {
   createStarterParties,
-  DEVELOPMENT_SECTOR_META,
   getRequiredReputationForLevel,
+  QUEST_CATEGORY_META,
   TOWN_RANK_UP_PROSPERITY_BONUS,
   TOWN_STAGES,
 } from '../src/data/guildData';
+import {
+  getRecommendedRouteFromDevelopment,
+  ROUTE_ORDER,
+} from '../src/data/scenarioData';
 import {
   addProsperityToDevelopment,
   autoAssignQuests,
@@ -24,6 +28,7 @@ import {
   AdventurerParty,
   DevelopmentSector,
   Quest,
+  ScenarioRoute,
   ScoutCandidate,
   TownDevelopment,
 } from '../src/types/game';
@@ -33,6 +38,7 @@ type Policy = 'synth65' | 'safe90' | 'single' | 'neglect' | 'auto80';
 interface RunResult {
   townLevelDays: Record<number, number | null>;
   campaignClearDay: number | null;
+  scenarioRoute: ScenarioRoute | null;
   maxPartyLevelReached: number;
   heroPartyMaxLevel: number;
   maxPartyLevelAtBoss: number;
@@ -59,6 +65,7 @@ interface SimulationState {
   parties: AdventurerParty[];
   carriedPersistent: Quest[];
   completedScenarioKeys: string[];
+  scenarioRoute: ScenarioRoute | null;
   replacementsDone: number;
 }
 
@@ -104,7 +111,8 @@ interface BundleCandidate {
 function assignQuests(
   parties: AdventurerParty[],
   hand: Quest[],
-  policy: Policy
+  policy: Policy,
+  forcedFocusSector?: DevelopmentSector
 ): {
   assignments: Record<string, Quest[]>;
   successRates: number[];
@@ -196,6 +204,17 @@ function assignQuests(
           if (size >= 2) policyBonus += 60;
         }
 
+        const focusSectorBonus = forcedFocusSector
+          ? bundle.reduce(
+              (sum, q) =>
+                sum +
+                (QUEST_CATEGORY_META[q.category].sector === forcedFocusSector
+                  ? 180
+                  : 0),
+              0
+            )
+          : 0;
+
         const priorityBonus =
           policy === 'neglect'
             ? hasScenario
@@ -206,7 +225,11 @@ function assignQuests(
               (hasTrouble ? 120 : 0);
 
         const score =
-          priorityBonus + policyBonus + eff * 1.1 + expPerDay * 0.35;
+          priorityBonus +
+          focusSectorBonus +
+          policyBonus +
+          eff * 1.1 +
+          expPerDay * 0.35;
 
         candidates.push({
           partyId: party.id,
@@ -338,7 +361,11 @@ function tryHiringAndReplacing(state: SimulationState, allowReplace: boolean) {
   state.replacementsDone += 1;
 }
 
-function tryHealingAndInvesting(state: SimulationState, policy: Policy) {
+function tryHealingAndInvesting(
+  state: SimulationState,
+  policy: Policy,
+  forcedFocusSector?: DevelopmentSector
+) {
   const healCost = getHealInjuryCost(state.townLevel);
   // Heal injured parties when affordable so all parties stay active
   for (let i = 0; i < state.parties.length; i += 1) {
@@ -356,17 +383,22 @@ function tryHealingAndInvesting(state: SimulationState, policy: Policy) {
 
   if (policy === 'neglect') return;
 
-  // Invest surplus gold into the lagging sector if flush with cash
+  // Invest surplus gold into the lagging sector (or forcedFocusSector before Lv.2 route lock)
   if (state.townLevel < 5) {
     const sortedSectors = [...SECTORS].sort(
       (a, b) => state.development[a] - state.development[b]
     );
-    const lagging = sortedSectors[0];
+    const targetSector =
+      !state.scenarioRoute && forcedFocusSector
+        ? forcedFocusSector
+        : sortedSectors[0];
     const investCost = getSectorInvestCost(
-      state.sectorInvestCounts[lagging] ?? 0,
+      state.sectorInvestCounts[targetSector] ?? 0,
       state.townLevel
     );
-    if (state.gold >= Math.max(400, investCost * 2)) {
+    const minGoldReserve =
+      !state.scenarioRoute && forcedFocusSector ? investCost + 25 : Math.max(400, investCost * 2);
+    if (state.gold >= minGoldReserve) {
       const nextStage = TOWN_STAGES.find((s) => s.level === state.townLevel + 1);
       const currentProsperity = getTotalProsperity(state.development);
       const gain = nextStage
@@ -378,13 +410,18 @@ function tryHealingAndInvesting(state: SimulationState, policy: Policy) {
       state.gold -= investCost;
       state.development = {
         ...state.development,
-        [lagging]: state.development[lagging] + gain,
+        [targetSector]: state.development[targetSector] + gain,
       };
       const newProsperity = getTotalProsperity(state.development);
       const newLv = Math.max(
         state.townLevel,
         getTownLevelFromProsperity(newProsperity)
       );
+      if (!state.scenarioRoute && newLv >= 2) {
+        state.scenarioRoute =
+          forcedFocusSector ??
+          getRecommendedRouteFromDevelopment(state.development, targetSector);
+      }
       if (newLv > state.townLevel) {
         let gainedTickets = 0;
         let gainedGold = 0;
@@ -410,7 +447,7 @@ function tryHealingAndInvesting(state: SimulationState, policy: Policy) {
       } else {
         state.sectorInvestCounts = {
           ...state.sectorInvestCounts,
-          [lagging]: (state.sectorInvestCounts[lagging] ?? 0) + 1,
+          [targetSector]: (state.sectorInvestCounts[targetSector] ?? 0) + 1,
         };
       }
     }
@@ -428,22 +465,32 @@ function mulberry32(seed: number): () => number {
   };
 }
 
-function simulateSeededRun(policy: Policy, seed: number): RunResult {
+function simulateSeededRun(
+  policy: Policy,
+  seed: number,
+  forcedFocusSector?: DevelopmentSector
+): RunResult {
   const originalRandom = Math.random;
   Math.random = mulberry32(seed);
   try {
-    return simulateRun(policy);
+    return simulateRun(policy, forcedFocusSector);
   } finally {
     Math.random = originalRandom;
   }
 }
 
-function simulateRun(policy: Policy): RunResult {
+function simulateRun(
+  policy: Policy,
+  forcedFocusSector?: DevelopmentSector
+): RunResult {
   const starterParties = createStarterParties();
+  const initialDevelopment = forcedFocusSector
+    ? { ...INITIAL_TOWN_DEVELOPMENT, [forcedFocusSector]: 40 }
+    : { ...INITIAL_TOWN_DEVELOPMENT };
   const state: SimulationState = {
     day: 1,
     gold: 100,
-    development: { ...INITIAL_TOWN_DEVELOPMENT },
+    development: initialDevelopment,
     sectorInvestCounts: { ...INITIAL_TOWN_DEVELOPMENT },
     townLevel: 1,
     highestTownLevel: 1,
@@ -453,6 +500,7 @@ function simulateRun(policy: Policy): RunResult {
     parties: starterParties,
     carriedPersistent: [],
     completedScenarioKeys: [],
+    scenarioRoute: null,
     replacementsDone: 0,
   };
 
@@ -474,7 +522,11 @@ function simulateRun(policy: Policy): RunResult {
   let endedCollapsed = false;
 
   while (state.day <= MAX_DAYS) {
-    tryHealingAndInvesting(state, policy);
+    tryHealingAndInvesting(
+      state,
+      policy,
+      !state.scenarioRoute ? forcedFocusSector : undefined
+    );
     tryHiringAndReplacing(state, policy !== 'single' && policy !== 'neglect');
 
     for (const p of state.parties) {
@@ -491,13 +543,15 @@ function simulateRun(policy: Policy): RunResult {
       state.carriedPersistent,
       state.threat,
       state.development,
-      state.completedScenarioKeys
+      state.completedScenarioKeys,
+      state.scenarioRoute
     );
 
     const { assignments, successRates, bundleSizes } = assignQuests(
       state.parties,
       hand,
-      policy
+      policy,
+      !state.scenarioRoute ? forcedFocusSector : undefined
     );
     allRates.push(...successRates);
     allBundleSizes.push(...bundleSizes);
@@ -519,7 +573,8 @@ function simulateRun(policy: Policy): RunResult {
       state.threat,
       state.highestTownLevel,
       state.completedScenarioKeys,
-      state.gold
+      state.gold,
+      state.scenarioRoute
     );
 
     state.parties = result.updatedParties;
@@ -531,6 +586,10 @@ function simulateRun(policy: Policy): RunResult {
     state.highestTownLevel = result.nextHighestTownLevel;
     state.reputation = result.nextReputation;
     state.threat = result.nextThreat;
+    state.scenarioRoute =
+      !state.scenarioRoute && result.nextScenarioRoute && forcedFocusSector
+        ? forcedFocusSector
+        : result.nextScenarioRoute;
     state.gold = Math.max(0, state.gold + result.report.totalGoldDelta);
     state.freeTickets += result.report.freeTicketsGained;
     if (result.newlyCompletedScenarioKeys.length > 0) {
@@ -590,6 +649,7 @@ function simulateRun(policy: Policy): RunResult {
   return {
     townLevelDays,
     campaignClearDay,
+    scenarioRoute: state.scenarioRoute,
     maxPartyLevelReached,
     heroPartyMaxLevel,
     maxPartyLevelAtBoss,
@@ -743,3 +803,21 @@ console.log(
 console.log(
   `${auto80Lv2.median <= 4 ? 'PASS' : 'FAIL'} Auto80 reaches Lv.2 easily (${auto80Lv2.median.toFixed(1)}d) while Lv.3+ needs manual (${(auto80FailRate * 100).toFixed(1)}% uncleared/lost on auto-only)`
 );
+
+console.log('\n=== 6-Route Forced Branch Verification (20 runs per route) ===');
+const routeRuns = Math.max(10, Math.min(20, runs));
+for (const route of ROUTE_ORDER) {
+  const perRoute: RunResult[] = [];
+  for (let i = 0; i < routeRuns; i += 1) {
+    perRoute.push(simulateSeededRun('synth65', 300000 + i * 7 + ROUTE_ORDER.indexOf(route), route));
+  }
+  const lockedExpected = perRoute.filter((r) => r.scenarioRoute === route).length;
+  const clearedList = perRoute
+    .map((r) => r.campaignClearDay)
+    .filter((v): v is number => v !== null);
+  const clearMedian =
+    clearedList.length > 0 ? summarize(clearedList).median.toFixed(1) : 'N/A';
+  console.log(
+    `Route [${route}]: matchedLock ${lockedExpected}/${routeRuns}, cleared ${clearedList.length}/${routeRuns} (median ${clearMedian}d)`
+  );
+}
