@@ -1,6 +1,9 @@
 import { Coins, Flag, Star } from 'lucide-react';
 import { DEVELOPMENT_SECTOR_META } from '../../data/guildData';
-import { SCENARIO_ROUTES } from '../../data/scenarioData';
+import {
+  ATTRIBUTE_TRIAL_THRESHOLD,
+  SCENARIO_ROUTES,
+} from '../../data/scenarioData';
 import {
   DevelopmentSector,
   ScenarioRoute,
@@ -78,15 +81,24 @@ export function TownInvestSheet({
           <Flag size={13} className="shrink-0 text-amber-300" aria-hidden="true" />
           {activeRouteDef ? (
             <span>
-              進行ルート確定：
+              主軸ルート確定：
               <strong className="ml-1 text-amber-200">
                 {activeRouteDef.routeTitle}
               </strong>
-              （{DEVELOPMENT_SECTOR_META[activeRouteDef.route].label}）
+              （{DEVELOPMENT_SECTOR_META[activeRouteDef.route].label} · 未討伐の最高属性が{ATTRIBUTE_TRIAL_THRESHOLD}以上なら追加の属性試練にも挑戦可）
+            </span>
+          ) : townLevel >= 3 ? (
+            <span>
+              街Lv.3達成！ 単一属性を{ATTRIBUTE_TRIAL_THRESHOLD}以上にすると第3章（★4前提→属性ボス）が解放（現在最上位：
+              <strong className="text-amber-200">
+                {DEVELOPMENT_SECTOR_META[recommendedRoute].label}{' '}
+                {development[recommendedRoute]}/{ATTRIBUTE_TRIAL_THRESHOLD}
+              </strong>
+              ）
             </span>
           ) : (
             <span>
-              街Lv.2到達時の最上位分野へ分岐（現在：
+              第2章まで共通シナリオ。街Lv.3＆単一属性{ATTRIBUTE_TRIAL_THRESHOLD}以上で属性試練へ（現在最上位：
               <strong className="text-amber-200">
                 {DEVELOPMENT_SECTOR_META[recommendedRoute].label} →{' '}
                 {forecastRouteDef.routeTitle}
@@ -103,8 +115,9 @@ export function TownInvestSheet({
             const cost = getSectorInvestCost(sectorInvestCounts[sector] ?? 0, townLevel);
             const questShare = sharesPct[meta.targetCategory];
             const affordable = gold >= cost;
-            const isLeading = !scenarioRoute && sector === recommendedRoute;
             const isLocked = scenarioRoute === sector;
+            const isTrialReady = !isLocked && value >= ATTRIBUTE_TRIAL_THRESHOLD;
+            const isLeading = !scenarioRoute && !isTrialReady && sector === recommendedRoute;
             return (
               <button
                 key={sector}
@@ -122,10 +135,10 @@ export function TownInvestSheet({
                   <span className="min-w-0">
                     <span className="flex items-center gap-1.5 text-xs font-bold">
                       <span className="truncate">{meta.investLabel}</span>
-                      {(isLeading || isLocked) && (
+                      {(isLocked || isTrialReady || isLeading) && (
                         <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-black/25 px-1.5 py-0.5 text-[9px] font-semibold text-amber-200">
                           <Star size={9} className="fill-amber-200" aria-hidden="true" />
-                          {isLocked ? '進行中' : '分岐候補'}
+                          {isLocked ? '主軸' : isTrialReady ? '250達成' : '現最上位'}
                         </span>
                       )}
                     </span>

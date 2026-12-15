@@ -1,6 +1,6 @@
 import { ListChecks, RefreshCw, ScrollText, ShieldAlert, Users } from 'lucide-react';
 import type { getScenarioProgress } from '../../data/scenarioData';
-import { AdventurerParty, Quest, ScenarioRoute } from '../../types/game';
+import { AdventurerParty, Quest, ScenarioRoute, ScenarioTrack } from '../../types/game';
 import { DifficultyStars } from '../AttributeIcon';
 import { ChapterObjectiveCard } from './ChapterObjectiveCard';
 import { GameButton } from './GameButton';
@@ -9,6 +9,7 @@ import { PartyContractNotice } from './PartyContractNotice';
 import { PartyInjuryNotice } from './PartyInjuryNotice';
 import { QuestFanDeck } from '../QuestFanDeck';
 import { QuestParchment } from './QuestParchment';
+import { ScenarioMissionCard } from './ScenarioMissionCard';
 import { TutorialTip } from './TutorialTip';
 
 interface DeskViewProps {
@@ -16,6 +17,15 @@ interface DeskViewProps {
   scenarioProgress: ReturnType<typeof getScenarioProgress>;
   recommendedRoute?: ScenarioRoute;
   activeBossInProgress: boolean;
+  scenarioQuest: Quest | null;
+  parties: AdventurerParty[];
+  partyAssignments: Record<string, Quest[]>;
+  townLevel: number;
+  bossAssaultCommitted: boolean;
+  onOpenScenarioDetail: (quest: Quest) => void;
+  onToggleBossAssault: () => void;
+  onLaunchBossAssaultNow: () => void;
+  onSwitchScenarioTrack?: (track: ScenarioTrack) => void;
   tutorialTip: { title: string; body: string } | null;
   onDismissTutorial: () => void;
   sortedQuests: Quest[];
@@ -47,6 +57,15 @@ export function DeskView({
   scenarioProgress,
   recommendedRoute = 'fire',
   activeBossInProgress,
+  scenarioQuest,
+  parties,
+  partyAssignments,
+  townLevel,
+  bossAssaultCommitted,
+  onOpenScenarioDetail,
+  onToggleBossAssault,
+  onLaunchBossAssaultNow,
+  onSwitchScenarioTrack,
   tutorialTip,
   onDismissTutorial,
   sortedQuests,
@@ -95,6 +114,7 @@ export function DeskView({
           <ChapterObjectiveCard
             scenarioProgress={scenarioProgress}
             activeBossInProgress={activeBossInProgress}
+            bossAssaultCommitted={bossAssaultCommitted}
             recommendedRoute={recommendedRoute}
             compact
           />
@@ -107,6 +127,19 @@ export function DeskView({
           )}
         </>
       )}
+
+      <ScenarioMissionCard
+        scenarioProgress={scenarioProgress}
+        scenarioQuest={scenarioQuest}
+        parties={parties}
+        partyAssignments={partyAssignments}
+        townLevel={townLevel}
+        bossAssaultCommitted={bossAssaultCommitted}
+        onOpenDetail={onOpenScenarioDetail}
+        onToggleBossAssault={onToggleBossAssault}
+        onLaunchBossAssaultNow={onLaunchBossAssaultNow}
+        onSwitchScenarioTrack={onSwitchScenarioTrack}
+      />
 
       <section
         aria-label="手元の依頼カード"
@@ -126,17 +159,19 @@ export function DeskView({
             )}
           </div>
 
-            {isMobile && (
-              <GameButton
-                size="md"
-                variant="secondary"
-                className="ml-auto"
-                onClick={onAutoAssign}
-                disabled={!canAutoAssign}
+          {isMobile && (
+            <GameButton
+              size="md"
+              variant="secondary"
+              className="ml-auto"
+              onClick={onAutoAssign}
+              disabled={!canAutoAssign}
               title={
-                isAutoAssignUnlocked
-                  ? '成功率80%前後を目安に未割当の待機部隊へ自動で割り振ります'
-                  : '街Lv.2で解放されます'
+                bossAssaultCommitted
+                  ? 'ボス総力戦の予定を解除すると自動割り振りできます'
+                  : isAutoAssignUnlocked
+                    ? '成功率80%前後を目安に未割当の待機部隊へ自動で割り振ります'
+                    : '街Lv.2で解放されます'
               }
             >
               <ListChecks size={12} className="text-amber-400" aria-hidden="true" />
@@ -144,6 +179,12 @@ export function DeskView({
             </GameButton>
           )}
         </div>
+
+        {bossAssaultCommitted && (
+          <div className="mb-2.5 rounded-lg border border-red-800/55 bg-red-950/30 px-3 py-1.5 text-[11px] text-red-200">
+            ※ ボス総力戦の予定中です。通常依頼への割り振りは停止中ですが、厄介ごとの処理や依頼の差し替えは実行できます。
+          </div>
+        )}
 
         {sortedQuests.length === 0 ? (
           <div className="space-y-3 rounded-lg border border-dashed border-line bg-[#18120e] px-4 py-6 text-center text-xs text-[#9c8b77]">
@@ -193,9 +234,14 @@ export function DeskView({
                 <ScrollText size={12} aria-hidden="true" />
                 <span>明細</span>
               </GameButton>
-              <GameButton size="md" variant="primary" onClick={onOpenAssign}>
+              <GameButton
+                size="md"
+                variant="primary"
+                disabled={bossAssaultCommitted}
+                onClick={onOpenAssign}
+              >
                 <Users size={12} aria-hidden="true" />
-                <span>割り振る</span>
+                <span>{bossAssaultCommitted ? '総力戦予定中' : '割り振る'}</span>
               </GameButton>
             </div>
             {!selectedQuest.isScenario && (
@@ -231,6 +277,7 @@ export function DeskView({
           gold={gold}
           swapCost={swapCost}
           dailySwapCount={dailySwapCount}
+          bossAssaultCommitted={bossAssaultCommitted}
           onOpenAssign={onOpenAssign}
           onSwapQuest={onSwapQuest}
         />

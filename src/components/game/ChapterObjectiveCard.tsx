@@ -1,7 +1,11 @@
 import { Crown, Flag, Swords } from 'lucide-react';
 import { DEVELOPMENT_SECTOR_META } from '../../data/guildData';
-import { getScenarioProgress, SCENARIO_ROUTES } from '../../data/scenarioData';
-import { ScenarioRoute } from '../../types/game';
+import {
+  ATTRIBUTE_TRIAL_THRESHOLD,
+  getScenarioProgress,
+  SCENARIO_ROUTES,
+} from '../../data/scenarioData';
+import { ScenarioRoute, TownDevelopment } from '../../types/game';
 import { ElementSymbol } from '../AttributeIcon';
 
 type ScenarioProgress = ReturnType<typeof getScenarioProgress>;
@@ -9,7 +13,9 @@ type ScenarioProgress = ReturnType<typeof getScenarioProgress>;
 interface ChapterObjectiveCardProps {
   scenarioProgress: ScenarioProgress;
   activeBossInProgress: boolean;
+  bossAssaultCommitted?: boolean;
   recommendedRoute?: ScenarioRoute;
+  development?: TownDevelopment;
   compact?: boolean;
   className?: string;
 }
@@ -17,13 +23,16 @@ interface ChapterObjectiveCardProps {
 export function ChapterObjectiveCard({
   scenarioProgress,
   activeBossInProgress,
+  bossAssaultCommitted = false,
   recommendedRoute = 'fire',
+  development,
   compact = false,
   className = '',
 }: ChapterObjectiveCardProps) {
   const activeRouteDef = scenarioProgress.routeDef;
-  const forecastRouteDef = SCENARIO_ROUTES[recommendedRoute];
-  const forecastSectorMeta = DEVELOPMENT_SECTOR_META[recommendedRoute];
+  const displayRoute = scenarioProgress.activeDisplayRoute ?? recommendedRoute;
+  const displayRouteDef = SCENARIO_ROUTES[displayRoute];
+  const topSectorValue = development?.[recommendedRoute] ?? 0;
 
   return (
     <div
@@ -58,23 +67,36 @@ export function ChapterObjectiveCard({
             : compact
               ? scenarioProgress.waitingForTownLevel
                 ? `街Lv.${scenarioProgress.waitingForTownLevel}待ち`
-                : scenarioProgress.isBossUnlocked
-                  ? '討伐目標'
-                  : `${scenarioProgress.completedPrereqCount}/${scenarioProgress.totalPrereqCount}`
+                : scenarioProgress.waitingForAttributeThreshold
+                  ? `属性${scenarioProgress.waitingForAttributeThreshold.currentValue}/${scenarioProgress.waitingForAttributeThreshold.requiredValue}`
+                  : scenarioProgress.isBossUnlocked
+                    ? bossAssaultCommitted
+                      ? '総力戦予定'
+                      : '討伐目標'
+                    : `${scenarioProgress.completedPrereqCount}/${scenarioProgress.totalPrereqCount}`
               : `第${scenarioProgress.currentChapterDef.chapter}章 / 全5章`}
         </span>
       </div>
 
       {activeRouteDef ? (
         <div
-          className={`flex items-center gap-1.5 text-[11px] font-semibold text-amber-200 ${
+          className={`flex flex-wrap items-center justify-between gap-1.5 text-[11px] font-semibold text-amber-200 ${
             compact ? 'mt-1' : 'mt-2'
           }`}
         >
-          <ElementSymbol element={activeRouteDef.route} size={12} showLabel={false} />
-          <span className="truncate">{activeRouteDef.routeTitle}</span>
-          <span className="shrink-0 text-[10px] font-normal text-[#bba993]">
-            （{activeRouteDef.badgeLabel}）
+          <span className="inline-flex min-w-0 items-center gap-1.5">
+            <ElementSymbol element={activeRouteDef.route} size={12} showLabel={false} />
+            <span className="truncate">{activeRouteDef.routeTitle}</span>
+            {scenarioProgress.isShowingAttributeChallenge &&
+              scenarioProgress.activeDisplayRoute &&
+              scenarioProgress.activeDisplayRoute !== activeRouteDef.route && (
+                <span className="shrink-0 text-[10px] font-normal text-emerald-300">
+                  （試練中：{DEVELOPMENT_SECTOR_META[scenarioProgress.activeDisplayRoute].label}）
+                </span>
+              )}
+          </span>
+          <span className="shrink-0 font-mono-tabular text-[10px] font-normal text-[#bba993]">
+            属性ボス {scenarioProgress.defeatedAttributeRoutes.length}/6
           </span>
         </div>
       ) : (
@@ -83,11 +105,15 @@ export function ChapterObjectiveCard({
             compact ? 'mt-1' : 'mt-2'
           }`}
         >
-          <ElementSymbol element={recommendedRoute} size={11} showLabel={false} />
+          <ElementSymbol element={displayRoute} size={11} showLabel={false} />
           <span className="truncate">
-            {compact
-              ? `Lv.2分岐候補：${forecastRouteDef.routeTitle}`
-              : `Lv.2で分岐（現最有力：${forecastSectorMeta.label} → ${forecastRouteDef.routeTitle}）`}
+            {scenarioProgress.isShowingAttributeChallenge
+              ? `第3章属性試練：${displayRouteDef.routeTitle}`
+              : scenarioProgress.waitingForAttributeThreshold
+                ? `Lv.3達成 · 現最高 ${DEVELOPMENT_SECTOR_META[recommendedRoute].label} ${scenarioProgress.waitingForAttributeThreshold.currentValue}/${ATTRIBUTE_TRIAL_THRESHOLD}`
+                : compact
+                  ? `第2章まで共通 · 街Lv.3＆属性${ATTRIBUTE_TRIAL_THRESHOLD}で試練へ`
+                  : `第2章まで共通 · 街Lv.3＆属性${ATTRIBUTE_TRIAL_THRESHOLD}以上で属性試練（現最高：${DEVELOPMENT_SECTOR_META[recommendedRoute].label}${development ? ` ${topSectorValue}` : ''}）`}
           </span>
         </div>
       )}
@@ -116,13 +142,18 @@ export function ChapterObjectiveCard({
           <span className="font-semibold text-amber-300">
             次の章：街Lv.{scenarioProgress.waitingForTownLevel} に発展させる
           </span>
+        ) : scenarioProgress.waitingForAttributeThreshold ? (
+          <span className="font-semibold text-amber-300">
+            第3章解放：いずれかの属性を {scenarioProgress.waitingForAttributeThreshold.requiredValue} 以上にする
+          </span>
         ) : scenarioProgress.isBossUnlocked ? (
           <span className="font-semibold text-red-300">
-            討伐目標出現中：{scenarioProgress.currentChapterDef.enemyName}
+            {bossAssaultCommitted ? '総力戦出撃予定：' : '討伐目標出現中：'}
+            {scenarioProgress.currentChapterDef.enemyName}
           </span>
         ) : (
           <span className="text-emerald-300">
-            連続任務 {scenarioProgress.completedPrereqCount}/
+            前提任務 {scenarioProgress.completedPrereqCount}/
             {scenarioProgress.totalPrereqCount} ·{' '}
             {scenarioProgress.activeQuestTemplate?.title}
           </span>

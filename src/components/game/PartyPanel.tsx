@@ -20,6 +20,7 @@ interface PartyPanelProps {
   chronicle?: ChronicleEntry[];
   supportCost: number;
   healCost: number;
+  bossAssaultCommitted?: boolean;
   onOpenDetail: (partyId: string) => void;
   onSupportPatience: (partyId: string) => void;
   onHealInjury: (partyId: string) => void;
@@ -39,6 +40,7 @@ export function PartyPanel({
   chronicle,
   supportCost,
   healCost,
+  bossAssaultCommitted = false,
   onOpenDetail,
   onSupportPatience,
   onHealInjury,
@@ -60,6 +62,7 @@ export function PartyPanel({
           assigned.length > 0 ? evaluateSynthesizedQuests(assigned, party) : null;
         const isInjured = party.condition === 'injured';
         const isOnMission = party.condition === 'on_mission';
+        const isBossQueued = bossAssaultCommitted && party.condition === 'ready';
 
         return (
           <div
@@ -69,9 +72,11 @@ export function PartyPanel({
                 ? 'border-rose-500/40 bg-[#201414]'
                 : isOnMission
                   ? 'border-sky-700/40 bg-[#141a20]'
-                  : assigned.length > 0
-                    ? 'border-amber-500/45 bg-[#221a14]'
-                    : 'border-[#332820] bg-[#19130f]'
+                  : isBossQueued
+                    ? 'border-red-500/60 bg-[#271414]'
+                    : assigned.length > 0
+                      ? 'border-amber-500/45 bg-[#221a14]'
+                      : 'border-[#332820] bg-[#19130f]'
             }`}
           >
             <div className="flex items-start justify-between gap-2">
@@ -148,12 +153,19 @@ export function PartyPanel({
               </span>
             </div>
 
-            {assigned.length > 0 && bundleEval && (
-              <p className="mt-1 font-mono-tabular text-[10px] text-amber-200">
-                割当 {assigned.length}/{MAX_QUESTS_PER_PARTY} · ★
-                {bundleEval.combinedDifficulty} · {bundleEval.totalDays}日 · 成功
-                {bundleEval.successRate}%
+            {isBossQueued ? (
+              <p className="mt-1 font-mono-tabular text-[10px] font-semibold text-red-300">
+                ボス総力戦 参戦予定（1日決戦）
               </p>
+            ) : (
+              assigned.length > 0 &&
+              bundleEval && (
+                <p className="mt-1 font-mono-tabular text-[10px] text-amber-200">
+                  割当 {assigned.length}/{MAX_QUESTS_PER_PARTY} · ★
+                  {bundleEval.combinedDifficulty} · {bundleEval.totalDays}日 · 成功
+                  {bundleEval.successRate}%
+                </p>
+              )
             )}
 
             {(isInjured ||

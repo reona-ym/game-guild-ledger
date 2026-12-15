@@ -55,6 +55,7 @@ export function RoundSummaryModal({ report, onProceed }: RoundSummaryModalProps)
     report.totalProsperityDelta - (report.totalProsperityLost ?? 0);
   const nothingHappened =
     report.resolutions.length === 0 &&
+    !report.bossAssault &&
     report.ongoingMissions.length === 0 &&
     (report.enemyRaidEvents?.length ?? 0) === 0 &&
     (report.bossApproachingEvents?.length ?? 0) === 0;
@@ -230,6 +231,7 @@ export function RoundSummaryModal({ report, onProceed }: RoundSummaryModalProps)
           {((report.completedScenarioTitles?.length ?? 0) > 0 ||
             Boolean(report.unlockedBossTitle) ||
             Boolean(report.lockedScenarioRoute) ||
+            Boolean(report.defeatedAttributeRoute) ||
             Boolean(report.finalBossDefeated)) && (
             <div className="rounded-lg border border-emerald-600/50 bg-emerald-950/30 p-4">
               <div className="flex items-start gap-3">
@@ -237,7 +239,7 @@ export function RoundSummaryModal({ report, onProceed }: RoundSummaryModalProps)
                 <div className="space-y-1 text-xs">
                   {report.lockedScenarioRoute && (
                     <p className="flex flex-wrap items-center gap-1.5 font-bold text-amber-200">
-                      <span>物語分岐確定：</span>
+                      <span>主軸ルート確定（第4章・最終章解放）：</span>
                       <ElementSymbol
                         element={report.lockedScenarioRoute}
                         size={13}
@@ -248,6 +250,19 @@ export function RoundSummaryModal({ report, onProceed }: RoundSummaryModalProps)
                       </span>
                       <span className="font-normal text-[#D8CBB9]">
                         （{DEVELOPMENT_SECTOR_META[report.lockedScenarioRoute].label}路線）
+                      </span>
+                    </p>
+                  )}
+                  {report.defeatedAttributeRoute && !report.lockedScenarioRoute && (
+                    <p className="flex flex-wrap items-center gap-1.5 font-bold text-emerald-200">
+                      <span>属性試練制覇：</span>
+                      <ElementSymbol
+                        element={report.defeatedAttributeRoute}
+                        size={13}
+                        showLabel={false}
+                      />
+                      <span>
+                        {SCENARIO_ROUTES[report.defeatedAttributeRoute].routeTitle}（第3章ボス討伐）
                       </span>
                     </p>
                   )}
@@ -405,6 +420,118 @@ export function RoundSummaryModal({ report, onProceed }: RoundSummaryModalProps)
               )}
             </div>
           )}
+
+          {/* All-Party 1-Day Boss Assault Report */}
+          {report.bossAssault && (() => {
+            const ba = report.bossAssault;
+            const meta = OUTCOME_LABEL[ba.outcome];
+            const isWin = ba.outcome === 'great_success' || ba.outcome === 'success';
+            const OutcomeIcon =
+              ba.outcome === 'great_success'
+                ? Sparkles
+                : ba.outcome === 'success'
+                  ? CheckCircle2
+                  : ba.outcome === 'failure'
+                    ? AlertTriangle
+                    : Skull;
+
+            return (
+              <div
+                className={`rounded-xl border p-4 ${
+                  isWin
+                    ? 'border-amber-500/60 bg-gradient-to-br from-[#2a1f14] to-[#19130f]'
+                    : 'border-red-600/65 bg-gradient-to-br from-[#2a1414] to-[#19130f]'
+                }`}
+              >
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-[#cbb9a4]">
+                      <span className="inline-flex items-center gap-1 font-semibold text-red-300">
+                        <Swords size={13} aria-hidden="true" />
+                        <span>全待機PT 総力決戦（1日）</span>
+                      </span>
+                      <span>·</span>
+                      <span className="font-mono-tabular">
+                        参戦 {ba.readyCount}/{ba.expectedFullCount}組
+                      </span>
+                      <span>·</span>
+                      <span className="font-mono-tabular">
+                        成功率 {ba.successRateUsed}%
+                      </span>
+                    </div>
+                    <h3 className="mt-1 font-display text-base font-bold text-white sm:text-lg">
+                      {ba.quest.title}
+                    </h3>
+                  </div>
+                  <div className={`inline-flex items-center gap-1.5 text-sm font-bold ${meta.colorClass}`}>
+                    <OutcomeIcon size={16} aria-hidden="true" />
+                    <span>{meta.text}</span>
+                  </div>
+                </div>
+
+                <div className="mt-3 space-y-1.5 rounded-md border border-[#3a2a24] bg-[#140f0c] p-3">
+                  {ba.detailLines.map((line, idx) => (
+                    <p key={idx} className="text-xs leading-relaxed text-[#e5d8c8]">
+                      {line}
+                    </p>
+                  ))}
+                </div>
+
+                <div className="mt-3 grid grid-cols-1 gap-1.5 sm:grid-cols-3">
+                  {ba.participants.map((pt) => (
+                    <div
+                      key={pt.partyId}
+                      className="flex items-center justify-between gap-2 rounded-md border border-[#342820] bg-[#16110e] px-2.5 py-1.5 text-[11px]"
+                    >
+                      <div className="flex min-w-0 items-center gap-1.5">
+                        <PartyEmblem element={pt.partyElement} size={20} />
+                        <span className="truncate font-semibold text-[#f5efe6]">
+                          {pt.partyName}
+                        </span>
+                      </div>
+                      <div className="shrink-0 text-right font-mono-tabular">
+                        {pt.wipedOut ? (
+                          <span className="font-bold text-rose-400">消息不明</span>
+                        ) : (
+                          <>
+                            <span className="text-amber-300">+{pt.expEarned}EXP</span>
+                            {pt.leveledUp && (
+                              <span className="ml-1 font-bold text-emerald-300">
+                                Lv.{pt.levelAfter}
+                              </span>
+                            )}
+                            {pt.injuryDaysInflicted > 0 && (
+                              <span className="ml-1 text-orange-300">
+                                負傷{pt.injuryDaysInflicted}日
+                              </span>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-[#342820] pt-2.5 text-xs font-mono-tabular text-[#bba993]">
+                  <span>取り分 +{ba.goldEarned} G</span>
+                  <span>·</span>
+                  <span>発展度 +{ba.prosperityEarned}</span>
+                  <span>·</span>
+                  <span className={ba.reputationDelta >= 0 ? 'text-emerald-300' : 'text-rose-400'}>
+                    評判 {ba.reputationDelta >= 0 ? `+${ba.reputationDelta}` : ba.reputationDelta}
+                  </span>
+                  {ba.threatDelta !== 0 && (
+                    <>
+                      <span>·</span>
+                      <span className={ba.threatDelta < 0 ? 'text-emerald-300' : 'text-orange-300'}>
+                        脅威 {ba.threatDelta > 0 ? `+${ba.threatDelta}%` : `${ba.threatDelta}%`}
+                      </span>
+                    </>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
 
           {/* Completed / Returned Resolutions */}
           {report.resolutions.length > 0 && (

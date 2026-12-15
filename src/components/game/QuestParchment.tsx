@@ -24,6 +24,7 @@ interface QuestParchmentProps {
   gold: number;
   swapCost: number;
   dailySwapCount: number;
+  bossAssaultCommitted?: boolean;
   onOpenAssign: () => void;
   onSwapQuest: () => void;
   className?: string;
@@ -34,6 +35,7 @@ export function QuestParchment({
   gold,
   swapCost,
   dailySwapCount,
+  bossAssaultCommitted = false,
   onOpenAssign,
   onSwapQuest,
   className = '',
@@ -255,7 +257,7 @@ export function QuestParchment({
       <div className="mt-4 space-y-2.5 border-t border-[#d3c2a8] pt-3">
         <p className="text-xs text-[#5e4d3e]">
           {quest.isBoss
-            ? '討伐目標のボスは単独パーティーでのみ出撃でき、発見翌日から放置や失敗で街の発展が損なわれます'
+            ? '討伐目標は街にいる全待機部隊で挑む1日総力戦です（上部のメインシナリオ枠から出撃できます）'
             : quest.isScenario
               ? 'シナリオの連続任務は差し替えできません。達成して次の目標を解放しましょう'
               : quest.isTrouble
@@ -269,14 +271,17 @@ export function QuestParchment({
         <div className="flex flex-col gap-2">
           <button
             type="button"
+            disabled={bossAssaultCommitted}
             onClick={onOpenAssign}
-            className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-brass px-4 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-brass-soft whitespace-nowrap"
+            className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-brass px-4 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-brass-soft disabled:cursor-not-allowed disabled:bg-[#8e7d6a] whitespace-nowrap"
           >
             <Users size={16} aria-hidden="true" />
             <span>
-              {quest.designatedPartyId
-                ? `${quest.designatedPartyName}へ渡す`
-                : '契約パーティーに依頼する'}
+              {bossAssaultCommitted
+                ? 'ボス総力戦の予定中（解除で割当可）'
+                : quest.designatedPartyId
+                  ? `${quest.designatedPartyName}へ渡す`
+                  : '契約パーティーに依頼する'}
             </span>
           </button>
           <button

@@ -39,6 +39,7 @@ import {
 } from './data/guildData';
 import { getDailyHandSize } from './data/balance';
 import {
+  buildScenarioQuest,
   getRecommendedRouteFromDevelopment,
   getScenarioProgress,
   getTutorialTip,
@@ -55,6 +56,7 @@ import {
   GameState,
   Quest,
   ScenarioRoute,
+  ScenarioTrack,
   ScoutCandidate,
   TownDevelopment,
 } from './types/game';
@@ -76,6 +78,7 @@ import {
   getTownStage,
   INITIAL_TOWN_DEVELOPMENT,
   resolveDayDispatches,
+  resolveNextScenarioQuestForDay,
 } from './utils/gameLogic';
 import { sortQuests } from './utils/questSort';
 import {
@@ -124,6 +127,11 @@ export default function App() {
     Record<string, Quest[]>
   >({});
   const [selectedQuestId, setSelectedQuestId] = useState<string | null>(null);
+  const [scenarioQuest, setScenarioQuest] = useState<Quest | null>(null);
+  const [bossAssaultCommitted, setBossAssaultCommitted] =
+    useState<boolean>(false);
+  const [detailModalQuest, setDetailModalQuest] = useState<Quest | null>(null);
+  const [assignModalQuest, setAssignModalQuest] = useState<Quest | null>(null);
   const [detailPartyId, setDetailPartyId] = useState<string | null>(null);
   const [dayReport, setDayReport] = useState<DayReport | null>(null);
   const [dispatchTransition, setDispatchTransition] =
@@ -132,6 +140,8 @@ export default function App() {
   const [scenarioRoute, setScenarioRoute] = useState<ScenarioRoute | null>(
     null
   );
+  const [activeScenarioTrack, setActiveScenarioTrack] =
+    useState<ScenarioTrack>('main');
   const [completedScenarioKeys, setCompletedScenarioKeys] = useState<string[]>(
     []
   );
@@ -176,7 +186,7 @@ export default function App() {
     Boolean(townRankUpEvent) ||
     isHelpOpen ||
     isScoutOpen ||
-    (isQuestDetailOpen && Boolean(selectedQuestId)) ||
+    (isQuestDetailOpen && Boolean(detailModalQuest || deskQuests.length > 0)) ||
     isPartyAssignOpen ||
     isConfirmNextDayOpen ||
     isConfirmNewGameOpen ||
@@ -236,6 +246,7 @@ export default function App() {
       dayReport,
       chronicle,
       scenarioRoute,
+      activeScenarioTrack,
       completedScenarioKeys,
       highestTownLevel,
       tutorialDismissed,
@@ -243,6 +254,8 @@ export default function App() {
       sectorInvestCounts,
       dailyQuestSwapCount,
       questCooldowns,
+      scenarioQuest,
+      bossAssaultCommitted,
     });
   }, [
     gameState,
@@ -262,10 +275,13 @@ export default function App() {
     dayReport,
     chronicle,
     scenarioRoute,
+    activeScenarioTrack,
     completedScenarioKeys,
     highestTownLevel,
     dailyQuestSwapCount,
     questCooldowns,
+    scenarioQuest,
+    bossAssaultCommitted,
     tutorialDismissed,
     victoryAcknowledged,
   ]);
@@ -348,6 +364,7 @@ export default function App() {
 
   const canAutoAssign = useMemo(
     () =>
+      !bossAssaultCommitted &&
       isAutoAssignUnlocked &&
       gameState === 'PLAYING' &&
       parties.some(
@@ -355,7 +372,14 @@ export default function App() {
           p.condition === 'ready' && (partyAssignments[p.id]?.length ?? 0) === 0
       ) &&
       deskQuests.some((q) => !q.isBoss),
-    [isAutoAssignUnlocked, gameState, parties, partyAssignments, deskQuests]
+    [
+      bossAssaultCommitted,
+      isAutoAssignUnlocked,
+      gameState,
+      parties,
+      partyAssignments,
+      deskQuests,
+    ]
   );
 
   const ongoingPartyCount = useMemo(
@@ -374,26 +398,32 @@ export default function App() {
   );
 
   const scenarioProgress = useMemo(
-    () => getScenarioProgress(completedScenarioKeys, townLevel, scenarioRoute),
-    [completedScenarioKeys, townLevel, scenarioRoute]
+    () =>
+      getScenarioProgress(
+        completedScenarioKeys,
+        townLevel,
+        scenarioRoute,
+        development,
+        activeScenarioTrack
+      ),
+    [
+      completedScenarioKeys,
+      townLevel,
+      scenarioRoute,
+      development,
+      activeScenarioTrack,
+    ]
   );
 
   const activeBossInDesk = useMemo(
-    () => deskQuests.find((q) => q.isBoss) ?? null,
-    [deskQuests]
+    () => (scenarioQuest?.isBoss ? scenarioQuest : null),
+    [scenarioQuest]
   );
 
-  const activeBossInProgress = useMemo(() => {
-    const assignedBoss = Object.values(partyAssignments)
-      .flat()
-      .some((q) => q.isBoss);
-    const missionBoss = parties.some(
-      (p) =>
-        p.condition === 'on_mission' &&
-        p.activeMission?.quests.some((q) => q.isBoss)
-    );
-    return Boolean(activeBossInDesk || assignedBoss || missionBoss);
-  }, [activeBossInDesk, partyAssignments, parties]);
+  const activeBossInProgress = useMemo(
+    () => Boolean(activeBossInDesk || bossAssaultCommitted),
+    [activeBossInDesk, bossAssaultCommitted]
+  );
 
   const tutorialTip = useMemo(() => {
     if (tutorialDismissed) return null;
@@ -410,6 +440,16 @@ export default function App() {
 
   function startNewGame() {
     const starterParties = createStarterParties();
+    const initialScenario = resolveNextScenarioQuestForDay(
+      1,
+      1,
+      starterParties,
+      null,
+      [],
+      null,
+      INITIAL_TOWN_DEVELOPMENT,
+      'main'
+    );
     const initialHand = generateDailyQuestHand(
       1,
       1,
@@ -418,7 +458,10 @@ export default function App() {
       0,
       INITIAL_TOWN_DEVELOPMENT,
       [],
-      null
+      null,
+      undefined,
+      Boolean(initialScenario?.isBoss),
+      'main'
     );
     setDay(1);
     setGold(100);
@@ -430,6 +473,10 @@ export default function App() {
     setFreeRecruitTickets(0);
     setParties(starterParties);
     setDeskQuests(initialHand);
+    setScenarioQuest(initialScenario);
+    setBossAssaultCommitted(false);
+    setDetailModalQuest(null);
+    setAssignModalQuest(null);
     setHandCapacity(getDailyHandSize(starterParties.length));
     setPartyAssignments({});
     setSelectedQuestId(sortQuests(initialHand)[0]?.id ?? null);
@@ -445,6 +492,7 @@ export default function App() {
       },
     ]);
     setScenarioRoute(null);
+    setActiveScenarioTrack('main');
     setCompletedScenarioKeys([]);
     setHighestTownLevel(1);
     setDailyQuestSwapCount(0);
@@ -475,12 +523,60 @@ export default function App() {
       startNewGame();
       return;
     }
-    const sortedLoaded = sortQuests(data.deskQuests);
+    const restoredTrack: ScenarioTrack = data.activeScenarioTrack ?? 'main';
+    const hasScenarioInProgress =
+      Object.values(data.partyAssignments).flat().some((q) => q.isScenario) ||
+      data.parties.some((p) => p.activeMission?.quests.some((q) => q.isScenario));
+    const restoredScenario = hasScenarioInProgress
+      ? null
+      : resolveNextScenarioQuestForDay(
+          data.day,
+          data.townLevel,
+          data.parties,
+          data.scenarioQuest ?? null,
+          data.completedScenarioKeys ?? [],
+          data.scenarioRoute ?? null,
+          data.development,
+          restoredTrack
+        );
+    let migratedDeskQuests = data.deskQuests.filter((q) => !q.isBoss);
+    if (!hasScenarioInProgress && !restoredScenario?.isBoss) {
+      const restoredProgress = getScenarioProgress(
+        data.completedScenarioKeys ?? [],
+        data.townLevel,
+        data.scenarioRoute ?? null,
+        data.development,
+        restoredTrack
+      );
+      const expectedPrereq =
+        !restoredProgress.waitingForTownLevel &&
+        !restoredProgress.waitingForAttributeThreshold &&
+        restoredProgress.activeQuestTemplate &&
+        !restoredProgress.activeQuestTemplate.isBoss
+          ? restoredProgress.activeQuestTemplate
+          : null;
+      if (expectedPrereq) {
+        const cleaned = migratedDeskQuests.filter(
+          (q) => !q.isScenario || q.scenarioKey === expectedPrereq.scenarioKey
+        );
+        if (!cleaned.some((q) => q.scenarioKey === expectedPrereq.scenarioKey)) {
+          cleaned.unshift(buildScenarioQuest(expectedPrereq, data.day));
+        }
+        migratedDeskQuests = cleaned;
+      } else {
+        migratedDeskQuests = migratedDeskQuests.filter((q) => !q.isScenario);
+      }
+    }
+    const sortedLoaded = sortQuests(migratedDeskQuests);
     const validSelectedId =
       data.selectedQuestId &&
-      data.deskQuests.some((q) => q.id === data.selectedQuestId)
+      migratedDeskQuests.some((q) => q.id === data.selectedQuestId)
         ? data.selectedQuestId
         : (sortedLoaded[0]?.id ?? null);
+    const alreadyClearedFinal = isFinalBossCleared(
+      data.completedScenarioKeys ?? [],
+      data.scenarioRoute ?? null
+    );
 
     setDay(data.day);
     setGold(data.gold);
@@ -491,7 +587,13 @@ export default function App() {
     setThreat(data.threat);
     setFreeRecruitTickets(data.freeRecruitTickets);
     setParties(data.parties);
-    setDeskQuests(data.deskQuests);
+    setDeskQuests(migratedDeskQuests);
+    setScenarioQuest(restoredScenario);
+    setBossAssaultCommitted(
+      Boolean(restoredScenario?.isBoss && data.bossAssaultCommitted)
+    );
+    setDetailModalQuest(null);
+    setAssignModalQuest(null);
     setHandCapacity(data.handCapacity);
     setPartyAssignments(data.partyAssignments);
     setSelectedQuestId(validSelectedId);
@@ -500,6 +602,7 @@ export default function App() {
     setDispatchTransition(null);
     setChronicle(data.chronicle);
     setScenarioRoute(data.scenarioRoute ?? null);
+    setActiveScenarioTrack(restoredTrack);
     setCompletedScenarioKeys(data.completedScenarioKeys ?? []);
     setHighestTownLevel(
       Math.max(data.townLevel, data.highestTownLevel ?? data.townLevel)
@@ -508,7 +611,7 @@ export default function App() {
     setQuestCooldowns(data.questCooldowns ?? {});
     setGameOverReason('no_parties');
     setTutorialDismissed(Boolean(data.tutorialDismissed));
-    setVictoryAcknowledged(data.victoryAcknowledged);
+    setVictoryAcknowledged(false);
     setActiveArea('desk');
     setIsRecordsOpen(false);
     setIsPartyDrawerOpen(false);
@@ -522,7 +625,11 @@ export default function App() {
     setIsConfirmNextDayOpen(false);
     setIsConfirmNewGameOpen(false);
     setScoutCandidates([]);
-    setGameState(data.resumeState);
+    setGameState(
+      alreadyClearedFinal || data.resumeState === 'VICTORY'
+        ? 'VICTORY'
+        : data.resumeState
+    );
     sound.playPaperSelect();
   }
 
@@ -567,6 +674,7 @@ export default function App() {
 
   function handleQuestCardClick(questId: string) {
     if (selectedQuest?.id === questId) {
+      setDetailModalQuest(null);
       setIsQuestDetailOpen(true);
       sound.playPaperSelect();
     } else {
@@ -575,10 +683,11 @@ export default function App() {
   }
 
   function handQuestToParty(partyId: string) {
-    if (!selectedQuest) return;
+    const handedQuest = assignModalQuest ?? selectedQuest;
+    if (!handedQuest || handedQuest.isBoss || bossAssaultCommitted) return;
     if (
-      selectedQuest.designatedPartyId &&
-      selectedQuest.designatedPartyId !== partyId
+      handedQuest.designatedPartyId &&
+      handedQuest.designatedPartyId !== partyId
     ) {
       return;
     }
@@ -588,21 +697,28 @@ export default function App() {
     const currentList = partyAssignments[partyId] ?? [];
     if (currentList.length >= MAX_QUESTS_PER_PARTY) return;
 
-    const handedQuest = selectedQuest;
-    const remaining = deskQuests.filter((q) => q.id !== handedQuest.id);
-    const sortedRemaining = sortQuests(remaining);
-    const sortedIdx = sortQuests(deskQuests).findIndex(
-      (q) => q.id === handedQuest.id
-    );
-    const nextSelected =
-      sortedRemaining[sortedIdx] ?? sortedRemaining[sortedIdx - 1] ?? null;
-
     setPartyAssignments((prev) => ({
       ...prev,
       [partyId]: [...(prev[partyId] ?? []), handedQuest],
     }));
-    setDeskQuests(remaining);
-    setSelectedQuestId(nextSelected?.id ?? null);
+
+    if (scenarioQuest?.id === handedQuest.id) {
+      setScenarioQuest(null);
+    }
+    if (deskQuests.some((q) => q.id === handedQuest.id)) {
+      const remaining = deskQuests.filter((q) => q.id !== handedQuest.id);
+      const sortedRemaining = sortQuests(remaining);
+      const sortedIdx = sortQuests(deskQuests).findIndex(
+        (q) => q.id === handedQuest.id
+      );
+      const nextSelected =
+        sortedRemaining[sortedIdx] ?? sortedRemaining[sortedIdx - 1] ?? null;
+      setDeskQuests(remaining);
+      setSelectedQuestId(nextSelected?.id ?? null);
+    }
+
+    setAssignModalQuest(null);
+    setDetailModalQuest(null);
     setIsPartyAssignOpen(false);
     setIsAssignManageMode(false);
     setIsQuestDetailOpen(false);
@@ -610,8 +726,84 @@ export default function App() {
   }
 
   function openAssignManager() {
+    setAssignModalQuest(null);
     setIsAssignManageMode(true);
     setIsPartyAssignOpen(true);
+    sound.playPaperSelect();
+  }
+
+  function toggleBossAssaultCommit() {
+    if (!scenarioQuest?.isBoss) return;
+    if (bossAssaultCommitted) {
+      setBossAssaultCommitted(false);
+      sound.playSkip();
+      return;
+    }
+    if (readyPartyCount === 0) return;
+    const queuedNormals = Object.values(partyAssignments)
+      .flat()
+      .filter((q) => !q.isBoss);
+    if (queuedNormals.length > 0) {
+      setDeskQuests((prev) => [
+        ...prev,
+        ...queuedNormals.filter((rq) => !prev.some((dq) => dq.id === rq.id)),
+      ]);
+    }
+    setPartyAssignments({});
+    setBossAssaultCommitted(true);
+    sound.playStamp();
+  }
+
+  function launchBossAssaultNow() {
+    if (!scenarioQuest?.isBoss || readyPartyCount === 0 || gameState !== 'PLAYING') {
+      return;
+    }
+    executeDayDispatch(true);
+  }
+
+  function switchScenarioTrack(track: ScenarioTrack) {
+    if (gameState !== 'PLAYING') return;
+    if (scenarioQuest?.isBoss || bossAssaultCommitted) return;
+    const hasScenarioInProgress =
+      Object.values(partyAssignments).flat().some((q) => q.isScenario) ||
+      parties.some((p) => p.activeMission?.quests.some((q) => q.isScenario));
+    if (hasScenarioInProgress) return;
+
+    const progress = getScenarioProgress(
+      completedScenarioKeys,
+      townLevel,
+      scenarioRoute,
+      development,
+      track
+    );
+    setActiveScenarioTrack(track);
+    if (
+      !progress.waitingForTownLevel &&
+      !progress.waitingForAttributeThreshold &&
+      progress.activeQuestTemplate
+    ) {
+      if (progress.activeQuestTemplate.isBoss) {
+        setScenarioQuest(buildScenarioQuest(progress.activeQuestTemplate, day));
+        setDeskQuests((prev) => prev.filter((q) => !q.isScenario));
+      } else {
+        const nextPrereq = buildScenarioQuest(progress.activeQuestTemplate, day);
+        setScenarioQuest(null);
+        setDeskQuests((prev) => {
+          const withoutScenario = prev.filter((q) => !q.isScenario);
+          const next = [nextPrereq, ...withoutScenario];
+          if (next.length > handCapacity) {
+            const dropIdx = [...next]
+              .reverse()
+              .findIndex((q) => !q.isScenario && !q.isTrouble && !q.isPersistent);
+            if (dropIdx !== -1) {
+              next.splice(next.length - 1 - dropIdx, 1);
+            }
+          }
+          return next;
+        });
+        setSelectedQuestId(nextPrereq.id);
+      }
+    }
     sound.playPaperSelect();
   }
 
@@ -624,10 +816,14 @@ export default function App() {
       ...prev,
       [partyId]: (prev[partyId] ?? []).filter((q) => q.id !== questId),
     }));
-    setDeskQuests((prev) =>
-      prev.some((q) => q.id === targetQuest.id) ? prev : [...prev, targetQuest]
-    );
-    setSelectedQuestId((curr) => curr ?? targetQuest.id);
+    if (targetQuest.isBoss) {
+      setScenarioQuest(targetQuest);
+    } else {
+      setDeskQuests((prev) =>
+        prev.some((q) => q.id === targetQuest.id) ? prev : [...prev, targetQuest]
+      );
+      setSelectedQuestId((curr) => curr ?? targetQuest.id);
+    }
     sound.playSkip();
   }
 
@@ -650,9 +846,14 @@ export default function App() {
   function clearAllAssignments() {
     const returned = Object.values(partyAssignments).flat();
     if (returned.length === 0) return;
+    const returnedBoss = returned.find((rq) => rq.isBoss) ?? null;
+    const returnedDesk = returned.filter((rq) => !rq.isBoss);
+    if (returnedBoss) {
+      setScenarioQuest(returnedBoss);
+    }
     const merged = [
       ...deskQuests,
-      ...returned.filter((rq) => !deskQuests.some((dq) => dq.id === rq.id)),
+      ...returnedDesk.filter((rq) => !deskQuests.some((dq) => dq.id === rq.id)),
     ];
     const sortedMerged = sortQuests(merged);
     setPartyAssignments({});
@@ -732,9 +933,14 @@ export default function App() {
 
     if (!freeFallback && gold < severanceCost) return;
 
-    const returnedQuests = (partyAssignments[partyId] ?? []).filter(
+    const rawReturned = (partyAssignments[partyId] ?? []).filter(
       (rq) => rq.designatedPartyId !== partyId
     );
+    const returnedBoss = rawReturned.find((rq) => rq.isBoss) ?? null;
+    const returnedQuests = rawReturned.filter((rq) => !rq.isBoss);
+    if (returnedBoss) {
+      setScenarioQuest(returnedBoss);
+    }
     setDeskQuests((prev) => {
       const filteredPrev = prev.filter((q) => q.designatedPartyId !== partyId);
       const merged = [
@@ -921,10 +1127,6 @@ export default function App() {
       townLevel,
       getTownLevelFromProsperity(nextProsperity)
     );
-    const newlyLockedRoute: ScenarioRoute | null =
-      !scenarioRoute && nextLevel >= 2
-        ? getRecommendedRouteFromDevelopment(nextDev, sector)
-        : null;
     const priorPeak = Math.max(townLevel, highestTownLevel);
     const nextHighest = Math.max(priorPeak, nextLevel);
     let gainedTickets = 0;
@@ -948,8 +1150,59 @@ export default function App() {
     const meta = DEVELOPMENT_SECTOR_META[sector];
     setGold((g) => g - cost + gainedGoldBonus);
     setDevelopment(finalDev);
-    if (newlyLockedRoute) {
-      setScenarioRoute(newlyLockedRoute);
+
+    const hasScenarioInProgress =
+      Object.values(partyAssignments).flat().some((q) => q.isScenario) ||
+      parties.some((p) => p.activeMission?.quests.some((q) => q.isScenario));
+    if (!hasScenarioInProgress && !scenarioQuest?.isBoss) {
+      const updatedProgress = getScenarioProgress(
+        completedScenarioKeys,
+        nextLevel,
+        scenarioRoute,
+        finalDev,
+        activeScenarioTrack
+      );
+      const nextTemplate =
+        !updatedProgress.waitingForTownLevel &&
+        !updatedProgress.waitingForAttributeThreshold
+          ? updatedProgress.activeQuestTemplate
+          : null;
+      if (nextTemplate?.isBoss) {
+        const refreshedBoss = resolveNextScenarioQuestForDay(
+          day,
+          nextLevel,
+          parties,
+          scenarioQuest,
+          completedScenarioKeys,
+          scenarioRoute,
+          finalDev,
+          activeScenarioTrack
+        );
+        if (refreshedBoss?.scenarioKey !== scenarioQuest?.scenarioKey) {
+          setScenarioQuest(refreshedBoss);
+        }
+      } else if (nextTemplate && !nextTemplate.isBoss) {
+        const alreadyInHand = deskQuests.some(
+          (q) => q.scenarioKey === nextTemplate.scenarioKey
+        );
+        if (!alreadyInHand) {
+          const newPrereq = buildScenarioQuest(nextTemplate, day);
+          setDeskQuests((prev) => {
+            const withoutOldScenario = prev.filter((q) => !q.isScenario);
+            const next = [newPrereq, ...withoutOldScenario];
+            if (next.length > handCapacity) {
+              const dropIdx = [...next]
+                .reverse()
+                .findIndex((q) => !q.isScenario && !q.isTrouble && !q.isPersistent);
+              if (dropIdx !== -1) {
+                next.splice(next.length - 1 - dropIdx, 1);
+              }
+            }
+            return next;
+          });
+          setSelectedQuestId(newPrereq.id);
+        }
+      }
     }
 
     const logs: ChronicleEntry[] = [
@@ -959,14 +1212,6 @@ export default function App() {
         kind: 'growth',
       },
     ];
-
-    if (newlyLockedRoute) {
-      logs.unshift({
-        day,
-        message: `【物語分岐確定】街の主軸が「${DEVELOPMENT_SECTOR_META[newlyLockedRoute].label}」に定まり、「${SCENARIO_ROUTES[newlyLockedRoute].routeTitle}」が幕を開けた！`,
-        kind: 'growth',
-      });
-    }
 
     if (nextLevel > townLevel) {
       setTownLevel(nextLevel);
@@ -997,7 +1242,7 @@ export default function App() {
         gainedTickets,
         gainedGoldBonus,
         gainedProsperityBonus,
-        lockedScenarioRoute: newlyLockedRoute,
+        lockedScenarioRoute: null,
       });
       sound.playLevelUp();
     } else {
@@ -1011,12 +1256,33 @@ export default function App() {
     setChronicle((prev) => [...logs, ...prev].slice(0, 45));
   }
 
-  function executeDayDispatch() {
+  function executeDayDispatch(forceBossAssault = false) {
     const injuredPartyCount = parties.filter(
       (p) => p.condition === 'injured'
     ).length;
+    const effectiveBossAssault = Boolean(
+      (forceBossAssault || bossAssaultCommitted) &&
+        scenarioQuest?.isBoss &&
+        readyPartyCount > 0
+    );
+    const queuedReturnedNormals = effectiveBossAssault
+      ? Object.values(partyAssignments)
+          .flat()
+          .filter((q) => !q.isBoss)
+      : [];
+    const effectiveDeskQuests =
+      queuedReturnedNormals.length > 0
+        ? [
+            ...deskQuests,
+            ...queuedReturnedNormals.filter(
+              (rq) => !deskQuests.some((dq) => dq.id === rq.id)
+            ),
+          ]
+        : deskQuests;
+    const effectiveAssignments = effectiveBossAssault ? {} : partyAssignments;
+
     const dispatchPattern =
-      totalAssignedQuestsCount > 0
+      effectiveBossAssault || totalAssignedQuestsCount > 0
         ? 'dispatched'
         : readyPartyCount === 0
           ? 'all_busy'
@@ -1030,13 +1296,15 @@ export default function App() {
       nextReputation,
       nextThreat,
       nextScenarioRoute,
+      nextScenarioTrack,
       newlyCompletedScenarioKeys,
       newlyResolvedCooldownTitles,
+      nextScenarioQuest,
       report,
     } = resolveDayDispatches(
       day,
-      deskQuests,
-      partyAssignments,
+      effectiveDeskQuests,
+      effectiveAssignments,
       parties,
       development,
       townLevel,
@@ -1045,9 +1313,20 @@ export default function App() {
       highestTownLevel,
       completedScenarioKeys,
       gold,
-      scenarioRoute
+      scenarioRoute,
+      {
+        scenarioQuest,
+        bossAssaultCommitted: effectiveBossAssault,
+        activeScenarioTrack,
+      }
     );
 
+    if (effectiveBossAssault && queuedReturnedNormals.length > 0) {
+      setDeskQuests(effectiveDeskQuests);
+      setPartyAssignments({});
+    }
+    setScenarioQuest(nextScenarioQuest);
+    setBossAssaultCommitted(false);
     setParties(updatedParties);
     setGold((g) => Math.max(0, g + report.totalGoldDelta));
     setDevelopment(nextDevelopment);
@@ -1060,6 +1339,9 @@ export default function App() {
     setThreat(nextThreat);
     if (nextScenarioRoute !== scenarioRoute) {
       setScenarioRoute(nextScenarioRoute);
+    }
+    if (nextScenarioTrack !== activeScenarioTrack) {
+      setActiveScenarioTrack(nextScenarioTrack);
     }
     if (newlyCompletedScenarioKeys.length > 0) {
       setCompletedScenarioKeys((prev) =>
@@ -1144,7 +1426,13 @@ export default function App() {
     if (report.lockedScenarioRoute) {
       newLogs.push({
         day,
-        message: `【物語分岐確定】「${DEVELOPMENT_SECTOR_META[report.lockedScenarioRoute].label}」が主軸となり、「${SCENARIO_ROUTES[report.lockedScenarioRoute].routeTitle}」が始まった！`,
+        message: `【主軸ルート確定】「${DEVELOPMENT_SECTOR_META[report.lockedScenarioRoute].label}」の属性試練を制し、「${SCENARIO_ROUTES[report.lockedScenarioRoute].routeTitle}」の第4章・最終章が開かれた！`,
+        kind: 'growth',
+      });
+    } else if (report.defeatedAttributeRoute) {
+      newLogs.push({
+        day,
+        message: `【属性試練制覇】「${SCENARIO_ROUTES[report.defeatedAttributeRoute].routeTitle}」の第3章ボスを討伐した！`,
         kind: 'growth',
       });
     }
@@ -1178,6 +1466,40 @@ export default function App() {
         });
       }
     }
+    if (report.bossAssault) {
+      const ba = report.bossAssault;
+      if (ba.outcome === 'great_success' || ba.outcome === 'success') {
+        newLogs.push({
+          day,
+          message: `【総力決戦勝利】全待機${ba.readyCount}組で「${ba.quest.title}」を討伐！（+${ba.goldEarned}G / 発展+${ba.prosperityEarned}）`,
+          kind: 'growth',
+        });
+        for (const pt of ba.participants) {
+          if (pt.leveledUp) {
+            newLogs.push({
+              day,
+              message: `${pt.partyName}がボス決戦を経て成長し Lv.${pt.levelAfter} に到達。`,
+              kind: 'growth',
+            });
+          }
+        }
+      } else {
+        newLogs.push({
+          day,
+          message: `【総力決戦敗退】「${ba.quest.title}」の討伐に失敗し、参戦部隊が負傷した。`,
+          kind: 'warning',
+        });
+        for (const pt of ba.participants) {
+          if (pt.wipedOut) {
+            newLogs.push({
+              day,
+              message: `【悲報】${pt.partyName}がボス決戦にて全滅した。`,
+              kind: 'warning',
+            });
+          }
+        }
+      }
+    }
     for (const r of report.resolutions) {
       if (r.outcome === 'wiped_out') {
         newLogs.push({
@@ -1202,6 +1524,7 @@ export default function App() {
     }
     if (
       report.resolutions.length === 0 &&
+      !report.bossAssault &&
       report.ongoingMissions.length === 0 &&
       report.unrestReputationPenalty > 0
     ) {
@@ -1260,6 +1583,7 @@ export default function App() {
     const hasLevelOrTown =
       Boolean(report.finalBossDefeated) ||
       report.townLevelAfter > report.townLevelBefore ||
+      Boolean(report.bossAssault?.participants.some((p) => p.leveledUp)) ||
       report.resolutions.some((r) => r.leveledUp);
     const hasLoss =
       Boolean(report.townCollapsed) ||
@@ -1268,6 +1592,11 @@ export default function App() {
       report.townLevelAfter < report.townLevelBefore ||
       report.reputationDepartures.length > 0 ||
       report.idleUpdates.some((u) => u.departed) ||
+      Boolean(
+        report.bossAssault &&
+          (report.bossAssault.outcome === 'failure' ||
+            report.bossAssault.outcome === 'wiped_out')
+      ) ||
       report.resolutions.some((r) => r.outcome === 'wiped_out') ||
       (report.resolutions.length > 0 &&
         report.resolutions.every((r) => r.outcome === 'failure'));
@@ -1276,7 +1605,11 @@ export default function App() {
       sound.playLevelUp();
     } else if (hasLoss) {
       sound.playFailure();
-    } else if (report.resolutions.length > 0 || report.ongoingMissions.length > 0) {
+    } else if (
+      report.bossAssault ||
+      report.resolutions.length > 0 ||
+      report.ongoingMissions.length > 0
+    ) {
       sound.playSuccess();
     } else {
       sound.playSkip();
@@ -1285,12 +1618,16 @@ export default function App() {
     setIsPartyAssignOpen(false);
     setIsAssignManageMode(false);
     setIsQuestDetailOpen(false);
+    setDetailModalQuest(null);
+    setAssignModalQuest(null);
     setIsConfirmNextDayOpen(false);
     setDispatchTransition({
       pattern: dispatchPattern,
       day,
-      assignedParties: activeDispatchedPartiesCount,
-      assignedQuests: totalAssignedQuestsCount,
+      assignedParties: effectiveBossAssault
+        ? readyPartyCount
+        : activeDispatchedPartiesCount,
+      assignedQuests: effectiveBossAssault ? 1 : totalAssignedQuestsCount,
       readyParties: readyPartyCount,
       ongoingParties: ongoingPartyCount,
       injuredParties: injuredPartyCount,
@@ -1310,19 +1647,27 @@ export default function App() {
       dayReport?.updatedCarriedDeskQuests ??
       deskQuests.filter((q) => q.isPersistent);
     for (const q of carriedSource) {
-      carriedMap.set(q.id, q);
+      if (!q.isBoss) carriedMap.set(q.id, q);
     }
     for (const q of dayReport?.returnedPersistentQuests ?? []) {
-      carriedMap.set(q.id, q);
+      if (!q.isBoss) carriedMap.set(q.id, q);
     }
-    const carriedQuests = Array.from(carriedMap.values())
-      .sort((a, b) => Number(Boolean(b.isScenario)) - Number(Boolean(a.isScenario)))
-      .slice(0, capacity);
+    const carriedQuests = Array.from(carriedMap.values()).slice(0, capacity);
     const nextCooldowns: Record<string, number> = {};
     for (const [t, untilDay] of Object.entries(questCooldowns)) {
       if (untilDay >= nextDayNumber) nextCooldowns[t] = untilDay;
     }
     const cooldownSet = new Set(Object.keys(nextCooldowns));
+    const nextScenario = resolveNextScenarioQuestForDay(
+      nextDayNumber,
+      townLevel,
+      parties,
+      scenarioQuest,
+      completedScenarioKeys,
+      scenarioRoute,
+      development,
+      activeScenarioTrack
+    );
     const freshHand = generateDailyQuestHand(
       nextDayNumber,
       townLevel,
@@ -1332,11 +1677,17 @@ export default function App() {
       development,
       completedScenarioKeys,
       scenarioRoute,
-      cooldownSet
+      cooldownSet,
+      Boolean(nextScenario?.isBoss),
+      activeScenarioTrack
     );
     setDay(nextDayNumber);
     setQuestCooldowns(nextCooldowns);
     setDeskQuests(freshHand);
+    setScenarioQuest(nextScenario);
+    setBossAssaultCommitted(false);
+    setDetailModalQuest(null);
+    setAssignModalQuest(null);
     setHandCapacity(capacity);
     setDailyQuestSwapCount(0);
     setPartyAssignments({});
@@ -1357,7 +1708,11 @@ export default function App() {
 
   function handleNextDayClick() {
     if (gameState !== 'PLAYING') return;
-    if (totalAssignedQuestsCount === 0 && readyPartyCount > 0) {
+    if (
+      !bossAssaultCommitted &&
+      totalAssignedQuestsCount === 0 &&
+      readyPartyCount > 0
+    ) {
       setIsConfirmNextDayOpen(true);
       sound.playPaperSelect();
       return;
@@ -1384,7 +1739,7 @@ export default function App() {
     const clearedFinalBoss =
       isFinalBossCleared(completedScenarioKeys, scenarioRoute) ||
       Boolean(dayReport?.finalBossDefeated);
-    if (clearedFinalBoss && !victoryAcknowledged) {
+    if (clearedFinalBoss) {
       const resolvedRoute =
         scenarioRoute ?? getRecommendedRouteFromDevelopment(development);
       const nextCleared = saveClearedRoute({
@@ -1395,7 +1750,7 @@ export default function App() {
         finalReputation: reputation,
       });
       setClearedRoutes(nextCleared);
-      setVictoryAcknowledged(true);
+      setVictoryAcknowledged(false);
       setGameState('VICTORY');
       return;
     }
@@ -1421,8 +1776,9 @@ export default function App() {
     returnToTitleMenu(true);
   }
 
-  const ctaLabel =
-    activeDispatchedPartiesCount > 0
+  const ctaLabel = bossAssaultCommitted
+    ? `総力戦へ出撃（待機${readyPartyCount}組）`
+    : activeDispatchedPartiesCount > 0
       ? `次の日へ（${activeDispatchedPartiesCount}組 · ${totalAssignedQuestsCount}件）`
       : '次の日へ';
 
@@ -1501,7 +1857,7 @@ export default function App() {
                   ギルドの受付として依頼を割り振り、街の運命を導きましょう。
                 </h1>
                 <p className="text-sm leading-relaxed text-[#CFC0AE] sm:text-base">
-                  辺境の開拓村に赴任した受付係として、冒険者へ依頼を渡しながら街を育てましょう。街Lv.2で最も伸びた分野に応じて、6つの異なる物語（全5章）へ分岐します。
+                  辺境の開拓村に赴任した受付係として、冒険者へ依頼を渡しながら街を育てましょう。第2章までは共通シナリオで進み、街Lv.3＆単一属性250以上で属性試練（第3章）が解放され、第4・最終章へと繋がります。
                 </p>
               </div>
 
@@ -1693,6 +2049,19 @@ export default function App() {
                     scenarioProgress={scenarioProgress}
                     recommendedRoute={recommendedRoute}
                     activeBossInProgress={activeBossInProgress}
+                    scenarioQuest={scenarioQuest}
+                    parties={parties}
+                    partyAssignments={partyAssignments}
+                    townLevel={townLevel}
+                    bossAssaultCommitted={bossAssaultCommitted}
+                    onOpenScenarioDetail={(q) => {
+                      setDetailModalQuest(q);
+                      setIsQuestDetailOpen(true);
+                      sound.playPaperSelect();
+                    }}
+                    onToggleBossAssault={toggleBossAssaultCommit}
+                    onLaunchBossAssaultNow={launchBossAssaultNow}
+                    onSwitchScenarioTrack={switchScenarioTrack}
                     tutorialTip={tutorialTip}
                     onDismissTutorial={() => setTutorialDismissed(true)}
                     sortedQuests={sortedDeskQuests}
@@ -1703,10 +2072,12 @@ export default function App() {
                     deskDangerCount={deskDangerCount}
                     onSelectQuest={handleQuestCardClick}
                     onOpenQuestDetail={() => {
+                      setDetailModalQuest(null);
                       setIsQuestDetailOpen(true);
                       sound.playPaperSelect();
                     }}
                     onOpenAssign={() => {
+                      setAssignModalQuest(null);
                       setIsAssignManageMode(false);
                       setIsPartyAssignOpen(true);
                       sound.playPaperSelect();
@@ -1763,6 +2134,7 @@ export default function App() {
                     freeTickets={freeRecruitTickets}
                     supportCost={SUPPORT_PATIENCE_COST}
                     healCost={healInjuryCost}
+                    bossAssaultCommitted={bossAssaultCommitted}
                     onOpenDetail={(partyId) => setDetailPartyId(partyId)}
                     onSupportPatience={supportPartyPatience}
                     onHealInjury={healPartyInjury}
@@ -1830,7 +2202,9 @@ export default function App() {
                 <ChapterObjectiveCard
                   scenarioProgress={scenarioProgress}
                   activeBossInProgress={activeBossInProgress}
+                  bossAssaultCommitted={bossAssaultCommitted}
                   recommendedRoute={recommendedRoute}
+                  development={development}
                 />
                 {tutorialTip && (
                   <TutorialTip
@@ -1849,6 +2223,19 @@ export default function App() {
                   scenarioProgress={scenarioProgress}
                   recommendedRoute={recommendedRoute}
                   activeBossInProgress={activeBossInProgress}
+                  scenarioQuest={scenarioQuest}
+                  parties={parties}
+                  partyAssignments={partyAssignments}
+                  townLevel={townLevel}
+                  bossAssaultCommitted={bossAssaultCommitted}
+                  onOpenScenarioDetail={(q) => {
+                    setDetailModalQuest(q);
+                    setIsQuestDetailOpen(true);
+                    sound.playPaperSelect();
+                  }}
+                  onToggleBossAssault={toggleBossAssaultCommit}
+                  onLaunchBossAssaultNow={launchBossAssaultNow}
+                  onSwitchScenarioTrack={switchScenarioTrack}
                   tutorialTip={tutorialTip}
                   onDismissTutorial={() => setTutorialDismissed(true)}
                   sortedQuests={sortedDeskQuests}
@@ -1859,10 +2246,12 @@ export default function App() {
                   deskDangerCount={deskDangerCount}
                   onSelectQuest={handleQuestCardClick}
                   onOpenQuestDetail={() => {
+                    setDetailModalQuest(null);
                     setIsQuestDetailOpen(true);
                     sound.playPaperSelect();
                   }}
                   onOpenAssign={() => {
+                    setAssignModalQuest(null);
                     setIsAssignManageMode(false);
                     setIsPartyAssignOpen(true);
                     sound.playPaperSelect();
@@ -1901,6 +2290,7 @@ export default function App() {
                   freeTickets={freeRecruitTickets}
                   supportCost={SUPPORT_PATIENCE_COST}
                   healCost={healInjuryCost}
+                  bossAssaultCommitted={bossAssaultCommitted}
                   onOpenDetail={(partyId) => setDetailPartyId(partyId)}
                   onSupportPatience={supportPartyPatience}
                   onHealInjury={healPartyInjury}
@@ -1921,6 +2311,8 @@ export default function App() {
             canDispatch={gameState === 'PLAYING'}
             onNextDay={handleNextDayClick}
             ctaLabel={ctaLabel}
+            bossAssaultCommitted={bossAssaultCommitted}
+            bossReadyCount={readyPartyCount}
           />
 
           <MobileDock
@@ -1935,6 +2327,8 @@ export default function App() {
             canDispatch={gameState === 'PLAYING'}
             onNextDay={handleNextDayClick}
             injuredPartyCount={injuredParties.length}
+            bossAssaultCommitted={bossAssaultCommitted}
+            bossReadyCount={readyPartyCount}
           />
 
           {isRecordsOpen && (
@@ -2026,6 +2420,7 @@ export default function App() {
                     freeTickets={freeRecruitTickets}
                     supportCost={SUPPORT_PATIENCE_COST}
                     healCost={healInjuryCost}
+                    bossAssaultCommitted={bossAssaultCommitted}
                     onOpenDetail={(partyId) => {
                       setIsPartyDrawerOpen(false);
                       setDetailPartyId(partyId);
@@ -2151,25 +2546,35 @@ export default function App() {
 
       {/* QUEST DETAIL POPUP MODAL */}
       <QuestDetailModal
-        quest={selectedQuest}
+        quest={detailModalQuest ?? selectedQuest}
         isOpen={isQuestDetailOpen}
         gold={gold}
         swapCost={selectedQuestSwapCost}
         dailySwapCount={dailyQuestSwapCount}
+        parties={parties}
+        townLevel={townLevel}
+        bossAssaultCommitted={bossAssaultCommitted}
+        onToggleBossAssault={toggleBossAssaultCommit}
         onOpenAssign={() => {
+          const target = detailModalQuest ?? selectedQuest;
           setIsQuestDetailOpen(false);
+          setDetailModalQuest(null);
+          setAssignModalQuest(target?.isScenario && !target.isBoss ? target : null);
           setIsAssignManageMode(false);
           setIsPartyAssignOpen(true);
           sound.playPaperSelect();
         }}
         onSwapQuest={swapSelectedQuest}
-        onClose={() => setIsQuestDetailOpen(false)}
+        onClose={() => {
+          setIsQuestDetailOpen(false);
+          setDetailModalQuest(null);
+        }}
       />
 
       {/* PARTY ASSIGNMENT MODAL (Fanned Party Deck -> Party Details -> Assign Button) */}
       <PartyAssignModal
         isOpen={isPartyAssignOpen}
-        quest={isAssignManageMode ? null : selectedQuest}
+        quest={isAssignManageMode ? null : (assignModalQuest ?? selectedQuest)}
         parties={parties}
         partyAssignments={partyAssignments}
         reputation={reputation}
@@ -2184,11 +2589,13 @@ export default function App() {
         onOpenPartyDetail={(partyId) => {
           setIsPartyAssignOpen(false);
           setIsAssignManageMode(false);
+          setAssignModalQuest(null);
           setDetailPartyId(partyId);
         }}
         onClose={() => {
           setIsPartyAssignOpen(false);
           setIsAssignManageMode(false);
+          setAssignModalQuest(null);
         }}
       />
 
@@ -2268,10 +2675,10 @@ export default function App() {
           </div>
           <div>
             <h3 className="font-semibold text-amber-300">
-              4. 6分野ルート分岐・ボス討伐と「防衛崩壊」
+              4. メインシナリオ枠・全PT総力ボス戦と「防衛崩壊」
             </h3>
             <p className="mt-1 text-xs">
-              各章の連続任務（緑枠）を順番に達成すると、その章の「討伐目標（赤枠ボス）」が出現します。街Lv.2到達時点で最も発展度の高い分野に応じて第2〜5章が6通りの物語へ分岐し、第5章の最終目標を達成するとルート別のエンディングを迎えてクリアとなります。ボス戦は1部隊での単独出撃となり、出現初日は接近警告（脅威度・評判の軽微な低下）にとどまりますが、翌日以降も放置したり討伐に失敗したりすると発展度被害と脅威度が加速度的に膨らみ（最大5倍）、発展度が0になるかLv.2以上からLv.1へ転落すると「防衛崩壊」でゲームオーバーになります。
+              前提任務は通常の依頼表へ配られ（他依頼と合成可・差し替え不可）、討伐対象のボスだけが通常の依頼と分かれて上部に表示されます。第1〜2章は街Lv.1〜2で進める共通シナリオです。街Lv.3に到達して単一属性が250以上に達すると、その属性の★4前提任務（第3章・属性試練）が依頼表へ配られ、達成すると属性ボスが上部に出現します。最初の属性ボスを倒すと主軸ルートが確定して第4章（★5前提→ボス）・最終章（★1前提→最終ボス）へ進めるほか、最高属性が250以上で未討伐なら他属性の第3章ボスにも挑戦できます。最終ボスを倒すとエンディングとなり、タイトル画面へ戻ります。ボス戦は街の待機全パーティーで挑む1日総力戦で、放置・敗退すると街発展度へ被害が及びます。
             </p>
           </div>
           <div>
@@ -2295,7 +2702,7 @@ export default function App() {
               7. 依頼表の並びと派遣の進め方
             </h3>
             <p className="mt-1 text-xs">
-              依頼カードは重要任務・治安悪化の要因ほど左から順に並びます。カードをタップして選択し、もう一度タップすると明細が開きます。選択した依頼は「割り振る」から部隊へ渡せます。準備ができたら画面下部の「次の日へ」で派遣を実行します。割り振らずに終えると確認が出ます。
+              通常依頼・厄介ごと・指名依頼のカードは重要度の高いものほど左から順に並びます。カードをタップして選択し、もう一度タップすると明細が開きます。「割り振る」から部隊へ渡し、キャンセルしたい時は画面下の「割当 n件 / m組」を押すと確認・戻し画面を開けます。
             </p>
           </div>
           <div>
@@ -2400,6 +2807,12 @@ export default function App() {
                     最高発展分野：
                     <strong className="ml-1 text-amber-200">
                       {DEVELOPMENT_SECTOR_META[topSector].label}
+                    </strong>
+                  </span>
+                  <span>
+                    属性試練制覇：
+                    <strong className="ml-1 font-mono-tabular text-amber-200">
+                      {scenarioProgress.defeatedAttributeRoutes.length}/6属性
                     </strong>
                   </span>
                   {aceParty && (

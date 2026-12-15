@@ -13,7 +13,10 @@ import {
   ELEMENT_INFO,
   TOWN_STAGES,
 } from '../../data/guildData';
-import { SCENARIO_ROUTES } from '../../data/scenarioData';
+import {
+  ATTRIBUTE_TRIAL_THRESHOLD,
+  SCENARIO_ROUTES,
+} from '../../data/scenarioData';
 import {
   DevelopmentSector,
   ScenarioRoute,
@@ -176,7 +179,8 @@ export function TownPanel({
                 3,
                 Math.min(100, Math.round((value / maxSectorValue) * 100))
               );
-              const isLeadingCandidate = !scenarioRoute && sector === recommendedRoute;
+              const isEligibleTrial =
+                value >= ATTRIBUTE_TRIAL_THRESHOLD && scenarioRoute !== sector;
               const isLockedRoute = scenarioRoute === sector;
               return (
                 <div
@@ -189,7 +193,7 @@ export function TownPanel({
                   </span>
                   <div
                     className={`gauge-track relative h-2.5 flex-1 ${
-                      isLeadingCandidate || isLockedRoute
+                      isLockedRoute || (townLevel >= 3 && isEligibleTrial)
                         ? 'ring-1 ring-amber-400/45'
                         : ''
                     }`}
@@ -211,7 +215,7 @@ export function TownPanel({
                       style={{ left: `${avgMarkerPct}%` }}
                     />
                   </div>
-                  {(isLeadingCandidate || isLockedRoute) && (
+                  {(isLockedRoute || (townLevel >= 3 && isEligibleTrial)) && (
                     <Star
                       size={10}
                       className="shrink-0 fill-amber-300 text-amber-300"
@@ -228,8 +232,12 @@ export function TownPanel({
               <Flag size={10} className="shrink-0 text-amber-300" aria-hidden="true" />
               <span className="truncate">
                 {activeRouteDef
-                  ? `進行ルート：${activeRouteDef.routeTitle}`
-                  : `Lv.2分岐候補：${DEVELOPMENT_SECTOR_META[recommendedRoute].label} → ${forecastRouteDef.routeTitle}`}
+                  ? `主軸ルート：${activeRouteDef.routeTitle}`
+                  : townLevel >= 3
+                    ? development[recommendedRoute] >= ATTRIBUTE_TRIAL_THRESHOLD
+                      ? `第3章試練解放：${DEVELOPMENT_SECTOR_META[recommendedRoute].label} → ${forecastRouteDef.routeTitle}`
+                      : `第3章解放まで：現最高 ${DEVELOPMENT_SECTOR_META[recommendedRoute].label} ${development[recommendedRoute]}/${ATTRIBUTE_TRIAL_THRESHOLD}`
+                    : `街Lv.3＆属性${ATTRIBUTE_TRIAL_THRESHOLD}以上で属性試練（現最高：${DEVELOPMENT_SECTOR_META[recommendedRoute].label} ${development[recommendedRoute]}）`}
               </span>
             </p>
           </div>

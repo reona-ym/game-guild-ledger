@@ -1,9 +1,11 @@
+import { getDefeatedAttributeRoutes } from '../data/scenarioData';
 import {
   AdventurerParty,
   ChronicleEntry,
   DayReport,
   Quest,
   ScenarioRoute,
+  ScenarioTrack,
   TownDevelopment,
 } from '../types/game';
 
@@ -39,12 +41,15 @@ export interface SavedGameData {
   chronicle: ChronicleEntry[];
   victoryAcknowledged: boolean;
   scenarioRoute?: ScenarioRoute | null;
+  activeScenarioTrack?: ScenarioTrack;
   completedScenarioKeys?: string[];
   highestTownLevel?: number;
   tutorialDismissed?: boolean;
   sectorInvestCounts?: TownDevelopment;
   dailyQuestSwapCount?: number;
   questCooldowns?: Record<string, number>;
+  scenarioQuest?: Quest | null;
+  bossAssaultCommitted?: boolean;
 }
 
 export interface ClearedRouteRecord {
@@ -187,27 +192,58 @@ export function loadSavedGame(): SavedGameData | null {
       return null;
     }
 
-    const parsedRoute =
-      typeof parsed.scenarioRoute === 'string' &&
-      VALID_ROUTES.has(parsed.scenarioRoute as ScenarioRoute)
-        ? (parsed.scenarioRoute as ScenarioRoute)
-        : null;
     const rawCompletedKeys = Array.isArray(parsed.completedScenarioKeys)
       ? parsed.completedScenarioKeys.filter(
           (k): k is string => typeof k === 'string'
         )
       : [];
+    const defeatedAttrRoutes = getDefeatedAttributeRoutes(rawCompletedKeys);
+    const parsedRoute =
+      typeof parsed.scenarioRoute === 'string' &&
+      VALID_ROUTES.has(parsed.scenarioRoute as ScenarioRoute) &&
+      defeatedAttrRoutes.length > 0
+        ? (parsed.scenarioRoute as ScenarioRoute)
+        : null;
     const parsedHighestTownLevel =
       typeof parsed.highestTownLevel === 'number' &&
       Number.isFinite(parsed.highestTownLevel)
         ? Math.max(parsed.townLevel, parsed.highestTownLevel)
         : parsed.townLevel;
-    const inferredLegacyRoute: ScenarioRoute | null =
-      parsedRoute ??
-      (parsedHighestTownLevel >= 2 ||
-      rawCompletedKeys.some((k) => /^ch[2-5]_/.test(k))
-        ? 'fire'
-        : null);
+    const resolvedRoute: ScenarioRoute | null =
+      parsedRoute ?? defeatedAttrRoutes[0] ?? null;
+    const resolvedTrack: ScenarioTrack =
+      parsed.activeScenarioTrack === 'main'
+        ? 'main'
+        : typeof parsed.activeScenarioTrack === 'string' &&
+            VALID_ROUTES.has(parsed.activeScenarioTrack as ScenarioRoute)
+          ? (parsed.activeScenarioTrack as ScenarioRoute)
+          : 'main';
+
+    const rawDeskQuests = parsed.deskQuests as Quest[];
+    const rawScenarioQuest =
+      parsed.scenarioQuest !== undefined &&
+      parsed.scenarioQuest &&
+      typeof parsed.scenarioQuest === 'object'
+        ? (parsed.scenarioQuest as Quest)
+        : null;
+    const baseDeskQuests = rawDeskQuests.filter((q) => !q.isBoss);
+    const cleanDeskQuests =
+      rawScenarioQuest &&
+      !rawScenarioQuest.isBoss &&
+      !baseDeskQuests.some((q) => q.id === rawScenarioQuest.id)
+        ? [rawScenarioQuest, ...baseDeskQuests]
+        : baseDeskQuests;
+    const legacyBossFromDesk = rawDeskQuests.find((q) => q.isBoss) ?? null;
+    const bossCandidate =
+      rawScenarioQuest && rawScenarioQuest.isBoss
+        ? rawScenarioQuest
+        : legacyBossFromDesk;
+    const resolvedScenarioQuest = bossCandidate
+      ? {
+          ...bossCandidate,
+          durationDays: 1,
+        }
+      : null;
 
     return {
       version: 1,
@@ -222,7 +258,7 @@ export function loadSavedGame(): SavedGameData | null {
       threat: parsed.threat,
       freeRecruitTickets: parsed.freeRecruitTickets,
       parties: parsed.parties,
-      deskQuests: parsed.deskQuests,
+      deskQuests: cleanDeskQuests,
       handCapacity: parsed.handCapacity,
       partyAssignments: parsed.partyAssignments,
       selectedQuestId:
@@ -232,7 +268,8 @@ export function loadSavedGame(): SavedGameData | null {
       dayReport: parsed.dayReport ?? null,
       chronicle: parsed.chronicle,
       victoryAcknowledged: Boolean(parsed.victoryAcknowledged),
-      scenarioRoute: inferredLegacyRoute,
+      scenarioRoute: resolvedRoute,
+      activeScenarioTrack: resolvedTrack,
       completedScenarioKeys: rawCompletedKeys,
       highestTownLevel: parsedHighestTownLevel,
       tutorialDismissed: Boolean(parsed.tutorialDismissed),
@@ -255,6 +292,10 @@ export function loadSavedGame(): SavedGameData | null {
               )
             )
           : {},
+      scenarioQuest: resolvedScenarioQuest,
+      bossAssaultCommitted: Boolean(
+        resolvedScenarioQuest?.isBoss && parsed.bossAssaultCommitted
+      ),
     };
   } catch {
     return null;

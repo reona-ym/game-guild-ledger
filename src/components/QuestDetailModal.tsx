@@ -16,8 +16,11 @@ import {
   ELEMENT_INFO,
   QUEST_CATEGORY_META,
 } from '../data/guildData';
-import { Quest } from '../types/game';
-import { getBossRaidDamageForQuest } from '../utils/gameLogic';
+import { AdventurerParty, Quest } from '../types/game';
+import {
+  evaluateBossAssault,
+  getBossRaidDamageForQuest,
+} from '../utils/gameLogic';
 import { DifficultyStars, ElementSymbol } from './AttributeIcon';
 import { SheetFrame } from './game/SheetFrame';
 
@@ -27,6 +30,10 @@ interface QuestDetailModalProps {
   gold: number;
   swapCost: number;
   dailySwapCount: number;
+  parties?: AdventurerParty[];
+  townLevel?: number;
+  bossAssaultCommitted?: boolean;
+  onToggleBossAssault?: () => void;
   onOpenAssign: () => void;
   onSwapQuest: () => void;
   onClose: () => void;
@@ -38,11 +45,19 @@ export function QuestDetailModal({
   gold,
   swapCost,
   dailySwapCount,
+  parties = [],
+  townLevel = 1,
+  bossAssaultCommitted = false,
+  onToggleBossAssault,
   onOpenAssign,
   onSwapQuest,
   onClose,
 }: QuestDetailModalProps) {
   if (!isOpen || !quest) return null;
+  const bossAssessment =
+    quest.isBoss && parties.length > 0
+      ? evaluateBossAssault(parties, quest, townLevel)
+      : null;
 
   return (
     <SheetFrame
@@ -59,19 +74,28 @@ export function QuestDetailModal({
               {quest.isBoss && (() => {
                 const raid = getBossRaidDamageForQuest(quest);
                 return (
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-red-700/60 bg-red-900/15 px-3 py-2 text-xs font-semibold text-red-950">
-                    <span className="inline-flex items-center gap-1.5">
-                      <Swords size={14} className="text-red-700" aria-hidden="true" />
-                      <span>
-                        【最重要・必須】{quest.scenarioStepLabel ?? '討伐目標（ボス）'}
-                        {quest.bossTargetLevel ? ` · 推奨Lv.${quest.bossTargetLevel}` : ''}
+                  <div className="space-y-1.5 rounded-md border border-red-700/60 bg-red-900/15 px-3 py-2 text-xs font-semibold text-red-950">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5">
+                        <Swords size={14} className="text-red-700" aria-hidden="true" />
+                        <span>
+                          【1日総力決戦】{quest.scenarioStepLabel ?? '討伐目標（ボス）'}
+                          {quest.bossTargetLevel ? ` · 推奨Lv.${quest.bossTargetLevel}` : ''}
+                        </span>
                       </span>
-                    </span>
-                    <span className="font-mono-tabular font-normal text-red-950">
-                      {raid.isApproaching
-                        ? `接近中（1日目）· 本日放置で脅威+${raid.threatAdded}%／翌日から発展-${raid.tomorrowDamage}の襲撃`
-                        : `襲撃中（${raid.raidDays}日目 · ${raid.multiplier}倍）· 放置・失敗で街発展-${raid.damage}＆脅威+${raid.threatAdded}%`}
-                    </span>
+                      <span className="font-mono-tabular font-normal text-red-950">
+                        {raid.isApproaching
+                          ? `接近中（1日目）· 本日放置で脅威+${raid.threatAdded}%／翌日から発展-${raid.tomorrowDamage}の襲撃`
+                          : `襲撃中（${raid.raidDays}日目 · ${raid.multiplier}倍）· 放置・失敗で街発展-${raid.damage}＆脅威+${raid.threatAdded}%`}
+                      </span>
+                    </div>
+                    {bossAssessment && (
+                      <p className="text-[11px] font-normal text-red-950/90">
+                        現在の参戦可能部隊: <strong>{bossAssessment.readyCount}/{bossAssessment.expectedFullCount}組</strong>
+                        {' · '}
+                        推定討伐率: <strong>{bossAssessment.successRate}%</strong>（{bossAssessment.tierLabel}）
+                      </p>
+                    )}
                   </div>
                 );
               })()}
@@ -269,18 +293,46 @@ export function QuestDetailModal({
 
             <div className="mt-4 border-t border-[#D3C2A8] pt-3">
               <div className="flex flex-col gap-2">
-                <button
-                  type="button"
-                  onClick={onOpenAssign}
-                  className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-lg bg-amber-600 px-4 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-amber-500 whitespace-nowrap"
-                >
-                  <Users size={16} aria-hidden="true" />
-                  <span>
-                    {quest.designatedPartyId
-                      ? `${quest.designatedPartyName}へ渡す`
-                      : '契約パーティーに依頼する'}
-                  </span>
-                </button>
+                {quest.isBoss && onToggleBossAssault ? (
+                  <button
+                    type="button"
+                    disabled={!bossAssaultCommitted && (bossAssessment?.readyCount ?? 0) === 0}
+                    onClick={() => {
+                      onToggleBossAssault();
+                      onClose();
+                    }}
+                    className={`inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-lg px-4 text-sm font-semibold text-white shadow-sm transition-colors disabled:cursor-not-allowed disabled:opacity-45 whitespace-nowrap ${
+                      bossAssaultCommitted
+                        ? 'bg-[#4a3b2f] hover:bg-[#5c4a3c]'
+                        : 'bg-red-700 hover:bg-red-600'
+                    }`}
+                  >
+                    <Swords size={16} aria-hidden="true" />
+                    <span>
+                      {bossAssaultCommitted
+                        ? '総力戦の出撃予定を解除する'
+                        : (bossAssessment?.readyCount ?? 0) === 0
+                          ? '待機部隊がいないため出撃不可'
+                          : `全待機PTで討伐へセット（${bossAssessment?.readyCount ?? 0}/${bossAssessment?.expectedFullCount ?? 2}組 · 1日）`}
+                    </span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={bossAssaultCommitted}
+                    onClick={onOpenAssign}
+                    className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-lg bg-amber-600 px-4 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-amber-500 disabled:cursor-not-allowed disabled:bg-[#8E7D6A] whitespace-nowrap"
+                  >
+                    <Users size={16} aria-hidden="true" />
+                    <span>
+                      {bossAssaultCommitted
+                        ? 'ボス総力戦の予定中は割当不可'
+                        : quest.designatedPartyId
+                          ? `${quest.designatedPartyName}へ渡す`
+                          : '契約パーティーに依頼する'}
+                    </span>
+                  </button>
+                )}
                 <button
                   type="button"
                   disabled={Boolean(quest.isScenario) || gold < swapCost}

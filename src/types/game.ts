@@ -6,6 +6,8 @@ export type DevelopmentSector = ElementType;
 
 export type ScenarioRoute = DevelopmentSector;
 
+export type ScenarioTrack = 'main' | ScenarioRoute;
+
 export type TownDevelopment = Record<ElementType, number>;
 
 export type PersistenceKind = 'patron' | 'recurring' | 'escalating';
@@ -185,10 +187,56 @@ export interface EnemyRaidEvent {
   multiplier?: number;
 }
 
+export interface BossAssaultParticipant {
+  partyId: string;
+  partyName: string;
+  partyElement: ElementType;
+  levelBefore: number;
+  levelAfter: number;
+  leveledUp: boolean;
+  expEarned: number;
+  injuryDaysInflicted: number;
+  wipedOut: boolean;
+  matchedElement: boolean;
+}
+
+export interface BossAssaultReport {
+  quest: Quest;
+  outcome: DispatchOutcome;
+  successRateUsed: number;
+  wipeoutRiskPercent: number;
+  readyCount: number;
+  expectedFullCount: number;
+  goldEarned: number;
+  prosperityEarned: number;
+  reputationDelta: number;
+  threatDelta: number;
+  participants: BossAssaultParticipant[];
+  detailLines: string[];
+}
+
+export interface BossAssaultAssessment {
+  readyParties: AdventurerParty[];
+  unavailableParties: AdventurerParty[];
+  readyCount: number;
+  expectedFullCount: number;
+  isFullForce: boolean;
+  matchedElementsCount: number;
+  effectivePowerLevel: number;
+  targetLevel: number;
+  successRate: number;
+  wipeoutRiskPercent: number;
+  estimatedTotalExp: number;
+  riskTag: 'safe' | 'moderate' | 'risky' | 'lethal';
+  tierLabel: string;
+  adviceText: string;
+}
+
 export interface DayReport {
   day: number;
   receptionistNote: string;
   resolutions: QuestResolution[];
+  bossAssault?: BossAssaultReport | null;
   ongoingMissions: OngoingMissionUpdate[];
   idleUpdates: PartyIdleUpdate[];
   reputationDepartures: ReputationDepartureUpdate[];
@@ -232,6 +280,7 @@ export interface DayReport {
   completedScenarioTitles?: string[];
   unlockedBossTitle?: string | null;
   lockedScenarioRoute?: ScenarioRoute | null;
+  defeatedAttributeRoute?: ScenarioRoute | null;
   finalBossDefeated?: boolean;
   defeatedFinalBossTitle?: string | null;
   updatedCarriedDeskQuests?: Quest[];

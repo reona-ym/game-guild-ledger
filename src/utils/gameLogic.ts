@@ -25,12 +25,15 @@ import {
   SYNTHESIS_FODDER_COUNT,
 } from '../data/balance';
 import {
+  ATTRIBUTE_CH3_BOSS_KEYS,
   buildScenarioQuest,
-  getRecommendedRouteFromDevelopment,
   getScenarioProgress,
 } from '../data/scenarioData';
 import {
   AdventurerParty,
+  BossAssaultAssessment,
+  BossAssaultParticipant,
+  BossAssaultReport,
   DayReport,
   DevelopmentSector,
   DispatchOutcome,
@@ -45,6 +48,7 @@ import {
   ReputationDepartureUpdate,
   RiskAssessment,
   ScenarioRoute,
+  ScenarioTrack,
   ScoutCandidate,
   TownDevelopment,
 } from '../types/game';
@@ -527,6 +531,47 @@ export function drawSingleQuest(
   };
 }
 
+export function resolveNextScenarioQuestForDay(
+  day: number,
+  townLevel: number,
+  activeParties: AdventurerParty[],
+  carriedScenarioQuest: Quest | null,
+  completedScenarioKeys: string[],
+  scenarioRoute: ScenarioRoute | null = null,
+  development: TownDevelopment = INITIAL_TOWN_DEVELOPMENT,
+  activeScenarioTrack: ScenarioTrack = 'main'
+): Quest | null {
+  const progress = getScenarioProgress(
+    completedScenarioKeys,
+    townLevel,
+    scenarioRoute,
+    development,
+    activeScenarioTrack
+  );
+  if (
+    progress.waitingForTownLevel ||
+    progress.waitingForAttributeThreshold ||
+    !progress.activeQuestTemplate ||
+    !progress.activeQuestTemplate.isBoss
+  ) {
+    return null;
+  }
+  const targetKey = progress.activeQuestTemplate.scenarioKey;
+  const alreadyOnMission = activeParties.some((p) =>
+    p.activeMission?.quests.some((q) => q.scenarioKey === targetKey)
+  );
+  if (alreadyOnMission) {
+    return null;
+  }
+  if (carriedScenarioQuest && carriedScenarioQuest.scenarioKey === targetKey) {
+    return {
+      ...carriedScenarioQuest,
+      durationDays: 1,
+    };
+  }
+  return buildScenarioQuest(progress.activeQuestTemplate, day);
+}
+
 export function generateDailyQuestHand(
   day: number,
   townLevel: number,
@@ -536,7 +581,9 @@ export function generateDailyQuestHand(
   development: TownDevelopment = INITIAL_TOWN_DEVELOPMENT,
   completedScenarioKeys?: string[],
   scenarioRoute: ScenarioRoute | null = null,
-  cooldownTitles?: Set<string>
+  cooldownTitles?: Set<string>,
+  hasActiveBossOverride = false,
+  activeScenarioTrack: ScenarioTrack = 'main'
 ): Quest[] {
   const stage = getTownStage(townLevel);
   const maxDiff = stage.maxQuestDifficulty;
@@ -546,42 +593,66 @@ export function generateDailyQuestHand(
     (q) => q.difficulty >= minDiff && q.difficulty <= maxDiff
   );
 
-  const activePartyIds = new Set(activeParties.map((p) => p.id));
-  const validCarried = carriedQuests.filter(
-    (q) => !q.designatedPartyId || activePartyIds.has(q.designatedPartyId)
+  const progress = completedScenarioKeys
+    ? getScenarioProgress(
+        completedScenarioKeys,
+        townLevel,
+        scenarioRoute,
+        development,
+        activeScenarioTrack
+      )
+    : null;
+  const expectedPrereq =
+    progress &&
+    !progress.waitingForTownLevel &&
+    !progress.waitingForAttributeThreshold &&
+    progress.activeQuestTemplate &&
+    !progress.activeQuestTemplate.isBoss
+      ? progress.activeQuestTemplate
+      : null;
+  const prereqAlreadyOnMission = Boolean(
+    expectedPrereq &&
+      activeParties.some((p) =>
+        p.activeMission?.quests.some(
+          (q) => q.scenarioKey === expectedPrereq.scenarioKey
+        )
+      )
   );
+
+  const activePartyIds = new Set(activeParties.map((p) => p.id));
+  const validCarried = carriedQuests.filter((q) => {
+    if (q.isBoss) return false;
+    if (q.isScenario) {
+      return Boolean(
+        expectedPrereq &&
+          !prereqAlreadyOnMission &&
+          q.scenarioKey === expectedPrereq.scenarioKey
+      );
+    }
+    return !q.designatedPartyId || activePartyIds.has(q.designatedPartyId);
+  });
+
+  const hasCarriedPrereq = Boolean(
+    expectedPrereq &&
+      validCarried.some(
+        (q) => q.isScenario && q.scenarioKey === expectedPrereq.scenarioKey
+      )
+  );
+  const drawnPrereq: Quest | null =
+    expectedPrereq && !prereqAlreadyOnMission && !hasCarriedPrereq
+      ? buildScenarioQuest(expectedPrereq, day)
+      : null;
 
   const handSize = getDailyHandSize(activeParties.length);
-  const prioritizedCarried = [...validCarried].sort(
-    (a, b) => (b.isScenario ? 1 : 0) - (a.isScenario ? 1 : 0)
-  );
-  const kept = prioritizedCarried.slice(0, handSize);
-
-  // Determine whether an active scenario quest should be injected today
-  let scenarioQuestToInject: Quest | null = null;
-  if (completedScenarioKeys) {
-    const progress = getScenarioProgress(
-      completedScenarioKeys,
-      townLevel,
-      scenarioRoute
-    );
-    if (!progress.waitingForTownLevel && progress.activeQuestTemplate) {
-      const targetKey = progress.activeQuestTemplate.scenarioKey;
-      const alreadyKept = kept.some((q) => q.scenarioKey === targetKey);
-      const alreadyOnMission = activeParties.some((p) =>
-        p.activeMission?.quests.some((q) => q.scenarioKey === targetKey)
-      );
-      if (!alreadyKept && !alreadyOnMission) {
-        scenarioQuestToInject = buildScenarioQuest(
-          progress.activeQuestTemplate,
-          day
-        );
-      }
-    }
-  }
+  const orderedCarried = [
+    ...validCarried.filter((q) => q.isScenario),
+    ...validCarried.filter((q) => !q.isScenario),
+  ];
+  const carriedCap = Math.max(0, handSize - (drawnPrereq ? 1 : 0));
+  const kept = orderedCarried.slice(0, carriedCap);
 
   const hasActiveBoss = Boolean(
-    scenarioQuestToInject?.isBoss ||
+    hasActiveBossOverride ||
       kept.some((q) => q.isBoss) ||
       activeParties.some(
         (p) =>
@@ -590,14 +661,11 @@ export function generateDailyQuestHand(
       )
   );
 
-  const slotsNeeded = Math.max(
-    0,
-    handSize - kept.length - (scenarioQuestToInject ? 1 : 0)
-  );
+  const slotsNeeded = Math.max(0, handSize - kept.length - (drawnPrereq ? 1 : 0));
 
   const usedTitles = new Set<string>(kept.map((q) => q.title));
-  if (scenarioQuestToInject) {
-    usedTitles.add(scenarioQuestToInject.title);
+  if (drawnPrereq) {
+    usedTitles.add(drawnPrereq.title);
   }
 
   // 1. Reserve Trouble slots (Day 2+, capped at 2 normally or 1 during active Boss)
@@ -793,16 +861,128 @@ export function generateDailyQuestHand(
     };
   });
 
-  if (scenarioQuestToInject) {
-    return [
-      scenarioQuestToInject,
-      ...kept,
-      ...drawnTroubles,
-      ...newlyDrawnNormals,
-    ].slice(0, handSize);
+  return [
+    ...(drawnPrereq ? [drawnPrereq] : []),
+    ...kept,
+    ...drawnTroubles,
+    ...newlyDrawnNormals,
+  ].slice(0, handSize);
+}
+
+export function evaluateBossAssault(
+  parties: AdventurerParty[],
+  bossQuest: Quest,
+  townLevel: number
+): BossAssaultAssessment {
+  const readyParties = parties.filter((p) => p.condition === 'ready');
+  const unavailableParties = parties.filter((p) => p.condition !== 'ready');
+  const readyCount = readyParties.length;
+  const expectedFullCount = getTownStage(Math.max(1, townLevel)).partyCap;
+  const isFullForce = readyCount >= expectedFullCount;
+  const targetLevel = bossQuest.bossTargetLevel ?? 2;
+  const matchedElementsCount = readyParties.filter(
+    (p) => p.element === bossQuest.weakness
+  ).length;
+
+  if (readyCount === 0) {
+    return {
+      readyParties,
+      unavailableParties,
+      readyCount: 0,
+      expectedFullCount,
+      isFullForce: false,
+      matchedElementsCount: 0,
+      effectivePowerLevel: 0,
+      targetLevel,
+      successRate: 0,
+      wipeoutRiskPercent: 0,
+      estimatedTotalExp: bossQuest.rewardExp,
+      riskTag: 'lethal',
+      tierLabel: '出撃不可',
+      adviceText:
+        '街で待機中の部隊がいないため総力戦を仕掛けられません。遠征帰還や療養回復を待ちましょう。',
+    };
   }
 
-  return [...kept, ...drawnTroubles, ...newlyDrawnNormals].slice(0, handSize);
+  const sortedLvs = [...readyParties.map((p) => p.level)].sort((a, b) => b - a);
+  const topLv = sortedLvs[0];
+  const avgLv = sortedLvs.reduce((sum, lv) => sum + lv, 0) / readyCount;
+  const effectivePowerLevel = Number((topLv * 0.55 + avgLv * 0.45).toFixed(2));
+  const lvShortfall = Math.max(0, targetLevel - effectivePowerLevel);
+  const lvSurplus = Math.max(0, effectivePowerLevel - targetLevel);
+
+  const base = 84 - lvShortfall * 11 + Math.min(4, lvSurplus) * 3;
+  const squadMod = isFullForce ? 8 : -(expectedFullCount - readyCount) * 16;
+  const elemMod =
+    matchedElementsCount >= 2 ? 12 : matchedElementsCount === 1 ? 8 : 0;
+  const heroBonus =
+    bossQuest.isFinalBoss &&
+    readyParties.some((p) => p.isHeroParty && p.level >= 8)
+      ? 8
+      : 0;
+
+  const successRate = Math.max(
+    5,
+    Math.min(98, Math.round(base + squadMod + elemMod + heroBonus))
+  );
+
+  const failRate = (100 - successRate) / 100;
+  const wipeoutChanceOnFail =
+    lvShortfall >= 2.2
+      ? (lvShortfall >= 3 ? 0.3 : 0.16) * (matchedElementsCount > 0 ? 0.65 : 1)
+      : 0;
+  const wipeoutRiskPercent = Math.round(failRate * wipeoutChanceOnFail * 100);
+
+  const expGapFactor =
+    lvShortfall <= 0.2 ? 1.1 : lvShortfall <= 1.2 ? 1.2 : 1.35;
+  const elementExpFactor =
+    1 + Math.min(1, matchedElementsCount / Math.max(1, readyCount)) * 0.25;
+  const estimatedTotalExp = Math.round(
+    bossQuest.rewardExp * expGapFactor * elementExpFactor
+  );
+
+  const riskTag: BossAssaultAssessment['riskTag'] =
+    successRate >= 85
+      ? 'safe'
+      : successRate >= 65
+        ? 'moderate'
+        : lvShortfall >= 2.2 || !isFullForce
+          ? 'lethal'
+          : 'risky';
+
+  const tierLabel =
+    successRate >= 88
+      ? '総力討伐圏内'
+      : successRate >= 68
+        ? '好勝負'
+        : !isFullForce
+          ? '戦力不足（要合流）'
+          : '強敵・苦戦予想';
+
+  const adviceText = !isFullForce
+    ? `契約上限 ${expectedFullCount}組のうち ${readyCount}組しか待機していないため討伐率が大きく下がっています。全組揃えて挑むのが鉄則です。`
+    : successRate >= 88
+      ? `全${readyCount}組が揃い、十分な戦力と気質相性が噛み合っています。1日決戦で一気に討伐できる見込みです。`
+      : successRate >= 68
+        ? `全${readyCount}組が揃っていますが油断できない強敵です。Lv育成や弱点気質の部隊がいるとさらに安定します。`
+        : `全${readyCount}組が揃っていますが推奨Lv.${targetLevel}に対し戦力が不足しています。育成や精鋭招集で底上げしてから挑みましょう。`;
+
+  return {
+    readyParties,
+    unavailableParties,
+    readyCount,
+    expectedFullCount,
+    isFullForce,
+    matchedElementsCount,
+    effectivePowerLevel,
+    targetLevel,
+    successRate,
+    wipeoutRiskPercent,
+    estimatedTotalExp,
+    riskTag,
+    tierLabel,
+    adviceText,
+  };
 }
 
 export function evaluateSynthesizedQuests(
@@ -1399,7 +1579,12 @@ export function resolveDayDispatches(
   highestTownLevel = currentTownLevel,
   completedScenarioKeys: string[] = [],
   currentGold = 0,
-  scenarioRoute: ScenarioRoute | null = null
+  scenarioRoute: ScenarioRoute | null = null,
+  scenarioQuestContext?: {
+    scenarioQuest: Quest | null;
+    bossAssaultCommitted: boolean;
+    activeScenarioTrack?: ScenarioTrack;
+  }
 ): {
   updatedParties: AdventurerParty[];
   nextDevelopment: TownDevelopment;
@@ -1410,12 +1595,27 @@ export function resolveDayDispatches(
   nextThreat: number;
   nextScenarioRoute: ScenarioRoute | null;
   lockedScenarioRoute: ScenarioRoute | null;
+  nextScenarioTrack: ScenarioTrack;
   newlyCompletedScenarioKeys: string[];
   newlyResolvedCooldownTitles: string[];
+  nextScenarioQuest: Quest | null;
   report: DayReport;
 } {
   const workingParties: AdventurerParty[] = parties.map((p) => ({ ...p }));
+  const startReadyPartyIds = new Set(
+    parties.filter((p) => p.condition === 'ready').map((p) => p.id)
+  );
+  const activeScenarioQuest = scenarioQuestContext?.scenarioQuest ?? null;
+  const currentScenarioTrack: ScenarioTrack =
+    scenarioQuestContext?.activeScenarioTrack ?? 'main';
+  const isExecutingBossAssault = Boolean(
+    scenarioQuestContext?.bossAssaultCommitted &&
+      activeScenarioQuest?.isBoss &&
+      startReadyPartyIds.size > 0
+  );
+
   const resolutions: QuestResolution[] = [];
+  let bossAssaultReport: BossAssaultReport | null = null;
   const ongoingMissions: OngoingMissionUpdate[] = [];
   const idleUpdates: PartyIdleUpdate[] = [];
   const lostPartyIds = new Set<string>();
@@ -1577,6 +1777,11 @@ export function resolveDayDispatches(
 
     // 3. Ready party at the start of the day
     readyBeforeCount += 1;
+    if (isExecutingBossAssault) {
+      dispatchedOrOngoingCount += 1;
+      continue;
+    }
+
     const assignedQuests = partyAssignments[party.id] ?? [];
 
     if (assignedQuests.length === 0) {
@@ -1646,6 +1851,242 @@ export function resolveDayDispatches(
       }
       resolutions.push(resolved.resolution);
     }
+  }
+
+  // 4. Separate Main Scenario / All-Party 1-Day Boss Assault Resolution
+  let nextScenarioQuest: Quest | null = null;
+  if (isExecutingBossAssault && activeScenarioQuest) {
+    const bossParties = workingParties.filter((p) => startReadyPartyIds.has(p.id));
+    const bossEval = evaluateBossAssault(
+      bossParties,
+      activeScenarioQuest,
+      currentTownLevel
+    );
+    const roll = Math.random() * 100;
+    let outcome: DispatchOutcome;
+    if (roll <= bossEval.successRate) {
+      outcome = roll <= bossEval.successRate * 0.3 ? 'great_success' : 'success';
+    } else {
+      const failFrac = (100 - bossEval.successRate) / 100;
+      const condWipeProb =
+        failFrac > 0 && bossEval.wipeoutRiskPercent > 0
+          ? Math.min(0.45, bossEval.wipeoutRiskPercent / 100 / failFrac)
+          : 0;
+      outcome = Math.random() < condWipeProb ? 'wiped_out' : 'failure';
+    }
+
+    let goldEarned = 0;
+    let prosperityEarned = 0;
+    let repDelta = 0;
+    let threatDelta = 0;
+    const participantRows: BossAssaultParticipant[] = [];
+    const detailLines: string[] = [];
+    const perPartyBaseExp = Math.round(
+      bossEval.estimatedTotalExp / Math.max(1, bossParties.length)
+    );
+
+    if (outcome === 'great_success' || outcome === 'success') {
+      const mult = outcome === 'great_success' ? 1.25 : 1.0;
+      goldEarned = Math.round(activeScenarioQuest.rewardGold * mult);
+      prosperityEarned = Math.round(activeScenarioQuest.rewardProsperity * mult);
+      repDelta =
+        (activeScenarioQuest.isFinalBoss ? 10 : 6) +
+        (outcome === 'great_success' ? 2 : 0);
+      threatDelta = -(activeScenarioQuest.isFinalBoss ? 25 : 15);
+
+      grossGoldEarned += goldEarned;
+      totalProsperityGain += prosperityEarned;
+      recordMissionDevelopment([activeScenarioQuest], prosperityEarned);
+      totalReputationDelta += repDelta;
+      totalThreatDelta += threatDelta;
+      reputationNotes.push(`ボス討伐成功 +${repDelta}`);
+      threatNotes.push(`ボス撃破 ${threatDelta}%`);
+      handleResolutionOutcomeTracking([activeScenarioQuest], outcome);
+
+      for (const party of bossParties) {
+        const levelBefore = party.level;
+        const maxLv = getMaxLevelForParty(Boolean(party.isHeroParty));
+        const expEarned = Math.round(
+          perPartyBaseExp *
+            getGrowthMultiplierForMembers(party.memberCount) *
+            mult
+        );
+        party.exp += expEarned;
+        party.completedQuests += 1;
+        party.patienceDays = party.maxPatienceDays;
+        while (party.exp >= party.nextExp && party.level < maxLv) {
+          party.exp -= party.nextExp;
+          party.level += 1;
+          party.nextExp = getExpForNextLevel(
+            party.level,
+            Boolean(party.isHeroParty)
+          );
+          party.requiredReputation = Math.max(
+            party.requiredReputation,
+            getRequiredReputationForLevel(party.level)
+          );
+        }
+        if (party.level >= maxLv) {
+          party.exp = party.nextExp;
+        }
+        participantRows.push({
+          partyId: party.id,
+          partyName: party.name,
+          partyElement: party.element,
+          levelBefore,
+          levelAfter: party.level,
+          leveledUp: party.level > levelBefore,
+          expEarned,
+          injuryDaysInflicted: 0,
+          wipedOut: false,
+          matchedElement: party.element === activeScenarioQuest.weakness,
+        });
+      }
+      detailLines.push(
+        `【総力決戦・${outcome === 'great_success' ? '大勝利' : '討伐成功'}】${pickRandomLine(activeScenarioQuest.successLogs)}`
+      );
+      nextScenarioQuest = null;
+    } else {
+      repDelta = -(activeScenarioQuest.isFinalBoss ? 6 : 4);
+      totalReputationDelta += repDelta;
+      reputationNotes.push(`ボス討伐失敗 ${repDelta}`);
+
+      const lvGap = Math.max(0, bossEval.targetLevel - bossEval.effectivePowerLevel);
+      const injuryDays = lvGap >= 2 ? 2 : 1;
+      let wipedPartyId: string | null = null;
+      if (outcome === 'wiped_out' && bossParties.length > 0) {
+        const weakestFirst = [...bossParties].sort(
+          (a, b) =>
+            Number(Boolean(a.isHeroParty)) - Number(Boolean(b.isHeroParty)) ||
+            a.level - b.level
+        );
+        wipedPartyId = weakestFirst[0].id;
+        lostPartyIds.add(wipedPartyId);
+      }
+
+      for (const party of bossParties) {
+        const levelBefore = party.level;
+        const maxLv = getMaxLevelForParty(Boolean(party.isHeroParty));
+        const isWiped = party.id === wipedPartyId;
+        if (isWiped) {
+          participantRows.push({
+            partyId: party.id,
+            partyName: party.name,
+            partyElement: party.element,
+            levelBefore,
+            levelAfter: party.level,
+            leveledUp: false,
+            expEarned: 0,
+            injuryDaysInflicted: 0,
+            wipedOut: true,
+            matchedElement: party.element === activeScenarioQuest.weakness,
+          });
+          continue;
+        }
+        const expEarned = Math.round(
+          perPartyBaseExp *
+            getGrowthMultiplierForMembers(party.memberCount) *
+            0.25
+        );
+        party.exp += expEarned;
+        while (party.exp >= party.nextExp && party.level < maxLv) {
+          party.exp -= party.nextExp;
+          party.level += 1;
+          party.nextExp = getExpForNextLevel(
+            party.level,
+            Boolean(party.isHeroParty)
+          );
+          party.requiredReputation = Math.max(
+            party.requiredReputation,
+            getRequiredReputationForLevel(party.level)
+          );
+        }
+        if (party.level >= maxLv) {
+          party.exp = party.nextExp;
+        }
+        party.condition = 'injured';
+        party.recoveryDays = injuryDays;
+        participantRows.push({
+          partyId: party.id,
+          partyName: party.name,
+          partyElement: party.element,
+          levelBefore,
+          levelAfter: party.level,
+          leveledUp: party.level > levelBefore,
+          expEarned,
+          injuryDaysInflicted: injuryDays,
+          wipedOut: false,
+          matchedElement: party.element === activeScenarioQuest.weakness,
+        });
+      }
+
+      const raidMeta = getBossRaidDamageForQuest(activeScenarioQuest, true);
+      rawBossRaids.push({
+        enemyTitle: activeScenarioQuest.title,
+        reason: 'failed',
+        damage: raidMeta.damage,
+        consecutiveDays: raidMeta.raidDays,
+        multiplier: raidMeta.multiplier,
+      });
+      nextScenarioQuest = {
+        ...activeScenarioQuest,
+        isPersistent: true,
+        boardDaysStayed: (activeScenarioQuest.boardDaysStayed ?? 1) + 1,
+      };
+      detailLines.push(
+        `【総力決戦・敗退】${pickRandomLine(activeScenarioQuest.failureLogs)}`
+      );
+    }
+
+    bossAssaultReport = {
+      quest: activeScenarioQuest,
+      outcome,
+      successRateUsed: bossEval.successRate,
+      wipeoutRiskPercent: bossEval.wipeoutRiskPercent,
+      readyCount: bossEval.readyCount,
+      expectedFullCount: bossEval.expectedFullCount,
+      goldEarned,
+      prosperityEarned,
+      reputationDelta: repDelta,
+      threatDelta,
+      participants: participantRows,
+      detailLines,
+    };
+  } else if (activeScenarioQuest?.isBoss) {
+    const raidMeta = getBossRaidDamageForQuest(activeScenarioQuest, false);
+    if (raidMeta.isApproaching) {
+      bossApproachingEvents.push({
+        enemyTitle: activeScenarioQuest.title,
+        threatAdded: raidMeta.threatAdded,
+        repPenalty: raidMeta.repPenalty,
+        raidDamageTomorrow: raidMeta.tomorrowDamage,
+      });
+    } else {
+      rawBossRaids.push({
+        enemyTitle: activeScenarioQuest.title,
+        reason: 'ignored',
+        damage: raidMeta.damage,
+        consecutiveDays: raidMeta.raidDays,
+        multiplier: raidMeta.multiplier,
+      });
+    }
+    totalThreatDelta += raidMeta.threatAdded;
+    totalReputationDelta -= raidMeta.repPenalty;
+    threatNotes.push(
+      raidMeta.isApproaching
+        ? `${activeScenarioQuest.title}接近警告 +${raidMeta.threatAdded}%`
+        : `${activeScenarioQuest.title}の放置${raidMeta.raidDays >= 2 ? `(${raidMeta.raidDays}日目)` : ''} +${raidMeta.threatAdded}%`
+    );
+    reputationNotes.push(
+      raidMeta.isApproaching
+        ? `${activeScenarioQuest.title}接近 -${raidMeta.repPenalty}`
+        : `${activeScenarioQuest.title}放置 -${raidMeta.repPenalty}`
+    );
+    nextScenarioQuest = {
+      ...activeScenarioQuest,
+      isPersistent: true,
+      boardDaysStayed: (activeScenarioQuest.boardDaysStayed ?? 1) + 1,
+    };
   }
 
   // Active boss quests, unified trouble quests & patron quests carried over / escalated
@@ -1935,24 +2376,29 @@ export function resolveDayDispatches(
     enemyRaidEvents.length > 0 && (nextProsperity <= 0 || droppedBelowLv2);
   const nextHighestTownLevel = Math.max(priorPeakTownLevel, nextTownLevel);
 
-  // Lock scenario route at the exact moment the town reaches Lv.2 (before adding the balanced +200 rank-up bonus)
+  // Lock main scenarioRoute when the first Chapter 3 attribute boss is defeated
   let nextScenarioRoute: ScenarioRoute | null = scenarioRoute;
   let lockedScenarioRoute: ScenarioRoute | null = null;
-  if (!nextScenarioRoute && nextTownLevel >= 2) {
-    let topDeltaSector: DevelopmentSector | null = null;
-    let maxDelta = 0;
-    for (const key of ELEMENT_KEYS) {
-      if (developmentDeltas[key] > maxDelta) {
-        maxDelta = developmentDeltas[key];
-        topDeltaSector = key;
+  let defeatedAttributeRoute: ScenarioRoute | null = null;
+  for (const r of ELEMENT_KEYS) {
+    if (newlyCompletedScenarioKeys.includes(ATTRIBUTE_CH3_BOSS_KEYS[r])) {
+      defeatedAttributeRoute = r;
+      if (!nextScenarioRoute) {
+        nextScenarioRoute = r;
+        lockedScenarioRoute = r;
       }
+      break;
     }
-    nextScenarioRoute = getRecommendedRouteFromDevelopment(
-      nextDevelopment,
-      topDeltaSector
-    );
-    lockedScenarioRoute = nextScenarioRoute;
   }
+  const defeatedAnyBoss =
+    Boolean(
+      bossAssaultReport &&
+        (bossAssaultReport.outcome === 'great_success' ||
+          bossAssaultReport.outcome === 'success')
+    ) || newlyCompletedScenarioKeys.some((k) => k.includes('_boss'));
+  const nextScenarioTrack: ScenarioTrack = defeatedAnyBoss
+    ? 'main'
+    : currentScenarioTrack;
 
   let freeTicketsGained = 0;
   let rankUpGoldBonus = 0;
@@ -2000,7 +2446,9 @@ export function resolveDayDispatches(
     const beforeProgress = getScenarioProgress(
       completedScenarioKeys,
       currentTownLevel,
-      scenarioRoute
+      scenarioRoute,
+      currentDevelopment,
+      currentScenarioTrack
     );
     const mergedKeys = Array.from(
       new Set([...completedScenarioKeys, ...newlyCompletedScenarioKeys])
@@ -2008,7 +2456,9 @@ export function resolveDayDispatches(
     const afterProgress = getScenarioProgress(
       mergedKeys,
       nextTownLevel,
-      nextScenarioRoute
+      nextScenarioRoute,
+      nextDevelopment,
+      nextScenarioTrack
     );
     if (
       !beforeProgress.isBossUnlocked &&
@@ -2042,12 +2492,15 @@ export function resolveDayDispatches(
     nextThreat,
     nextScenarioRoute,
     lockedScenarioRoute,
+    nextScenarioTrack,
     newlyCompletedScenarioKeys,
     newlyResolvedCooldownTitles,
+    nextScenarioQuest,
     report: {
       day,
       receptionistNote,
       resolutions,
+      bossAssault: bossAssaultReport,
       ongoingMissions,
       idleUpdates,
       reputationDepartures,
@@ -2086,6 +2539,7 @@ export function resolveDayDispatches(
       completedScenarioTitles,
       unlockedBossTitle,
       lockedScenarioRoute,
+      defeatedAttributeRoute,
       finalBossDefeated,
       defeatedFinalBossTitle,
       updatedCarriedDeskQuests,

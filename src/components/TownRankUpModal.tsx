@@ -159,11 +159,19 @@ export function TownRankUpModal({
                 </span>
               </p>
             )}
+            {event.toLevel === 3 && (
+              <p className="flex items-center gap-1.5 font-semibold text-amber-200">
+                <Flag size={13} className="shrink-0" aria-hidden="true" />
+                <span>
+                  街Lv.3到達！ いずれかの属性を250以上に育てると、属性別の第3章（★4前提任務→属性ボス）が解放されます。
+                </span>
+              </p>
+            )}
             {event.lockedScenarioRoute && (
               <div className="space-y-1 rounded-md border border-emerald-500/40 bg-emerald-950/30 p-2.5">
                 <p className="flex flex-wrap items-center gap-1.5 font-semibold text-emerald-200">
                   <Flag size={13} className="shrink-0" aria-hidden="true" />
-                  <span>物語分岐確定：</span>
+                  <span>主軸ルート確定：</span>
                   <ElementSymbol
                     element={event.lockedScenarioRoute}
                     size={13}

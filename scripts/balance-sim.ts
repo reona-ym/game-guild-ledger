@@ -6,12 +6,12 @@ import {
   TOWN_STAGES,
 } from '../src/data/guildData';
 import {
-  getRecommendedRouteFromDevelopment,
   ROUTE_ORDER,
 } from '../src/data/scenarioData';
 import {
   addProsperityToDevelopment,
   autoAssignQuests,
+  evaluateBossAssault,
   evaluateSynthesizedQuests,
   generateDailyQuestHand,
   generateScoutCandidates,
@@ -23,6 +23,7 @@ import {
   getTownStage,
   INITIAL_TOWN_DEVELOPMENT,
   resolveDayDispatches,
+  resolveNextScenarioQuestForDay,
 } from '../src/utils/gameLogic';
 import {
   AdventurerParty,
@@ -64,6 +65,7 @@ interface SimulationState {
   freeTickets: number;
   parties: AdventurerParty[];
   carriedPersistent: Quest[];
+  scenarioQuest: Quest | null;
   completedScenarioKeys: string[];
   scenarioRoute: ScenarioRoute | null;
   cooldowns: Record<string, number>;
@@ -142,28 +144,7 @@ function assignQuests(
     return { assignments, successRates, bundleSizes };
   }
 
-  // 1. Prioritize active Boss quest (must be soloed) with highest-level suitable party
-  const bossQuest = hand.find((q) => q.isBoss);
-  if (bossQuest) {
-    let bestParty: AdventurerParty | null = null;
-    let bestRate = -1;
-    for (const party of readyParties) {
-      const a = evaluateSynthesizedQuests([bossQuest], party);
-      const minBossRate = bossQuest.isFinalBoss ? 80 : 65;
-      if (a.successRate >= minBossRate && a.successRate > bestRate) {
-        bestRate = a.successRate;
-        bestParty = party;
-      }
-    }
-    if (bestParty) {
-      assignments[bestParty.id] = [bossQuest];
-      usedQuestIds.add(bossQuest.id);
-      successRates.push(bestRate);
-      bundleSizes.push(1);
-    }
-  }
-
-  // 2. Build candidate bundles for remaining ready parties
+  // 2. Build candidate bundles for ready parties (prerequisite scenario missions + normal desk quests)
   const remainingParties = readyParties.filter((p) => !assignments[p.id]);
   const remainingHand = hand.filter(
     (q) =>
@@ -213,7 +194,7 @@ function assignQuests(
               (sum, q) =>
                 sum +
                 (QUEST_CATEGORY_META[q.category].sector === forcedFocusSector
-                  ? 180
+                  ? 700
                   : 0),
               0
             )
@@ -394,21 +375,29 @@ function tryHealingAndInvesting(
 
   if (policy === 'neglect') return;
 
-  // Invest surplus gold into the lagging sector (or forcedFocusSector before Lv.2 route lock)
+  // Invest surplus gold: push leading (or forcedFocusSector) to 250+ before Ch.3 lock, otherwise bolster lagging sector
   if (state.townLevel < 5) {
-    const sortedSectors = [...SECTORS].sort(
+    const sortedAsc = [...SECTORS].sort(
       (a, b) => state.development[a] - state.development[b]
     );
+    const sortedDesc = [...SECTORS].sort(
+      (a, b) => state.development[b] - state.development[a]
+    );
+    const maxVal = state.development[sortedDesc[0]];
     const targetSector =
       !state.scenarioRoute && forcedFocusSector
         ? forcedFocusSector
-        : sortedSectors[0];
+        : !state.scenarioRoute && maxVal < 250
+          ? sortedDesc[0]
+          : sortedAsc[0];
     const investCost = getSectorInvestCost(
       state.sectorInvestCounts[targetSector] ?? 0,
       state.townLevel
     );
     const minGoldReserve =
-      !state.scenarioRoute && forcedFocusSector ? investCost + 25 : Math.max(400, investCost * 2);
+      !state.scenarioRoute && (forcedFocusSector || maxVal < 250)
+        ? investCost + 25
+        : Math.max(400, investCost * 2);
     if (state.gold >= minGoldReserve) {
       const nextStage = TOWN_STAGES.find((s) => s.level === state.townLevel + 1);
       const currentProsperity = getTotalProsperity(state.development);
@@ -428,11 +417,6 @@ function tryHealingAndInvesting(
         state.townLevel,
         getTownLevelFromProsperity(newProsperity)
       );
-      if (!state.scenarioRoute && newLv >= 2) {
-        state.scenarioRoute =
-          forcedFocusSector ??
-          getRecommendedRouteFromDevelopment(state.development, targetSector);
-      }
       if (newLv > state.townLevel) {
         let gainedTickets = 0;
         let gainedGold = 0;
@@ -510,6 +494,16 @@ function simulateRun(
     freeTickets: 0,
     parties: starterParties,
     carriedPersistent: [],
+    scenarioQuest: resolveNextScenarioQuestForDay(
+      1,
+      1,
+      starterParties,
+      null,
+      [],
+      null,
+      initialDevelopment,
+      'main'
+    ),
     completedScenarioKeys: [],
     scenarioRoute: null,
     cooldowns: {},
@@ -553,6 +547,17 @@ function simulateRun(
         .filter(([, untilDay]) => untilDay >= state.day)
         .map(([title]) => title)
     );
+    const currentScenarioQuest = resolveNextScenarioQuestForDay(
+      state.day,
+      state.townLevel,
+      state.parties,
+      state.scenarioQuest,
+      state.completedScenarioKeys,
+      state.scenarioRoute,
+      state.development,
+      'main'
+    );
+    const hasActiveBoss = Boolean(currentScenarioQuest?.isBoss);
     const hand = generateDailyQuestHand(
       state.day,
       state.townLevel,
@@ -562,23 +567,64 @@ function simulateRun(
       state.development,
       state.completedScenarioKeys,
       state.scenarioRoute,
-      activeCooldownSet
+      activeCooldownSet,
+      hasActiveBoss,
+      'main'
     );
 
-    const { assignments, successRates, bundleSizes } = assignQuests(
-      state.parties,
-      hand,
-      policy,
-      !state.scenarioRoute ? forcedFocusSector : undefined
-    );
-    allRates.push(...successRates);
-    allBundleSizes.push(...bundleSizes);
+    let bossAssaultCommitted = false;
+    let assignments: Record<string, Quest[]> = {};
+
+    if (
+      currentScenarioQuest?.isBoss &&
+      policy !== 'neglect' &&
+      policy !== 'auto80'
+    ) {
+      const bossEval = evaluateBossAssault(
+        state.parties,
+        currentScenarioQuest,
+        state.townLevel
+      );
+      const boardStay = currentScenarioQuest.boardDaysStayed ?? 1;
+      const minBossRate =
+        policy === 'safe90'
+          ? currentScenarioQuest.isFinalBoss
+            ? 82
+            : 78
+          : currentScenarioQuest.isFinalBoss
+            ? 72
+            : 64;
+      if (
+        bossEval.readyCount > 0 &&
+        ((bossEval.isFullForce && bossEval.successRate >= minBossRate) ||
+          (boardStay >= 3 && bossEval.successRate >= 58))
+      ) {
+        bossAssaultCommitted = true;
+        allRates.push(bossEval.successRate);
+        allBundleSizes.push(bossEval.readyCount);
+      }
+    }
+
+    if (!bossAssaultCommitted) {
+      const assignedRes = assignQuests(
+        state.parties,
+        hand,
+        policy,
+        !state.scenarioRoute ? forcedFocusSector : undefined
+      );
+      assignments = assignedRes.assignments;
+      allRates.push(...assignedRes.successRates);
+      allBundleSizes.push(...assignedRes.bundleSizes);
+    }
 
     const usedIds = new Set<string>();
     for (const list of Object.values(assignments)) {
       for (const q of list) usedIds.add(q.id);
     }
     const deskQuests = hand.filter((q) => !usedIds.has(q.id));
+    const scenarioAssignedToParty = Boolean(
+      currentScenarioQuest && usedIds.has(currentScenarioQuest.id)
+    );
 
     const result = resolveDayDispatches(
       state.day,
@@ -592,8 +638,14 @@ function simulateRun(
       state.highestTownLevel,
       state.completedScenarioKeys,
       state.gold,
-      state.scenarioRoute
+      state.scenarioRoute,
+      {
+        scenarioQuest: scenarioAssignedToParty ? null : currentScenarioQuest,
+        bossAssaultCommitted,
+      }
     );
+
+    state.scenarioQuest = result.nextScenarioQuest;
 
     state.parties = result.updatedParties;
     state.development = result.nextDevelopment;
@@ -604,10 +656,7 @@ function simulateRun(
     state.highestTownLevel = result.nextHighestTownLevel;
     state.reputation = result.nextReputation;
     state.threat = result.nextThreat;
-    state.scenarioRoute =
-      !state.scenarioRoute && result.nextScenarioRoute && forcedFocusSector
-        ? forcedFocusSector
-        : result.nextScenarioRoute;
+    state.scenarioRoute = result.nextScenarioRoute;
     state.gold = Math.max(0, state.gold + result.report.totalGoldDelta);
     state.freeTickets += result.report.freeTicketsGained;
     if (result.newlyCompletedScenarioKeys.length > 0) {
@@ -818,7 +867,7 @@ console.log(
   `${synthLv2.median <= 4 ? 'PASS' : 'FAIL'} Town Lv.2 fast reach (<= 4d): ${synthLv2.median.toFixed(1)}d`
 );
 console.log(
-  `${synthClear.median >= 30 && synthClear.median <= 48 ? 'PASS' : 'FAIL'} Campaign clear median (30-48d): ${synthClear.median.toFixed(1)}d`
+  `${synthClear.median >= 18 && synthClear.median <= 32 ? 'PASS' : 'FAIL'} Campaign clear median (18-32d, decoupled from Town Lv.4-5): ${synthClear.median.toFixed(1)}d`
 );
 console.log(
   `${earlyRate < 0.08 ? 'PASS' : 'FAIL'} Early termination < 8%: ${(earlyRate * 100).toFixed(1)}%`
