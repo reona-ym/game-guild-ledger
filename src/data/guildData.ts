@@ -232,14 +232,14 @@ export const DEVELOPMENT_SECTOR_META: Record<
     label: '武備・討伐拠点',
     investLabel: '武備投資',
     effectShort: '討伐依頼増・報酬↑',
-    effectText: '討伐・遠征の正規依頼が集まり報酬も微増（不足で放置悪化）',
+    effectText: '討伐・遠征の正規依頼が集まり報酬も微増（不足で厄介ごと増）',
     targetCategory: 'fire',
     recurringReason:
-      '武備・討伐拠点の戦力手配が他分野より遅れており、魔物掃討の募集が連日掲示され続ける。',
+      '武備・討伐拠点の戦力手配が遅れており、対応を急ぐ必要があります。',
     escalatingReason:
       '武備・討伐拠点の遅れに乗じて魔物が勢力を拡大中。放置すると翌朝さらに悪化する。',
     patronReason:
-      '討伐司令官・有力武門からの直々のご指名。討伐するか別の依頼を探すまで外せない。',
+      '討伐司令官・有力武門からの名指し依頼。指定された部隊のみ受注でき、断る際はキャンセル料が必要です。',
     rippleBoostSector: 'earth',
     rippleBoostNote: '開拓地周辺の安全が確保され開墾・採掘が微増',
     rippleStrainSector: 'light',
@@ -249,14 +249,14 @@ export const DEVELOPMENT_SECTOR_META: Record<
     label: '学術・観測院',
     investLabel: '学術投資',
     effectShort: '調査依頼増・報酬↑',
-    effectText: '調査・探索の正規依頼が増え報酬も微増（不足で放置悪化）',
+    effectText: '調査・探索の正規依頼が増え報酬も微増（不足で厄介ごと増）',
     targetCategory: 'water',
     recurringReason:
-      '学術・観測院の解析網が手薄な分野のため、調査が終わるまで毎日ボードに再掲される。',
+      '学術・観測院の解析網が手薄なため、対応を急ぐ必要があります。',
     escalatingReason:
       '学術・観測の遅れにより現地の異常が掴めぬまま進行中。放置すると危険度が跳ね上がる。',
     patronReason:
-      '王立学術院・有力賢者からの特命調査。完了するか別件へ差し替えるまで残る。',
+      '王立学術院・有力賢者からの名指し依頼。指定された部隊のみ受注でき、断る際はキャンセル料が必要です。',
     rippleBoostSector: 'wind',
     rippleBoostNote: '現地の測量・地図共有により街道・駅伝網が微増',
     rippleStrainSector: 'earth',
@@ -266,14 +266,14 @@ export const DEVELOPMENT_SECTOR_META: Record<
     label: '街道・駅伝網',
     investLabel: '街道投資',
     effectShort: '急行依頼増・報酬↑',
-    effectText: '高所・急行の正規依頼が集まり報酬も微増（不足で放置悪化）',
+    effectText: '高所・急行の正規依頼が集まり報酬も微増（不足で厄介ごと増）',
     targetCategory: 'wind',
     recurringReason:
-      '街道・駅伝網の整備が追いつかず代替便が立たないため、引き受け手が現れるまで再掲される。',
+      '街道・駅伝網の整備が追いつかず、対応を急ぐ必要があります。',
     escalatingReason:
       '街道・駅伝の遅延が連鎖しており、後回しにするほど緊急度と危険度が増していく。',
     patronReason:
-      '大商隊・郵便協会の有力者からの優先便。片付けるか差し替えるまで下げられない。',
+      '大商隊・郵便協会の有力者からの名指し依頼。指定された部隊のみ受注でき、断る際はキャンセル料が必要です。',
     rippleBoostSector: 'dark',
     rippleBoostNote: '連絡網の高速化で諜報・巡回連携が微増',
     rippleStrainSector: 'fire',
@@ -283,14 +283,14 @@ export const DEVELOPMENT_SECTOR_META: Record<
     label: '開墾・鉱山組合',
     investLabel: '開墾投資',
     effectShort: '採掘依頼増・報酬↑',
-    effectText: '防衛・採掘の正規依頼が増え報酬も微増（不足で放置悪化）',
+    effectText: '防衛・採掘の正規依頼が増え報酬も微増（不足で厄介ごと増）',
     targetCategory: 'earth',
     recurringReason:
-      '開墾・鉱山組合の維持手が不足しており、現場から連日同じ支援要請が届き続ける。',
+      '開墾・鉱山組合の維持手が不足しており、対応を急ぐ必要があります。',
     escalatingReason:
       '開墾・地盤の補修が遅れており、放置するほど損壊と危険が広がってしまう。',
     patronReason:
-      '鉱山主・大地主からの厳命案件。解決するか別件を探すまで掲示板に残る。',
+      '鉱山主・大地主からの名指し依頼。指定された部隊のみ受注でき、断る際はキャンセル料が必要です。',
     rippleBoostSector: 'fire',
     rippleBoostNote: '石材と武具資材の供給により武備・討伐拠点が微増',
     rippleStrainSector: 'wind',
@@ -300,14 +300,14 @@ export const DEVELOPMENT_SECTOR_META: Record<
     label: '神殿・救護院',
     investLabel: '神殿投資',
     effectShort: '護衛依頼増・報酬↑',
-    effectText: '護衛・浄化の正規依頼が集まり報酬も微増（不足で放置悪化）',
+    effectText: '護衛・浄化の正規依頼が集まり報酬も微増（不足で厄介ごと増）',
     targetCategory: 'light',
     recurringReason:
-      '神殿・救護院の手が足りず順番待ちになっているため、対応されるまで貼り紙が残る。',
+      '神殿・救護院の手が足りず、対応を急ぐ必要があります。',
     escalatingReason:
       '救護・浄化が追いつかず住民の不安や穢れが拡大中。放置すると事態が悪化する。',
     patronReason:
-      '大聖堂・有力寄進者からの直々の請願。完遂するか別の依頼へ回すまで残る。',
+      '大聖堂・有力寄進者からの名指し依頼。指定された部隊のみ受注でき、断る際はキャンセル料が必要です。',
     rippleBoostSector: 'water',
     rippleBoostNote: '聖域の古記録や治療知見が学術・観測院を微増',
     rippleStrainSector: 'dark',
@@ -317,14 +317,14 @@ export const DEVELOPMENT_SECTOR_META: Record<
     label: '諜報・治安局',
     investLabel: '諜報投資',
     effectShort: '特務依頼増・報酬↑',
-    effectText: '治安・回収の特務依頼が増え報酬も微増（不足で放置悪化）',
+    effectText: '治安・回収の特務依頼が増え報酬も微増（不足で厄介ごと増）',
     targetCategory: 'dark',
     recurringReason:
-      '諜報・治安局の巡回が手薄な区画の案件。処理されるまで裏手の掲示板に残り続ける。',
+      '諜報・治安局の巡回が手薄なため、対応を急ぐ必要があります。',
     escalatingReason:
       '監視網の隙を突いて悪党が勢いを増しており、放置するほど街の脅威が悪化する。',
     patronReason:
-      '領主筋・裏社会の有力者から押し込まれた案件。片付けるか差し替えるまで外せない。',
+      '領主筋・裏社会の有力者からの名指し依頼。指定された部隊のみ受注でき、断る際はキャンセル料が必要です。',
     rippleBoostSector: 'fire',
     rippleBoostNote: '押収物資と裏資金の一部が武備・討伐拠点へ回り微増',
     rippleStrainSector: 'light',

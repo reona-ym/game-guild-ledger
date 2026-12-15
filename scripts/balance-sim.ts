@@ -66,6 +66,7 @@ interface SimulationState {
   carriedPersistent: Quest[];
   completedScenarioKeys: string[];
   scenarioRoute: ScenarioRoute | null;
+  cooldowns: Record<string, number>;
   replacementsDone: number;
 }
 
@@ -179,8 +180,11 @@ function assignQuests(
   const minRate = policy === 'synth65' ? 56 : 90;
 
   for (const party of remainingParties) {
+    const partyAllowedHand = remainingHand.filter(
+      (q) => !q.designatedPartyId || q.designatedPartyId === party.id
+    );
     for (let size = 1; size <= maxBundle; size += 1) {
-      for (const bundle of combinations(remainingHand, size)) {
+      for (const bundle of combinations(partyAllowedHand, size)) {
         const assessment = evaluateSynthesizedQuests(bundle, party);
         if (assessment.successRate < minRate) continue;
         if (assessment.wipeoutRiskPercent > 0) continue;
@@ -268,8 +272,12 @@ function assignQuests(
   // Fallback: if any ready party still has no quest and single quests remain, assign safest available
   for (const party of remainingParties) {
     if (assignments[party.id]) continue;
-    const avail = remainingHand.filter((q) => !usedQuestIds.has(q.id));
-    if (avail.length === 0) break;
+    const avail = remainingHand.filter(
+      (q) =>
+        !usedQuestIds.has(q.id) &&
+        (!q.designatedPartyId || q.designatedPartyId === party.id)
+    );
+    if (avail.length === 0) continue;
     let bestQ: Quest | null = null;
     let bestScore = -1;
     for (const q of avail) {
@@ -358,6 +366,9 @@ function tryHiringAndReplacing(state: SimulationState, allowReplace: boolean) {
   state.parties = state.parties
     .filter((p) => p.id !== weakest.id)
     .concat(topScout.party);
+  state.carriedPersistent = state.carriedPersistent.filter(
+    (q) => q.designatedPartyId !== weakest.id
+  );
   state.replacementsDone += 1;
 }
 
@@ -501,6 +512,7 @@ function simulateRun(
     carriedPersistent: [],
     completedScenarioKeys: [],
     scenarioRoute: null,
+    cooldowns: {},
     replacementsDone: 0,
   };
 
@@ -536,6 +548,11 @@ function simulateRun(
       }
     }
 
+    const activeCooldownSet = new Set(
+      Object.entries(state.cooldowns)
+        .filter(([, untilDay]) => untilDay >= state.day)
+        .map(([title]) => title)
+    );
     const hand = generateDailyQuestHand(
       state.day,
       state.townLevel,
@@ -544,7 +561,8 @@ function simulateRun(
       state.threat,
       state.development,
       state.completedScenarioKeys,
-      state.scenarioRoute
+      state.scenarioRoute,
+      activeCooldownSet
     );
 
     const { assignments, successRates, bundleSizes } = assignQuests(
@@ -600,6 +618,14 @@ function simulateRun(
         ])
       );
     }
+    const nextCooldowns: Record<string, number> = {};
+    for (const [t, untilDay] of Object.entries(state.cooldowns)) {
+      if (untilDay >= state.day) nextCooldowns[t] = untilDay;
+    }
+    for (const title of result.newlyResolvedCooldownTitles) {
+      nextCooldowns[title] = Math.max(nextCooldowns[title] ?? 0, state.day + 2);
+    }
+    state.cooldowns = nextCooldowns;
 
     for (const p of state.parties) {
       if (p.level > maxPartyLevelReached) maxPartyLevelReached = p.level;

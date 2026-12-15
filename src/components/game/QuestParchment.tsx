@@ -47,7 +47,7 @@ export function QuestParchment({
           (() => {
             const raid = getBossRaidDamageForQuest(quest);
             return (
-              <div className="flex items-center justify-between gap-2 rounded-md border border-red-700/60 bg-red-900/15 px-3 py-2 text-xs font-semibold text-red-950">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-red-700/60 bg-red-900/15 px-3 py-2 text-xs font-semibold text-red-950">
                 <span className="inline-flex items-center gap-1.5">
                   <Swords size={14} className="text-red-700" aria-hidden="true" />
                   <span>
@@ -56,9 +56,9 @@ export function QuestParchment({
                   </span>
                 </span>
                 <span className="font-mono-tabular font-normal text-red-950">
-                  放置・失敗で街発展 -{raid.damage}
-                  {raid.days >= 2 ? `（連日${raid.days}日目 · ${raid.multiplier}倍）` : ''}
-                  ＆脅威+{raid.threatAdded}%
+                  {raid.isApproaching
+                    ? `接近中（1日目）· 本日放置で脅威+${raid.threatAdded}%／翌日から発展-${raid.tomorrowDamage}の襲撃`
+                    : `襲撃中（${raid.raidDays}日目 · ${raid.multiplier}倍）· 放置・失敗で街発展-${raid.damage}＆脅威+${raid.threatAdded}%`}
                 </span>
               </div>
             );
@@ -77,27 +77,30 @@ export function QuestParchment({
         )}
 
         {!quest.isScenario &&
+          !quest.isTrouble &&
           quest.isPersistent &&
           (() => {
             const sector = quest.persistenceSector ?? QUEST_CATEGORY_META[quest.category].sector;
             const sectorMeta = DEVELOPMENT_SECTOR_META[sector];
             const kind = quest.persistenceKind ?? 'patron';
+            const isDesignated = Boolean(quest.designatedPartyId);
             const bannerStyle =
               kind === 'escalating'
                 ? 'border-rose-700/55 bg-rose-900/15 text-rose-950'
                 : kind === 'recurring'
                   ? 'border-sky-700/45 bg-sky-900/10 text-sky-950'
-                  : 'border-purple-700/45 bg-purple-900/10 text-purple-950';
-            const reasonText =
-              quest.persistenceReason ??
-              (kind === 'escalating'
-                ? sectorMeta.escalatingReason
-                : kind === 'recurring'
-                  ? sectorMeta.recurringReason
-                  : sectorMeta.patronReason);
+                  : 'border-purple-700/50 bg-purple-900/15 text-purple-950';
+            const reasonText = isDesignated
+              ? `依頼主から「${quest.designatedPartyName}」への名指し依頼です。他のパーティーには割り振れません。`
+              : quest.persistenceReason ??
+                (kind === 'escalating'
+                  ? sectorMeta.escalatingReason
+                  : kind === 'recurring'
+                    ? sectorMeta.recurringReason
+                    : sectorMeta.patronReason);
             return (
               <div className={`space-y-1 rounded-md border px-3 py-2 text-xs ${bannerStyle}`}>
-                <div className="flex items-center justify-between gap-2 font-semibold">
+                <div className="flex flex-wrap items-center justify-between gap-2 font-semibold">
                   <span className="inline-flex items-center gap-1.5">
                     {kind === 'escalating' ? (
                       <Flame size={14} className="text-rose-700" aria-hidden="true" />
@@ -107,19 +110,23 @@ export function QuestParchment({
                       <Crown size={14} className="text-purple-700" aria-hidden="true" />
                     )}
                     <span>
-                      {kind === 'escalating'
-                        ? `放置悪化 · ${quest.boardDaysStayed ?? 1}日目（${sectorMeta.label}）`
-                        : kind === 'recurring'
-                          ? `連日再掲 · ${quest.boardDaysStayed ?? 1}/${quest.maxBoardDays ?? 3}日目（${sectorMeta.label}）`
-                          : `有力者からの依頼（${sectorMeta.label}）`}
+                      {isDesignated
+                        ? `指名依頼 · ${quest.designatedPartyName} 専用`
+                        : kind === 'escalating'
+                          ? `放置悪化 · ${quest.boardDaysStayed ?? 1}日目（${sectorMeta.label}）`
+                          : kind === 'recurring'
+                            ? `連日再掲 · ${quest.boardDaysStayed ?? 1}/${quest.maxBoardDays ?? 3}日目（${sectorMeta.label}）`
+                            : `有力者からの依頼（${sectorMeta.label}）`}
                     </span>
                   </span>
                   <span className="font-mono-tabular font-normal opacity-90">
-                    {kind === 'escalating'
-                      ? `放置で脅威度+${3 + Math.min(4, quest.boardDaysStayed ?? 1)}% · 発展-2`
-                      : kind === 'recurring'
-                        ? `最大${quest.maxBoardDays ?? 3}日間掲示`
-                        : '完了・差替まで継続'}
+                    {isDesignated
+                      ? '報酬・経験値+25%・達成評判+3 / 放置ペナルティなし'
+                      : kind === 'escalating'
+                        ? `放置で脅威度+${3 + Math.min(4, quest.boardDaysStayed ?? 1)}% · 発展-2`
+                        : kind === 'recurring'
+                          ? `最大${quest.maxBoardDays ?? 3}日間掲示`
+                          : '完了・辞退まで継続'}
                   </span>
                 </div>
                 <p className="text-[11px] leading-snug opacity-90">{reasonText}</p>
@@ -127,17 +134,43 @@ export function QuestParchment({
             );
           })()}
 
-        {quest.isTrouble && (
-          <div className="flex items-center justify-between gap-2 rounded-md border border-orange-700/50 bg-orange-900/15 px-3 py-2 text-xs font-semibold text-orange-950">
-            <span className="inline-flex items-center gap-1.5">
-              <AlertTriangle size={14} className="text-orange-700" aria-hidden="true" />
-              <span>町の厄介ごと</span>
-            </span>
-            <span className="font-mono-tabular font-normal text-orange-950">
-              放置・失敗で脅威度 +{quest.troubleThreatValue ?? 14}%
-            </span>
-          </div>
-        )}
+        {quest.isTrouble && (() => {
+          const isEscalated = (quest.boardDaysStayed ?? 1) >= 2;
+          return (
+            <div
+              className={`space-y-1 rounded-md border px-3 py-2 text-xs ${
+                isEscalated
+                  ? 'border-rose-700/55 bg-rose-900/15 text-rose-950'
+                  : 'border-orange-700/50 bg-orange-900/15 text-orange-950'
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 font-semibold">
+                <span className="inline-flex items-center gap-1.5">
+                  {isEscalated ? (
+                    <Flame size={14} className="text-rose-700" aria-hidden="true" />
+                  ) : (
+                    <AlertTriangle size={14} className="text-orange-700" aria-hidden="true" />
+                  )}
+                  <span>
+                    {isEscalated
+                      ? `町の厄介ごと（放置悪化 ${quest.boardDaysStayed}日目）`
+                      : '町の厄介ごと（発見1日目・予兆）'}
+                  </span>
+                </span>
+                <span className="font-mono-tabular font-normal">
+                  {isEscalated
+                    ? `放置・失敗で脅威 +${quest.troubleThreatValue ?? 15}% · 分野発展-2`
+                    : '本日放置で脅威 +5%（翌日から悪化）'}
+                </span>
+              </div>
+              <p className="text-[11px] leading-snug opacity-90">
+                {isEscalated
+                  ? '放置されて事態が悪化しています。早急に部隊を向かわせるか、下のボタンで報酬を上乗せして他へまわしてください。'
+                  : '手が回らない時は、下のボタンで報酬を上乗せして別ギルド等へまわすこともできます。'}
+              </p>
+            </div>
+          );
+        })()}
 
         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[#5e4d3e]">
           <span className="inline-flex items-center gap-1.5 font-semibold text-[#3b2c20]">
@@ -222,14 +255,16 @@ export function QuestParchment({
       <div className="mt-4 space-y-2.5 border-t border-[#d3c2a8] pt-3">
         <p className="text-xs text-[#5e4d3e]">
           {quest.isBoss
-            ? '討伐目標のボスは単独パーティーでのみ出撃でき、放置や失敗で街の発展が損なわれます'
+            ? '討伐目標のボスは単独パーティーでのみ出撃でき、発見翌日から放置や失敗で街の発展が損なわれます'
             : quest.isScenario
               ? 'シナリオの連続任務は差し替えできません。達成して次の目標を解放しましょう'
               : quest.isTrouble
-                ? '契約パーティーへ割り振るか、高額なもみ消し費で別件へ差し替えられます'
-                : quest.isPersistent
-                  ? 'この依頼は翌日へ残ります。契約パーティーへ任せるか、「他の依頼を探す」（同日内は段階値上げ）で差し替えられます'
-                  : '契約パーティーへ依頼するか、資金を払って別の依頼書と入れ替えられます（同日内の差替は回数ごとに値上がりします）'}
+                ? '契約パーティーへ割り振るか、資金で「報酬を上乗せして他にまわす」ことで解決を委ねられます'
+                : quest.designatedPartyId
+                  ? `「${quest.designatedPartyName}」専用の指名依頼です。断る場合はキャンセル料で別件へ入れ替えられます`
+                  : quest.isPersistent
+                    ? 'この依頼は翌日へ残ります。契約パーティーへ任せるか、「他の依頼を探す」（同日内は段階値上げ）で差し替えられます'
+                    : '契約パーティーへ依頼するか、資金を払って別の依頼書と入れ替えられます（同日内の差替は回数ごとに値上がりします）'}
         </p>
         <div className="flex flex-col gap-2">
           <button
@@ -238,7 +273,11 @@ export function QuestParchment({
             className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-brass px-4 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-brass-soft whitespace-nowrap"
           >
             <Users size={16} aria-hidden="true" />
-            <span>契約パーティーに依頼する</span>
+            <span>
+              {quest.designatedPartyId
+                ? `${quest.designatedPartyName}へ渡す`
+                : '契約パーティーに依頼する'}
+            </span>
           </button>
           <button
             type="button"
@@ -247,7 +286,9 @@ export function QuestParchment({
             className={`inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-md border px-3 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45 whitespace-nowrap ${
               quest.isTrouble
                 ? 'border-orange-700/70 bg-orange-900/15 text-orange-950 hover:bg-orange-900/25'
-                : 'border-[#9e876a] bg-[#ede2ce] text-[#2e2218] hover:bg-[#e2d2b7]'
+                : quest.designatedPartyId
+                  ? 'border-purple-700/60 bg-purple-900/10 text-purple-950 hover:bg-purple-900/20'
+                  : 'border-[#9e876a] bg-[#ede2ce] text-[#2e2218] hover:bg-[#e2d2b7]'
             }`}
           >
             <RefreshCw size={13} aria-hidden="true" />
@@ -255,10 +296,12 @@ export function QuestParchment({
               {quest.isScenario
                 ? '重要任務のため差し替え不可'
                 : quest.isTrouble
-                  ? `もみ消し費で別件へ（${swapCost}G）`
-                  : dailySwapCount > 0
-                    ? `他の依頼を探す（${swapCost}G · 本日${dailySwapCount + 1}回目）`
-                    : `他の依頼を探す（${swapCost}G）`}
+                  ? `報酬を上乗せして他にまわす（${swapCost}G）`
+                  : quest.designatedPartyId
+                    ? `キャンセル料を払って断る（${swapCost}G）`
+                    : dailySwapCount > 0
+                      ? `他の依頼を探す（${swapCost}G · 本日${dailySwapCount + 1}回目）`
+                      : `他の依頼を探す（${swapCost}G）`}
             </span>
           </button>
         </div>

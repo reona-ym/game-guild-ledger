@@ -137,6 +137,9 @@ export default function App() {
   );
   const [highestTownLevel, setHighestTownLevel] = useState<number>(1);
   const [dailyQuestSwapCount, setDailyQuestSwapCount] = useState<number>(0);
+  const [questCooldowns, setQuestCooldowns] = useState<Record<string, number>>(
+    {}
+  );
   const [gameOverReason, setGameOverReason] = useState<
     'no_parties' | 'bankrupt' | 'town_collapsed'
   >('no_parties');
@@ -159,6 +162,7 @@ export default function App() {
   const [isScoutOpen, setIsScoutOpen] = useState<boolean>(false);
   const [isQuestDetailOpen, setIsQuestDetailOpen] = useState<boolean>(false);
   const [isPartyAssignOpen, setIsPartyAssignOpen] = useState<boolean>(false);
+  const [isAssignManageMode, setIsAssignManageMode] = useState<boolean>(false);
   const [isConfirmNextDayOpen, setIsConfirmNextDayOpen] = useState<boolean>(false);
   const [isConfirmNewGameOpen, setIsConfirmNewGameOpen] = useState<boolean>(false);
   const [scoutCandidates, setScoutCandidates] = useState<ScoutCandidate[]>([]);
@@ -238,6 +242,7 @@ export default function App() {
       victoryAcknowledged,
       sectorInvestCounts,
       dailyQuestSwapCount,
+      questCooldowns,
     });
   }, [
     gameState,
@@ -260,6 +265,7 @@ export default function App() {
     completedScenarioKeys,
     highestTownLevel,
     dailyQuestSwapCount,
+    questCooldowns,
     tutorialDismissed,
     victoryAcknowledged,
   ]);
@@ -291,7 +297,10 @@ export default function App() {
         (q) =>
           q.isBoss ||
           q.isTrouble ||
-          (!q.isScenario && q.isPersistent && q.persistenceKind === 'escalating')
+          (!q.isScenario &&
+            !q.isTrouble &&
+            q.isPersistent &&
+            q.persistenceKind === 'escalating')
       ).length,
     [deskQuests]
   );
@@ -303,6 +312,12 @@ export default function App() {
       null,
     [deskQuests, sortedDeskQuests, selectedQuestId]
   );
+
+  const selectedQuestSwapCost = selectedQuest?.isTrouble
+    ? (selectedQuest.hushCost ?? 90)
+    : selectedQuest?.designatedPartyId
+      ? (selectedQuest.cancelFee ?? 40)
+      : normalSwapCost;
 
   const detailParty = useMemo(
     () => parties.find((p) => p.id === detailPartyId) ?? null,
@@ -433,6 +448,7 @@ export default function App() {
     setCompletedScenarioKeys([]);
     setHighestTownLevel(1);
     setDailyQuestSwapCount(0);
+    setQuestCooldowns({});
     setGameOverReason('no_parties');
     setTutorialDismissed(false);
     setVictoryAcknowledged(false);
@@ -445,6 +461,7 @@ export default function App() {
     setIsScoutOpen(false);
     setIsQuestDetailOpen(false);
     setIsPartyAssignOpen(false);
+    setIsAssignManageMode(false);
     setIsConfirmNextDayOpen(false);
     setIsConfirmNewGameOpen(false);
     setScoutCandidates([]);
@@ -488,6 +505,7 @@ export default function App() {
       Math.max(data.townLevel, data.highestTownLevel ?? data.townLevel)
     );
     setDailyQuestSwapCount(data.dailyQuestSwapCount ?? 0);
+    setQuestCooldowns(data.questCooldowns ?? {});
     setGameOverReason('no_parties');
     setTutorialDismissed(Boolean(data.tutorialDismissed));
     setVictoryAcknowledged(data.victoryAcknowledged);
@@ -500,6 +518,7 @@ export default function App() {
     setIsScoutOpen(false);
     setIsQuestDetailOpen(false);
     setIsPartyAssignOpen(false);
+    setIsAssignManageMode(false);
     setIsConfirmNextDayOpen(false);
     setIsConfirmNewGameOpen(false);
     setScoutCandidates([]);
@@ -523,6 +542,7 @@ export default function App() {
     setIsScoutOpen(false);
     setIsQuestDetailOpen(false);
     setIsPartyAssignOpen(false);
+    setIsAssignManageMode(false);
     setIsConfirmNextDayOpen(false);
     setIsConfirmNewGameOpen(false);
     setDetailPartyId(null);
@@ -556,6 +576,12 @@ export default function App() {
 
   function handQuestToParty(partyId: string) {
     if (!selectedQuest) return;
+    if (
+      selectedQuest.designatedPartyId &&
+      selectedQuest.designatedPartyId !== partyId
+    ) {
+      return;
+    }
     const targetParty = parties.find((p) => p.id === partyId);
     if (!targetParty || targetParty.condition !== 'ready') return;
 
@@ -578,8 +604,15 @@ export default function App() {
     setDeskQuests(remaining);
     setSelectedQuestId(nextSelected?.id ?? null);
     setIsPartyAssignOpen(false);
+    setIsAssignManageMode(false);
     setIsQuestDetailOpen(false);
     sound.playStamp();
+  }
+
+  function openAssignManager() {
+    setIsAssignManageMode(true);
+    setIsPartyAssignOpen(true);
+    sound.playPaperSelect();
   }
 
   function discardQuestFromParty(partyId: string, questId: string) {
@@ -699,13 +732,19 @@ export default function App() {
 
     if (!freeFallback && gold < severanceCost) return;
 
-    const returnedQuests = partyAssignments[partyId] ?? [];
-    if (returnedQuests.length > 0) {
-      setDeskQuests((prev) => [
-        ...prev,
-        ...returnedQuests.filter((rq) => !prev.some((dq) => dq.id === rq.id)),
-      ]);
-    }
+    const returnedQuests = (partyAssignments[partyId] ?? []).filter(
+      (rq) => rq.designatedPartyId !== partyId
+    );
+    setDeskQuests((prev) => {
+      const filteredPrev = prev.filter((q) => q.designatedPartyId !== partyId);
+      const merged = [
+        ...filteredPrev,
+        ...returnedQuests.filter(
+          (rq) => !filteredPrev.some((dq) => dq.id === rq.id)
+        ),
+      ];
+      return merged;
+    });
     setPartyAssignments((prev) => {
       const next = { ...prev };
       delete next[partyId];
@@ -806,35 +845,62 @@ export default function App() {
     if (!selectedQuest || selectedQuest.isScenario) return;
     const swapCost = selectedQuest.isTrouble
       ? (selectedQuest.hushCost ?? 90)
-      : normalSwapCost;
+      : selectedQuest.designatedPartyId
+        ? (selectedQuest.cancelFee ?? 40)
+        : normalSwapCost;
     if (gold < swapCost) return;
 
     const idx = deskQuests.findIndex((q) => q.id === selectedQuest.id);
     if (idx === -1) return;
     const existingTitles = new Set(deskQuests.map((q) => q.title));
+    const cooldownSet = new Set(
+      Object.entries(questCooldowns)
+        .filter(([, untilDay]) => untilDay >= day)
+        .map(([title]) => title)
+    );
     const replacement = drawSingleQuest(day, townLevel, existingTitles, {
       allowPersistent: false,
       allowTrouble: false,
       currentThreat: threat,
       development,
+      cooldownTitles: cooldownSet,
     });
     const nextDesk = [...deskQuests];
     nextDesk[idx] = replacement;
     setGold((g) => g - swapCost);
     setDeskQuests(nextDesk);
     setSelectedQuestId(replacement.id);
+    setQuestCooldowns((prev) => {
+      const next: Record<string, number> = {};
+      for (const [t, untilDay] of Object.entries(prev)) {
+        if (untilDay >= day) next[t] = untilDay;
+      }
+      next[selectedQuest.title] = day + 2;
+      return next;
+    });
 
     if (selectedQuest.isTrouble) {
-      setThreat((t) => Math.max(0, t - 5));
+      const threatDrop = (selectedQuest.boardDaysStayed ?? 1) >= 2 ? 8 : 5;
+      setThreat((t) => Math.max(0, t - threatDrop));
       setChronicle((prev) => [
         {
           day,
-          message: `もみ消し費 ${swapCost}G を支払い、厄介ごと「${selectedQuest.title}」を別件へ差し替えた（脅威度 -5%）。`,
+          message: `資金 ${swapCost}G を上乗せし、厄介ごと「${selectedQuest.title}」を他へまわした（脅威度 -${threatDrop}%）。`,
           kind: 'info',
         },
         ...prev,
       ]);
       sound.playSuccess();
+    } else if (selectedQuest.designatedPartyId) {
+      setChronicle((prev) => [
+        {
+          day,
+          message: `キャンセル料 ${swapCost}G を支払い、「${selectedQuest.designatedPartyName ?? '指定部隊'}」への指名依頼「${selectedQuest.title}」を断った。`,
+          kind: 'info',
+        },
+        ...prev,
+      ]);
+      sound.playSkip();
     } else {
       setDailyQuestSwapCount((c) => c + 1);
       sound.playPaperSelect();
@@ -965,6 +1031,7 @@ export default function App() {
       nextThreat,
       nextScenarioRoute,
       newlyCompletedScenarioKeys,
+      newlyResolvedCooldownTitles,
       report,
     } = resolveDayDispatches(
       day,
@@ -999,6 +1066,18 @@ export default function App() {
         Array.from(new Set([...prev, ...newlyCompletedScenarioKeys]))
       );
     }
+    if (newlyResolvedCooldownTitles.length > 0) {
+      setQuestCooldowns((prev) => {
+        const next: Record<string, number> = {};
+        for (const [t, untilDay] of Object.entries(prev)) {
+          if (untilDay >= day) next[t] = untilDay;
+        }
+        for (const title of newlyResolvedCooldownTitles) {
+          next[title] = Math.max(next[title] ?? 0, day + 2);
+        }
+        return next;
+      });
+    }
     if (report.freeTicketsGained > 0) {
       setFreeRecruitTickets((t) => t + report.freeTicketsGained);
     }
@@ -1032,6 +1111,13 @@ export default function App() {
       newLogs.push({
         day,
         message: `【街Lv低下】敵の襲撃により街が「${stage.title}（Lv.${stage.level}）」へ後退した！`,
+        kind: 'warning',
+      });
+    }
+    for (const ev of report.bossApproachingEvents ?? []) {
+      newLogs.push({
+        day,
+        message: `【敵接近警告】「${ev.enemyTitle}」が街へ迫っている！ 脅威度 +${ev.threatAdded}%・評判 -${ev.repPenalty}（明日放置で発展 -${ev.raidDamageTomorrow}）。`,
         kind: 'warning',
       });
     }
@@ -1197,6 +1283,7 @@ export default function App() {
     }
 
     setIsPartyAssignOpen(false);
+    setIsAssignManageMode(false);
     setIsQuestDetailOpen(false);
     setIsConfirmNextDayOpen(false);
     setDispatchTransition({
@@ -1231,6 +1318,11 @@ export default function App() {
     const carriedQuests = Array.from(carriedMap.values())
       .sort((a, b) => Number(Boolean(b.isScenario)) - Number(Boolean(a.isScenario)))
       .slice(0, capacity);
+    const nextCooldowns: Record<string, number> = {};
+    for (const [t, untilDay] of Object.entries(questCooldowns)) {
+      if (untilDay >= nextDayNumber) nextCooldowns[t] = untilDay;
+    }
+    const cooldownSet = new Set(Object.keys(nextCooldowns));
     const freshHand = generateDailyQuestHand(
       nextDayNumber,
       townLevel,
@@ -1239,9 +1331,11 @@ export default function App() {
       threat,
       development,
       completedScenarioKeys,
-      scenarioRoute
+      scenarioRoute,
+      cooldownSet
     );
     setDay(nextDayNumber);
+    setQuestCooldowns(nextCooldowns);
     setDeskQuests(freshHand);
     setHandCapacity(capacity);
     setDailyQuestSwapCount(0);
@@ -1250,6 +1344,7 @@ export default function App() {
     setScoutCandidates([]);
     setDayReport(null);
     setIsPartyAssignOpen(false);
+    setIsAssignManageMode(false);
     setIsQuestDetailOpen(false);
     setIsConfirmNextDayOpen(false);
     setActiveArea('desk');
@@ -1612,6 +1707,7 @@ export default function App() {
                       sound.playPaperSelect();
                     }}
                     onOpenAssign={() => {
+                      setIsAssignManageMode(false);
                       setIsPartyAssignOpen(true);
                       sound.playPaperSelect();
                     }}
@@ -1619,11 +1715,7 @@ export default function App() {
                     isAutoAssignUnlocked={isAutoAssignUnlocked}
                     onAutoAssign={handleAutoAssignQuests}
                     gold={gold}
-                    swapCost={
-                      selectedQuest?.isTrouble
-                        ? (selectedQuest.hushCost ?? 90)
-                        : normalSwapCost
-                    }
+                    swapCost={selectedQuestSwapCost}
                     dailySwapCount={dailyQuestSwapCount}
                     onSwapQuest={swapSelectedQuest}
                     openPartySlots={Math.max(0, currentStage.partyCap - parties.length)}
@@ -1771,6 +1863,7 @@ export default function App() {
                     sound.playPaperSelect();
                   }}
                   onOpenAssign={() => {
+                    setIsAssignManageMode(false);
                     setIsPartyAssignOpen(true);
                     sound.playPaperSelect();
                   }}
@@ -1778,11 +1871,7 @@ export default function App() {
                   isAutoAssignUnlocked={isAutoAssignUnlocked}
                   onAutoAssign={handleAutoAssignQuests}
                   gold={gold}
-                  swapCost={
-                    selectedQuest?.isTrouble
-                      ? (selectedQuest.hushCost ?? 90)
-                      : normalSwapCost
-                  }
+                  swapCost={selectedQuestSwapCost}
                   dailySwapCount={dailyQuestSwapCount}
                   onSwapQuest={swapSelectedQuest}
                   openPartySlots={Math.max(0, currentStage.partyCap - parties.length)}
@@ -1825,6 +1914,7 @@ export default function App() {
           <CommandBar
             assignedQuestCount={totalAssignedQuestsCount}
             assignedPartyCount={activeDispatchedPartiesCount}
+            onOpenAssignments={openAssignManager}
             canAutoAssign={canAutoAssign}
             isAutoAssignUnlocked={isAutoAssignUnlocked}
             onAutoAssign={handleAutoAssignQuests}
@@ -1841,6 +1931,7 @@ export default function App() {
             }}
             assignedQuestCount={totalAssignedQuestsCount}
             assignedPartyCount={activeDispatchedPartiesCount}
+            onOpenAssignments={openAssignManager}
             canDispatch={gameState === 'PLAYING'}
             onNextDay={handleNextDayClick}
             injuredPartyCount={injuredParties.length}
@@ -2063,14 +2154,11 @@ export default function App() {
         quest={selectedQuest}
         isOpen={isQuestDetailOpen}
         gold={gold}
-        swapCost={
-          selectedQuest?.isTrouble
-            ? (selectedQuest.hushCost ?? 90)
-            : normalSwapCost
-        }
+        swapCost={selectedQuestSwapCost}
         dailySwapCount={dailyQuestSwapCount}
         onOpenAssign={() => {
           setIsQuestDetailOpen(false);
+          setIsAssignManageMode(false);
           setIsPartyAssignOpen(true);
           sound.playPaperSelect();
         }}
@@ -2081,7 +2169,7 @@ export default function App() {
       {/* PARTY ASSIGNMENT MODAL (Fanned Party Deck -> Party Details -> Assign Button) */}
       <PartyAssignModal
         isOpen={isPartyAssignOpen}
-        quest={selectedQuest}
+        quest={isAssignManageMode ? null : selectedQuest}
         parties={parties}
         partyAssignments={partyAssignments}
         reputation={reputation}
@@ -2095,9 +2183,13 @@ export default function App() {
         onHealInjury={healPartyInjury}
         onOpenPartyDetail={(partyId) => {
           setIsPartyAssignOpen(false);
+          setIsAssignManageMode(false);
           setDetailPartyId(partyId);
         }}
-        onClose={() => setIsPartyAssignOpen(false)}
+        onClose={() => {
+          setIsPartyAssignOpen(false);
+          setIsAssignManageMode(false);
+        }}
       />
 
       {/* PARTY DETAIL MODAL */}
@@ -2179,15 +2271,15 @@ export default function App() {
               4. 6分野ルート分岐・ボス討伐と「防衛崩壊」
             </h3>
             <p className="mt-1 text-xs">
-              各章の連続任務（緑枠）を順番に達成すると、その章の「討伐目標（赤枠ボス）」が出現します。街Lv.2到達時点で最も発展度の高い分野に応じて第2〜5章が6通りの物語へ分岐し、第5章の最終目標を達成するとルート別のエンディングを迎えてクリアとなります。ボス戦は1部隊での単独出撃となり、放置や失敗を重ねると発展度被害と脅威度が加速度的に膨らみ（最大5倍）、発展度が0になるかLv.2以上からLv.1へ転落すると「防衛崩壊」でゲームオーバーになります。
+              各章の連続任務（緑枠）を順番に達成すると、その章の「討伐目標（赤枠ボス）」が出現します。街Lv.2到達時点で最も発展度の高い分野に応じて第2〜5章が6通りの物語へ分岐し、第5章の最終目標を達成するとルート別のエンディングを迎えてクリアとなります。ボス戦は1部隊での単独出撃となり、出現初日は接近警告（脅威度・評判の軽微な低下）にとどまりますが、翌日以降も放置したり討伐に失敗したりすると発展度被害と脅威度が加速度的に膨らみ（最大5倍）、発展度が0になるかLv.2以上からLv.1へ転落すると「防衛崩壊」でゲームオーバーになります。
             </p>
           </div>
           <div>
             <h3 className="font-semibold text-amber-300">
-              5. 街の投資バランスと「連日再掲・放置悪化」の依頼
+              5. 街の投資バランスと「町の厄介ごと」「指名依頼」
             </h3>
             <p className="mt-1 text-xs">
-              投資は分野ごとに回数を重ねると必要資金が少しずつ上がり、街Lvが上がると初期額へ戻ります。発展が遅れた分野ほど「連日再掲（青枠）」や放置で難易度・脅威度が上がる「放置悪化（赤紫枠）」「町の厄介ごと」が発生しやすくなります。
+              投資は分野ごとに回数を重ねると必要資金が少しずつ上がり、街Lvが上がると初期額へ戻ります。発展が遅れた分野ほど「町の厄介ごと（橙枠）」が湧きやすくなります（出現当日は脅威+5%の警告のみで、翌日以降に放置すると事態が悪化します）。「報酬を上乗せして他にまわす」で資金を払って処理することもできます。また「指名依頼（紫枠）」は指定パーティー専用の依頼で、達成すると高報酬・評判+3が得られ、放置による脅威悪化はありません（断る場合のみキャンセル料が必要です）。
             </p>
           </div>
           <div>
@@ -2195,7 +2287,7 @@ export default function App() {
               6. HUD（発展度・評判・脅威度）の読み方
             </h3>
             <p className="mt-1 text-xs">
-              発展度は街の成長度で、目標値に達すると街Lvが上がります。ただしボス敵の放置や討伐失敗で発展度や街Lvが低下することがあります。評判は任務成功で上昇し、失敗・未派遣・治安悪化で低下します。脅威度は厄介ごとや悪化依頼・ボスを放置すると上昇し、Lv.3以降は最高到達街Lv基準の治安維持費が発生します。評判・脅威の数値をタップすると「記録」が開きます。
+              発展度は街の成長度で、目標値に達すると街Lvが上がります。ただしボス敵の襲撃放置や討伐失敗で発展度や街Lvが低下することがあります。評判は任務成功で上昇し、失敗・未派遣・治安悪化で低下します。脅威度は厄介ごとやボスを放置すると上昇し、Lv.3以降は最高到達街Lv基準の治安維持費が発生します。評判・脅威の数値をタップすると「記録」が開きます。
             </p>
           </div>
           <div>
@@ -2211,7 +2303,7 @@ export default function App() {
               8. 街の投資と発展段階
             </h3>
             <p className="mt-1 text-xs">
-              各分野へ投資するたびに、その分野の必要資金が上昇します（街のランクアップ時に段階別の初期額へリセット）。縦線は6分野の平均で、伸ばした分野ほど正規依頼・報酬が増え、平均未満の分野ほど厄介ごとが湧きやすくなります。6分野の合計発展度が節目に達すると街ランクが上がりますが、強敵の放置・失敗で低下することがあります。
+              各分野へ投資するたびに、その分野の必要資金が上昇します（街のランクアップ時に段階別の初期額へリセット）。縦線は6分野の平均で、伸ばした分野ほど正規依頼・報酬が増え、平均未満の分野ほど「町の厄介ごと」が湧きやすくなります。6分野の合計発展度が節目に達すると街ランクが上がりますが、強敵の襲撃・失敗で低下することがあります。
             </p>
           </div>
           <div>
@@ -2219,7 +2311,7 @@ export default function App() {
               9. 評判・脅威の罰則詳細
             </h3>
             <p className="mt-1 text-xs">
-              脅威度50%以上では毎晩の評判低下に加え、収益控除や警備負担が発生します。評判が低いと毎晩の信用保証・違約金が徴収され、支払不能になると破産します。評判が高いほど4択募集で高レベルの精鋭部隊が候補に現れます。上昇要因は適正〜格上の依頼達成・街の厄介ごと解決、低下要因は任務失敗・全滅・未派遣・高脅威状態・手切れ金なしの契約解除です。
+              脅威度50%以上では毎晩の評判低下に加え、収益控除や警備負担が発生します。評判が低いと毎晩の信用保証・違約金が徴収され、支払不能になると破産します。評判が高いほど4択募集で高レベルの精鋭部隊が候補に現れます。上昇要因は適正〜格上の依頼達成・街の厄介ごと解決・指名依頼の達成、低下要因は任務失敗・全滅・未派遣・高脅威状態・手切れ金なしの契約解除です。
             </p>
           </div>
           {gameState !== 'TITLE_MENU' && (

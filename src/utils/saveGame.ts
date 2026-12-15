@@ -13,10 +13,10 @@ export type ResumableGameState =
   | 'SUNRISE'
   | 'VICTORY';
 
-export const APP_SEMVER = '0.2.2';
+export const APP_SEMVER = '0.3.1';
 export const APP_VERSION = `V${APP_SEMVER}`;
-// 0.2 以下のセーブデータは「つづきから」無効（非互換な変更を加えた場合のみ引き上げる）
-export const MIN_COMPATIBLE_SAVE_VERSION = '0.2.1';
+// 0.3.1 未満のセーブデータは「つづきから」無効（非互換な変更を加えた場合のみ引き上げる）
+export const MIN_COMPATIBLE_SAVE_VERSION = '0.3.1';
 
 export interface SavedGameData {
   version: 1;
@@ -44,6 +44,7 @@ export interface SavedGameData {
   tutorialDismissed?: boolean;
   sectorInvestCounts?: TownDevelopment;
   dailyQuestSwapCount?: number;
+  questCooldowns?: Record<string, number>;
 }
 
 export interface ClearedRouteRecord {
@@ -244,6 +245,16 @@ export function loadSavedGame(): SavedGameData | null {
         parsed.dailyQuestSwapCount >= 0
           ? Math.floor(parsed.dailyQuestSwapCount)
           : 0,
+      questCooldowns:
+        parsed.questCooldowns &&
+        typeof parsed.questCooldowns === 'object' &&
+        !Array.isArray(parsed.questCooldowns)
+          ? Object.fromEntries(
+              Object.entries(parsed.questCooldowns).filter(
+                ([k, v]) => typeof k === 'string' && typeof v === 'number' && Number.isFinite(v)
+              )
+            )
+          : {},
     };
   } catch {
     return null;

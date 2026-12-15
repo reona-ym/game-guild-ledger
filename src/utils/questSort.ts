@@ -3,10 +3,11 @@ import { Quest } from '../types/game';
 export function getQuestPriorityTier(q: Quest): number {
   if (q.isBoss) return 0;
   if (q.isScenario) return 1;
+  if (q.isTrouble && (q.boardDaysStayed ?? 1) >= 2) return 2;
+  if (q.isTrouble) return 3;
   if (!q.isScenario && q.isPersistent && q.persistenceKind === 'escalating') {
     return 2;
   }
-  if (q.isTrouble) return 3;
   if (q.isPersistent) return 4;
   return 5;
 }
@@ -16,12 +17,9 @@ export function sortQuests(quests: Quest[]): Quest[] {
     const tierDiff = getQuestPriorityTier(a) - getQuestPriorityTier(b);
     if (tierDiff !== 0) return tierDiff;
 
-    if (a.persistenceKind === 'escalating' && b.persistenceKind === 'escalating') {
+    if (a.isTrouble && b.isTrouble) {
       const stayDiff = (b.boardDaysStayed ?? 1) - (a.boardDaysStayed ?? 1);
       if (stayDiff !== 0) return stayDiff;
-    }
-
-    if (a.isTrouble && b.isTrouble) {
       const threatDiff =
         (b.troubleThreatValue ?? 0) - (a.troubleThreatValue ?? 0);
       if (threatDiff !== 0) return threatDiff;

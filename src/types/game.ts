@@ -51,6 +51,9 @@ export interface Quest {
   persistenceReason?: string;
   boardDaysStayed?: number;
   maxBoardDays?: number;
+  designatedPartyId?: string;
+  designatedPartyName?: string;
+  cancelFee?: number;
   isTrouble?: boolean;
   troubleThreatValue?: number;
   hushCost?: number;
@@ -219,6 +222,12 @@ export interface DayReport {
   totalProsperityDelta: number;
   developmentDeltas: TownDevelopment;
   enemyRaidEvents?: EnemyRaidEvent[];
+  bossApproachingEvents?: {
+    enemyTitle: string;
+    threatAdded: number;
+    repPenalty: number;
+    raidDamageTomorrow: number;
+  }[];
   totalProsperityLost?: number;
   completedScenarioTitles?: string[];
   unlockedBossTitle?: string | null;

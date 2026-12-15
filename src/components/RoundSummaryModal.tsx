@@ -56,7 +56,8 @@ export function RoundSummaryModal({ report, onProceed }: RoundSummaryModalProps)
   const nothingHappened =
     report.resolutions.length === 0 &&
     report.ongoingMissions.length === 0 &&
-    (report.enemyRaidEvents?.length ?? 0) === 0;
+    (report.enemyRaidEvents?.length ?? 0) === 0 &&
+    (report.bossApproachingEvents?.length ?? 0) === 0;
 
   return (
     <div
@@ -160,6 +161,29 @@ export function RoundSummaryModal({ report, onProceed }: RoundSummaryModalProps)
                       発展祝金として +{report.rankUpGoldBonus} G を獲得しました！
                     </p>
                   )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {(report.bossApproachingEvents?.length ?? 0) > 0 && (
+            <div className="rounded-lg border border-orange-600/60 bg-orange-950/35 p-4">
+              <div className="flex items-start gap-3">
+                <AlertTriangle size={20} className="mt-0.5 shrink-0 text-orange-300" aria-hidden="true" />
+                <div className="space-y-1.5">
+                  <p className="font-display text-base font-bold text-orange-200">
+                    【敵接近警告】脅威が街へ迫っています！
+                  </p>
+                  {report.bossApproachingEvents!.map((ev, idx) => (
+                    <p key={idx} className="text-xs text-orange-100/90">
+                      「{ev.enemyTitle}」が街へ迫っています！ 脅威度{' '}
+                      <strong className="font-mono-tabular text-orange-300">+{ev.threatAdded}%</strong>・評判{' '}
+                      <strong className="font-mono-tabular text-rose-300">-{ev.repPenalty}</strong>
+                      （明日も放置すると発展{' '}
+                      <strong className="font-mono-tabular text-red-300">-{ev.raidDamageTomorrow}</strong>{' '}
+                      の襲撃が始まります）
+                    </p>
+                  ))}
                 </div>
               </div>
             </div>

@@ -7,6 +7,7 @@ interface MobileDockProps {
   onChangeArea: (area: ActiveArea) => void;
   assignedQuestCount: number;
   assignedPartyCount: number;
+  onOpenAssignments: () => void;
   canDispatch: boolean;
   onNextDay: () => void;
   injuredPartyCount: number;
@@ -24,6 +25,7 @@ export function MobileDock({
   onChangeArea,
   assignedQuestCount,
   assignedPartyCount,
+  onOpenAssignments,
   canDispatch,
   onNextDay,
   injuredPartyCount,
@@ -31,17 +33,26 @@ export function MobileDock({
   return (
     <div className="fixed inset-x-0 bottom-0 z-30 border-t border-[#342820] bg-frame/98 shadow-[0_-8px_24px_rgba(0,0,0,0.5)] lg:hidden">
       <div className="flex items-center justify-between gap-2 px-3 pt-2">
-        <div className="min-w-0">
+        <button
+          type="button"
+          onClick={onOpenAssignments}
+          aria-label={`割当 ${assignedQuestCount}件 / ${assignedPartyCount}組を確認・キャンセル`}
+          className={`min-h-[44px] min-w-0 flex-1 rounded-lg border px-2.5 py-1 text-left transition-colors active:translate-y-px ${
+            assignedQuestCount > 0
+              ? 'border-amber-500/50 bg-amber-950/25 hover:bg-amber-950/40'
+              : 'border-[#342820] bg-[#1e1712] hover:border-[#4a3b2f]'
+          }`}
+        >
           <p className="font-mono-tabular text-[11px] font-semibold text-amber-200">
             割当 {assignedQuestCount}件
-            <span className="text-[#9c8b78]"> / {assignedPartyCount}組</span>
+            <span className="text-[#b8a792]"> / {assignedPartyCount}組</span>
           </p>
-          <p className="truncate text-[9px] text-[#9c8b78]">
+          <p className="truncate text-[9px] text-[#b8a792]">
             {assignedQuestCount > 0
-              ? '準備完了。派遣を実行できます'
+              ? 'タップして割当を確認・キャンセル'
               : '依頼カードを部隊へ渡してください'}
           </p>
-        </div>
+        </button>
         <button
           type="button"
           onClick={onNextDay}

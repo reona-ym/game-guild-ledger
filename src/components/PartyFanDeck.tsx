@@ -117,10 +117,19 @@ export function PartyFanDeck({
           const isOnMission = party.condition === 'on_mission';
           const assignedList = partyAssignments[party.id] ?? [];
           const isFull = assignedList.length >= MAX_QUESTS_PER_PARTY;
+          const blockedByDesignated = Boolean(
+            selectedQuest?.designatedPartyId &&
+              selectedQuest.designatedPartyId !== party.id
+          );
           const isMatched =
-            Boolean(selectedQuest) && party.element === selectedQuest?.weakness;
+            Boolean(selectedQuest) &&
+            !blockedByDesignated &&
+            party.element === selectedQuest?.weakness;
           const canPreview =
-            Boolean(selectedQuest) && party.condition === 'ready' && !isFull;
+            Boolean(selectedQuest) &&
+            party.condition === 'ready' &&
+            !isFull &&
+            !blockedByDesignated;
           const previewEval =
             canPreview && selectedQuest
               ? evaluateSynthesizedQuests([...assignedList, selectedQuest], party)
@@ -136,12 +145,12 @@ export function PartyFanDeck({
           const yPx = baseTop + arcDrop - (isSelected ? selectedLift : 0);
 
           const surfaceClass = isSelected
-            ? isInjured || isOnMission
+            ? isInjured || isOnMission || blockedByDesignated
               ? 'parchment-sheet border-stone-500 shadow-[0_14px_28px_rgba(0,0,0,0.62)]'
               : isMatched
                 ? 'parchment-sheet border-emerald-500 shadow-[0_14px_28px_rgba(0,0,0,0.62)]'
                 : 'parchment-sheet border-amber-300 shadow-[0_14px_28px_rgba(0,0,0,0.62)]'
-            : isInjured || isOnMission
+            : isInjured || isOnMission || blockedByDesignated
               ? 'border-[#6A5A4E] bg-[#2D241E] text-[#D8CBB9] shadow-[0_6px_14px_rgba(0,0,0,0.45)] hover:border-[#8D765F] hover:bg-[#362B24]'
               : isMatched
                 ? 'border-emerald-400/80 bg-[#27392E] text-[#FAF2E8] shadow-[0_6px_14px_rgba(0,0,0,0.45)] hover:border-emerald-300 hover:bg-[#304538]'
@@ -273,6 +282,10 @@ export function PartyFanDeck({
                     ) : isOnMission ? (
                       <span className={isSelected ? 'font-semibold text-sky-700' : 'text-sky-300'}>
                         遠征中
+                      </span>
+                    ) : blockedByDesignated ? (
+                      <span className={isSelected ? 'font-semibold text-stone-600' : 'text-[#A89681]'}>
+                        指名外
                       </span>
                     ) : previewEval ? (
                       <>

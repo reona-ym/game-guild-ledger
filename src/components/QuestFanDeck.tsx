@@ -109,38 +109,47 @@ export function QuestFanDeck({
           const xPx = xPositions[index] ?? 0;
           const yPx = baseTop + arcDrop - (isSelected ? selectedLift : 0);
 
-          const isEscalating =
-            !q.isScenario && q.isPersistent && q.persistenceKind === 'escalating';
+          const isEscalatedTrouble = Boolean(
+            (q.isTrouble && (q.boardDaysStayed ?? 1) >= 2) ||
+              (!q.isScenario && !q.isTrouble && q.isPersistent && q.persistenceKind === 'escalating')
+          );
+          const isDay1Trouble = Boolean(q.isTrouble && !isEscalatedTrouble);
           const isRecurring =
-            !q.isScenario && q.isPersistent && q.persistenceKind === 'recurring';
+            !q.isScenario && !q.isTrouble && q.isPersistent && q.persistenceKind === 'recurring';
           const isPatron =
-            !q.isScenario && q.isPersistent && !isEscalating && !isRecurring;
+            !q.isScenario &&
+            !q.isTrouble &&
+            q.isPersistent &&
+            !isEscalatedTrouble &&
+            !isRecurring;
+          const isBossRaidActive = Boolean(q.isBoss && (q.boardDaysStayed ?? 1) >= 2);
+          const bossRaidDay = Math.max(1, (q.boardDaysStayed ?? 1) - 1);
 
           const surfaceClass = isSelected
             ? q.isBoss
               ? 'parchment-sheet border-red-600 shadow-[0_14px_28px_rgba(0,0,0,0.62)]'
               : q.isScenario
                 ? 'parchment-sheet border-emerald-600 shadow-[0_14px_28px_rgba(0,0,0,0.62)]'
-                : isEscalating
+                : isEscalatedTrouble
                   ? 'parchment-sheet border-rose-600 shadow-[0_14px_28px_rgba(0,0,0,0.62)]'
                   : isRecurring
                     ? 'parchment-sheet border-sky-600 shadow-[0_14px_28px_rgba(0,0,0,0.62)]'
                     : isPatron
                       ? 'parchment-sheet border-purple-600 shadow-[0_14px_28px_rgba(0,0,0,0.62)]'
-                      : q.isTrouble
+                      : isDay1Trouble
                         ? 'parchment-sheet border-orange-600 shadow-[0_14px_28px_rgba(0,0,0,0.62)]'
                         : 'parchment-sheet border-amber-300 shadow-[0_14px_28px_rgba(0,0,0,0.62)]'
             : q.isBoss
               ? 'border-red-400/90 bg-[#521A1A] text-[#FAF2E8] shadow-[0_6px_14px_rgba(0,0,0,0.45)] hover:border-red-300 hover:bg-[#5E1F1F]'
               : q.isScenario
                 ? 'border-emerald-400/85 bg-[#1D3E32] text-[#FAF2E8] shadow-[0_6px_14px_rgba(0,0,0,0.45)] hover:border-emerald-300 hover:bg-[#234A3C]'
-                : isEscalating
+                : isEscalatedTrouble
                   ? 'border-rose-400/85 bg-[#4D2227] text-[#FAF2E8] shadow-[0_6px_14px_rgba(0,0,0,0.45)] hover:border-rose-300 hover:bg-[#58282E]'
                   : isRecurring
                     ? 'border-sky-400/80 bg-[#1B3344] text-[#FAF2E8] shadow-[0_6px_14px_rgba(0,0,0,0.45)] hover:border-sky-300 hover:bg-[#213D52]'
                     : isPatron
                       ? 'border-purple-400/80 bg-[#3B2447] text-[#FAF2E8] shadow-[0_6px_14px_rgba(0,0,0,0.45)] hover:border-purple-300 hover:bg-[#462B54]'
-                      : q.isTrouble
+                      : isDay1Trouble
                         ? 'border-orange-400/85 bg-[#4F2F1B] text-[#FAF2E8] shadow-[0_6px_14px_rgba(0,0,0,0.45)] hover:border-orange-300 hover:bg-[#5A3620]'
                         : 'border-[#8D765F] bg-[#3E3228] text-[#FAF2E8] shadow-[0_6px_14px_rgba(0,0,0,0.45)] hover:border-amber-300/80 hover:bg-[#493B2F]';
 
@@ -150,13 +159,13 @@ export function QuestFanDeck({
               ? 'border-red-300/40'
               : q.isScenario
                 ? 'border-emerald-300/35'
-                : isEscalating
+                : isEscalatedTrouble
                   ? 'border-rose-300/35'
                   : isRecurring
                     ? 'border-sky-300/35'
                     : isPatron
                       ? 'border-purple-300/35'
-                      : q.isTrouble
+                      : isDay1Trouble
                         ? 'border-orange-300/35'
                         : 'border-[#A88F75]/35';
 
@@ -216,11 +225,11 @@ export function QuestFanDeck({
                       aria-label="連続任務"
                     />
                   )}
-                  {isEscalating && (
+                  {isEscalatedTrouble && (
                     <Flame
                       size={isWide ? 15 : 13}
                       className={isSelected ? 'text-rose-700' : 'text-rose-200'}
-                      aria-label="放置悪化依頼"
+                      aria-label="悪化した厄介ごと"
                     />
                   )}
                   {isRecurring && (
@@ -234,10 +243,10 @@ export function QuestFanDeck({
                     <Crown
                       size={isWide ? 15 : 13}
                       className={isSelected ? 'text-purple-700' : 'text-purple-200'}
-                      aria-label="有力者からの依頼"
+                      aria-label="特定パーティーへの指名依頼"
                     />
                   )}
-                  {!q.isPersistent && q.isTrouble && (
+                  {isDay1Trouble && (
                     <AlertTriangle
                       size={isWide ? 15 : 13}
                       className={isSelected ? 'text-orange-700' : 'text-orange-200'}
@@ -247,8 +256,8 @@ export function QuestFanDeck({
                   {isCovered &&
                     (q.isBoss ||
                       q.isScenario ||
-                      isEscalating ||
-                      q.isTrouble ||
+                      isEscalatedTrouble ||
+                      isDay1Trouble ||
                       isRecurring ||
                       isPatron) && (
                       <span
@@ -257,9 +266,9 @@ export function QuestFanDeck({
                             ? 'bg-red-500/35 text-red-100'
                             : q.isScenario
                               ? 'bg-emerald-500/35 text-emerald-100'
-                              : isEscalating
+                              : isEscalatedTrouble
                                 ? 'bg-rose-500/35 text-rose-100'
-                                : q.isTrouble
+                                : isDay1Trouble
                                   ? 'bg-orange-500/35 text-orange-100'
                                   : isRecurring
                                     ? 'bg-sky-500/30 text-sky-100'
@@ -267,14 +276,14 @@ export function QuestFanDeck({
                         }`}
                       >
                         {q.isBoss
-                          ? (q.boardDaysStayed ?? 1) >= 2
-                            ? `激化${q.boardDaysStayed}`
-                            : 'ボス'
+                          ? isBossRaidActive
+                            ? `襲撃${bossRaidDay}`
+                            : '接近'
                           : q.isScenario
                             ? '必須'
-                            : isEscalating
+                            : isEscalatedTrouble
                               ? '悪化'
-                              : q.isTrouble
+                              : isDay1Trouble
                                 ? '厄介'
                                 : isRecurring
                                   ? '再掲'
@@ -295,9 +304,9 @@ export function QuestFanDeck({
                             ? 'text-red-800'
                             : q.isScenario
                               ? 'text-emerald-800'
-                              : isEscalating
+                              : isEscalatedTrouble
                                 ? 'text-rose-700'
-                                : q.isTrouble
+                                : isDay1Trouble
                                   ? 'text-orange-800'
                                   : isRecurring
                                     ? 'text-sky-800'
@@ -306,9 +315,9 @@ export function QuestFanDeck({
                             ? 'text-red-200'
                             : q.isScenario
                               ? 'text-emerald-200'
-                              : isEscalating
+                              : isEscalatedTrouble
                                 ? 'text-rose-200'
-                                : q.isTrouble
+                                : isDay1Trouble
                                   ? 'text-orange-200'
                                   : isRecurring
                                     ? 'text-sky-200'
@@ -316,18 +325,18 @@ export function QuestFanDeck({
                       }`}
                     >
                       {q.isBoss
-                        ? (q.boardDaysStayed ?? 1) >= 2
-                          ? `激化${q.boardDaysStayed}日目`
-                          : 'ボス'
+                        ? isBossRaidActive
+                          ? `襲撃${bossRaidDay}日目`
+                          : 'ボス接近'
                         : q.isScenario
                           ? '必須'
-                          : isEscalating
-                            ? `悪化${q.boardDaysStayed ?? 1}日`
-                            : q.isTrouble
-                              ? `厄介+${q.troubleThreatValue ?? 14}%`
+                          : isEscalatedTrouble
+                            ? `悪化${q.boardDaysStayed ?? 2}日`
+                            : isDay1Trouble
+                              ? '厄介+5%'
                               : isRecurring
                                 ? `再掲${q.boardDaysStayed ?? 1}/${q.maxBoardDays ?? 3}`
-                                : '指名'}
+                                : '専用指名'}
                     </span>
                   )}
               </div>

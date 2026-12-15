@@ -1,4 +1,4 @@
-import { ListChecks, ScrollText, ShieldAlert, Users } from 'lucide-react';
+import { ListChecks, RefreshCw, ScrollText, ShieldAlert, Users } from 'lucide-react';
 import type { getScenarioProgress } from '../../data/scenarioData';
 import { AdventurerParty, Quest, ScenarioRoute } from '../../types/game';
 import { DifficultyStars } from '../AttributeIcon';
@@ -181,6 +181,7 @@ export function DeskView({
                 <p className="mt-0.5 font-mono-tabular text-[10px] text-ink-muted">
                   所要 {selectedQuest.durationDays}日 · +{selectedQuest.rewardGold}G · 発展+
                   {selectedQuest.rewardProsperity}
+                  {selectedQuest.designatedPartyName ? ` · ${selectedQuest.designatedPartyName}専用` : ''}
                 </p>
               </div>
               <span className="shrink-0 rounded border border-line-strong px-1.5 py-0.5 text-[9px] text-[#c8b9a6]">
@@ -197,6 +198,29 @@ export function DeskView({
                 <span>割り振る</span>
               </GameButton>
             </div>
+            {!selectedQuest.isScenario && (
+              <button
+                type="button"
+                disabled={gold < swapCost}
+                onClick={onSwapQuest}
+                className={`mt-1.5 inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-md border px-2.5 text-[11px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
+                  selectedQuest.isTrouble
+                    ? 'border-orange-500/55 bg-orange-950/35 text-orange-200 hover:bg-orange-950/55'
+                    : selectedQuest.designatedPartyId
+                      ? 'border-purple-500/50 bg-purple-950/30 text-purple-200 hover:bg-purple-950/50'
+                      : 'border-line bg-[#241b15] text-[#d8cbb9] hover:border-amber-500/50'
+                }`}
+              >
+                <RefreshCw size={11} aria-hidden="true" />
+                <span>
+                  {selectedQuest.isTrouble
+                    ? `報酬を上乗せして他にまわす（${swapCost}G）`
+                    : selectedQuest.designatedPartyId
+                      ? `キャンセル料を払って断る（${swapCost}G）`
+                      : `他の依頼を探す（${swapCost}G）`}
+                </span>
+              </button>
+            )}
           </div>
         )}
       </section>

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Check,
@@ -61,10 +61,28 @@ export function PartyAssignModal({
   onClose,
 }: PartyAssignModalProps) {
   const [selectedPartyId, setSelectedPartyId] = useState<string | null>(null);
+  const wasOpenRef = useRef(false);
 
   useEffect(() => {
+    const justOpened = isOpen && !wasOpenRef.current;
+    wasOpenRef.current = isOpen;
     if (!isOpen) return;
+
     setSelectedPartyId((current) => {
+      if (
+        quest?.designatedPartyId &&
+        parties.some((p) => p.id === quest.designatedPartyId)
+      ) {
+        return quest.designatedPartyId;
+      }
+      if (!quest && justOpened) {
+        const assignedParty = parties.find(
+          (p) => (partyAssignments[p.id]?.length ?? 0) > 0
+        );
+        if (assignedParty) {
+          return assignedParty.id;
+        }
+      }
       if (current && parties.some((p) => p.id === current)) {
         return current;
       }
@@ -76,7 +94,7 @@ export function PartyAssignModal({
                 p.element === quest.weakness &&
                 (partyAssignments[p.id]?.length ?? 0) < MAX_QUESTS_PER_PARTY
             )
-          : undefined) ??
+          : parties.find((p) => (partyAssignments[p.id]?.length ?? 0) > 0)) ??
         parties.find(
           (p) =>
             p.condition === 'ready' &&
@@ -102,11 +120,17 @@ export function PartyAssignModal({
   const blockedByBossRule = Boolean(
     quest && ((quest.isBoss && assignedList.length > 0) || (!quest.isBoss && hasBossAssigned))
   );
+  const blockedByDesignated = Boolean(
+    quest?.designatedPartyId &&
+      selectedParty &&
+      quest.designatedPartyId !== selectedParty.id
+  );
   const canAddHere = Boolean(
     selectedParty &&
       selectedParty.condition === 'ready' &&
       !isFull &&
       !blockedByBossRule &&
+      !blockedByDesignated &&
       quest
   );
 
@@ -161,33 +185,48 @@ export function PartyAssignModal({
             className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg bg-amber-600 px-4 text-sm font-semibold text-white shadow-md transition-colors hover:bg-amber-500 disabled:cursor-not-allowed disabled:bg-[#352A21] disabled:text-[#8E7D6A] whitespace-nowrap"
           >
             <span>
-              {isInjured
-                ? '療養中のため渡せません'
-                : isOnMission
-                  ? '遠征中のため渡せません'
-                  : blockedByBossRule
-                    ? 'ボス討伐は単独出撃のみ'
-                    : isFull
-                      ? `割当上限（${MAX_QUESTS_PER_PARTY}枚）です`
-                      : assignedList.length > 0
-                        ? 'この依頼を合成追加'
-                        : quest.isBoss
-                          ? '討伐部隊を出撃させる'
-                          : 'この依頼を渡す'}
+              {blockedByDesignated
+                ? `${quest.designatedPartyName ?? '指定部隊'}への指名依頼です`
+                : isInjured
+                  ? '療養中のため渡せません'
+                  : isOnMission
+                    ? '遠征中のため渡せません'
+                    : blockedByBossRule
+                      ? 'ボス討伐は単独出撃のみ'
+                      : isFull
+                        ? `割当上限（${MAX_QUESTS_PER_PARTY}枚）です`
+                        : assignedList.length > 0
+                          ? 'この依頼を合成追加'
+                          : quest.isBoss
+                            ? '討伐部隊を出撃させる'
+                            : 'この依頼を渡す'}
             </span>
           </button>
-        ) : undefined
+        ) : (
+          <button
+            type="button"
+            onClick={onClose}
+            className="flex min-h-[44px] w-full items-center justify-center rounded-lg border border-[#4A3B2F] bg-[#241B15] px-4 text-sm font-semibold text-[#E5D7C6] transition-colors hover:border-amber-500/60 hover:text-amber-200 whitespace-nowrap"
+          >
+            閉じる
+          </button>
+        )
       }
     >
       <div className="space-y-3 p-3.5 sm:space-y-4 sm:p-5">
         {quest && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#342820] bg-[#19130f] px-3 py-2 text-xs">
-            <div className="flex min-w-0 items-center gap-2">
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
               <DifficultyStars difficulty={quest.difficulty} variant="dark" size={11} />
               <ElementSymbol element={quest.weakness} size={13} showLabel={false} />
               <span className="truncate font-semibold text-[#f5efe6]">
                 {quest.title}
               </span>
+              {quest.designatedPartyId && (
+                <span className="shrink-0 rounded border border-violet-500/50 bg-violet-950/50 px-1.5 py-0.5 text-[10px] font-semibold text-violet-200">
+                  ※「{quest.designatedPartyName}」専用
+                </span>
+              )}
             </div>
             <div className="flex shrink-0 items-center gap-2 font-mono-tabular text-[11px] text-[#d8cbb9]">
               <span>所要 {quest.durationDays}日</span>
@@ -384,13 +423,25 @@ export function PartyAssignModal({
                           className="flex items-center justify-between gap-2 text-xs text-[#E5D7C6]"
                         >
                           <span className="flex min-w-0 items-center gap-1.5">
-                            {q.isPersistent && (
+                            {q.isBoss ? (
                               <Crown
                                 size={12}
                                 className="shrink-0 text-rose-400"
-                                aria-label="権力者からの依頼"
+                                aria-label="討伐目標"
                               />
-                            )}
+                            ) : q.isTrouble ? (
+                              <AlertTriangle
+                                size={12}
+                                className="shrink-0 text-orange-400"
+                                aria-label="町の厄介ごと"
+                              />
+                            ) : q.designatedPartyId ? (
+                              <Crown
+                                size={12}
+                                className="shrink-0 text-violet-300"
+                                aria-label="指名依頼"
+                              />
+                            ) : null}
                             <span className="font-mono-tabular shrink-0 text-amber-300">
                               ★{q.difficulty}
                             </span>
@@ -440,7 +491,17 @@ export function PartyAssignModal({
                   ) : (
                     <>
                       <div className="min-w-0">
-                        {blockedByBossRule ? (
+                        {!quest ? (
+                          <span className="text-[#B8A792]">
+                            {assignedList.length > 0
+                              ? '各依頼の「戻す」で手元の依頼束へキャンセルできます'
+                              : 'この部隊に割り振られた依頼はありません'}
+                          </span>
+                        ) : blockedByDesignated ? (
+                          <span className="text-violet-300">
+                            「{quest?.designatedPartyName}」への指名依頼のため、このパーティーには渡せません
+                          </span>
+                        ) : blockedByBossRule ? (
                           <span className="text-orange-300">
                             {quest?.isBoss
                               ? 'ボス討伐は単独出撃です（割り振り済みを戻してください）'
