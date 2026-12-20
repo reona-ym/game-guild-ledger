@@ -248,10 +248,10 @@ export function DeskView({
         aria-label="依頼デスクと周辺開拓"
         className="game-panel relative isolate z-0 min-w-0 p-3 sm:p-4"
       >
-        <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-[#33271e] pb-2">
-          <div className="flex flex-wrap items-center gap-2">
+        <div className="mb-2.5 flex flex-col gap-1.5 border-b border-[#33271e] pb-2">
+          <div className="flex flex-nowrap items-center justify-between gap-1.5">
             <div
-              className="inline-flex rounded-lg border border-[#3a2c22] bg-[#16100c] p-0.5"
+              className="inline-flex shrink-0 flex-nowrap rounded-lg border border-[#3a2c22] bg-[#16100c] p-0.5"
               role="tablist"
               aria-label="依頼表と周辺開拓の切替"
             >
@@ -260,7 +260,9 @@ export function DeskView({
                 role="tab"
                 aria-selected={deskTab === 'quests'}
                 onClick={() => setDeskTab('quests')}
-                className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-md px-3 text-xs font-semibold transition-colors ${
+                className={`inline-flex min-h-[34px] shrink-0 items-center gap-1 whitespace-nowrap rounded-md text-xs font-semibold transition-colors ${
+                  isMobile ? 'px-2 text-[11px]' : 'px-3 gap-1.5'
+                } ${
                   deskTab === 'quests'
                     ? 'bg-amber-600/25 text-amber-200 ring-1 ring-amber-500/45'
                     : 'text-[#9c8b78] hover:text-ink'
@@ -268,7 +270,9 @@ export function DeskView({
               >
                 <ScrollText size={13} aria-hidden="true" />
                 <span className="font-mono-tabular">
-                  依頼表（{deskQuestCount}/{handCapacity}）
+                  {isMobile
+                    ? `依頼表 ${deskQuestCount}/${handCapacity}`
+                    : `依頼表（${deskQuestCount}/${handCapacity}）`}
                 </span>
               </button>
               <button
@@ -276,7 +280,9 @@ export function DeskView({
                 role="tab"
                 aria-selected={deskTab === 'survey'}
                 onClick={() => setDeskTab('survey')}
-                className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-md px-3 text-xs font-semibold transition-colors ${
+                className={`inline-flex min-h-[34px] shrink-0 items-center gap-1 whitespace-nowrap rounded-md text-xs font-semibold transition-colors ${
+                  isMobile ? 'px-2 text-[11px]' : 'px-3 gap-1.5'
+                } ${
                   deskTab === 'survey'
                     ? 'bg-sky-600/25 text-sky-200 ring-1 ring-sky-400/45'
                     : 'text-[#9c8b78] hover:text-ink'
@@ -284,13 +290,56 @@ export function DeskView({
               >
                 <Compass size={13} aria-hidden="true" />
                 <span className="font-mono-tabular">
-                  周辺開拓{surveyAssignedCount > 0 ? ` (${surveyAssignedCount}隊)` : ''}
+                  周辺開拓{surveyAssignedCount > 0 ? `(${surveyAssignedCount})` : ''}
                 </span>
               </button>
             </div>
 
-            {deskTab === 'quests' && (
-              <span className="font-mono-tabular text-[11px] text-[#b8a691]">
+            {!isMobile && deskTab === 'quests' && (
+              <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+                <span className="font-mono-tabular text-[11px] text-[#b8a691]">
+                  評判基準{' '}
+                  <strong className="text-amber-300">★{effectiveStandard}</strong>
+                  {effectiveStandard > townMinDiff && (
+                    <>
+                      {' · '}格下新規 {newBelowCount}/{NEW_BELOW_STANDARD_CAP}
+                      {carriedBelowCount > 0 ? `（持越+${carriedBelowCount}）` : ''}
+                    </>
+                  )}
+                </span>
+                {deskDangerCount > 0 && (
+                  <Badge tone="danger">
+                    <ShieldAlert size={11} aria-hidden="true" />
+                    要警戒 {deskDangerCount}件
+                  </Badge>
+                )}
+              </div>
+            )}
+
+            {isMobile && deskTab === 'quests' && (
+              <GameButton
+                size="sm"
+                variant="secondary"
+                className="min-h-[34px] shrink-0 whitespace-nowrap !px-2.5 !text-[11px]"
+                onClick={onAutoAssign}
+                disabled={!canAutoAssign}
+                title={
+                  bossAssaultCommitted
+                    ? 'ボス総力戦の予定を解除すると自動割り振りできます'
+                    : isAutoAssignUnlocked
+                      ? '成功率80%前後を目安に未割当の待機部隊へ自動で割り振ります'
+                      : '街Lv.2で解放されます'
+                }
+              >
+                <ListChecks size={12} className="shrink-0 text-amber-400" aria-hidden="true" />
+                <span>{isAutoAssignUnlocked ? '自動割振' : '自動Lv.2'}</span>
+              </GameButton>
+            )}
+          </div>
+
+          {isMobile && deskTab === 'quests' && (
+            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-[11px]">
+              <span className="font-mono-tabular text-[#b8a691]">
                 評判基準{' '}
                 <strong className="text-amber-300">★{effectiveStandard}</strong>
                 {effectiveStandard > townMinDiff && (
@@ -300,34 +349,13 @@ export function DeskView({
                   </>
                 )}
               </span>
-            )}
-
-            {deskTab === 'quests' && deskDangerCount > 0 && (
-              <Badge tone="danger">
-                <ShieldAlert size={11} aria-hidden="true" />
-                要警戒 {deskDangerCount}件
-              </Badge>
-            )}
-          </div>
-
-          {isMobile && deskTab === 'quests' && (
-            <GameButton
-              size="md"
-              variant="secondary"
-              className="ml-auto"
-              onClick={onAutoAssign}
-              disabled={!canAutoAssign}
-              title={
-                bossAssaultCommitted
-                  ? 'ボス総力戦の予定を解除すると自動割り振りできます'
-                  : isAutoAssignUnlocked
-                    ? '成功率80%前後を目安に未割当の待機部隊へ自動で割り振ります'
-                    : '街Lv.2で解放されます'
-              }
-            >
-              <ListChecks size={12} className="text-amber-400" aria-hidden="true" />
-              <span>{isAutoAssignUnlocked ? '自動割り振り' : '自動（Lv.2〜）'}</span>
-            </GameButton>
+              {deskDangerCount > 0 && (
+                <Badge tone="danger">
+                  <ShieldAlert size={11} aria-hidden="true" />
+                  要警戒 {deskDangerCount}件
+                </Badge>
+              )}
+            </div>
           )}
         </div>
 

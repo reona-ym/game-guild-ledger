@@ -1,16 +1,20 @@
 import { useState } from 'react';
 import {
   Award,
+  Check,
   Compass,
   Hammer,
   Lock,
+  Pencil,
   Shield,
   Sparkles,
   UserMinus,
+  X,
 } from 'lucide-react';
 import {
   EQUIPMENT_SLOT_META,
   EQUIPMENT_SLOT_ORDER,
+  MAX_MEMBER_NAME_LENGTH,
   getMemberCombatPower,
   getMemberGearPower,
   getPartyEquipmentBonus,
@@ -26,7 +30,15 @@ import {
   getPartyConditionModifiers,
 } from '../data/sevenAxesData';
 import {
+  HERO_PORTRAIT_BORDER_CLASS,
+  HERO_PORTRAIT_SRC,
+  ROLE_PORTRAIT_BORDER_CLASS,
+  ROLE_PORTRAIT_LABEL,
+  ROLE_PORTRAIT_SRC,
+} from '../data/visualAssets';
+import {
   AdventurerParty,
+  ElementType,
   FactionStanding,
   GuildFacilities,
   SurveyRegionId,
@@ -34,6 +46,46 @@ import {
 import { getDismissSeveranceCost } from '../utils/gameLogic';
 import { ElementSymbol, PartyEmblem } from './AttributeIcon';
 import { SheetFrame } from './game/SheetFrame';
+
+function RolePortrait({
+  slot,
+  alt,
+  customSrc,
+  isHeroLeader = false,
+}: {
+  slot: ElementType;
+  alt: string;
+  customSrc?: string;
+  isHeroLeader?: boolean;
+}) {
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const src = customSrc ?? ROLE_PORTRAIT_SRC[slot];
+  const failed = failedSrc === src;
+  const borderClass = isHeroLeader
+    ? HERO_PORTRAIT_BORDER_CLASS
+    : ROLE_PORTRAIT_BORDER_CLASS[slot];
+
+  return (
+    <div
+      className={`relative h-[60px] w-[60px] shrink-0 overflow-hidden rounded-lg border bg-[#120d0a] ${borderClass}`}
+      title={isHeroLeader ? '勇者専用肖像' : ROLE_PORTRAIT_LABEL[slot]}
+    >
+      {!failed ? (
+        <img
+          src={src}
+          alt={alt}
+          referrerPolicy="no-referrer"
+          onError={() => setFailedSrc(src)}
+          className="h-full w-full object-cover object-top"
+        />
+      ) : (
+        <div className="flex h-full w-full items-center justify-center bg-[#1b140f]">
+          <ElementSymbol element={slot} size={22} showLabel={false} />
+        </div>
+      )}
+    </div>
+  );
+}
 
 interface PartyDetailModalProps {
   party: AdventurerParty | null;
@@ -46,6 +98,7 @@ interface PartyDetailModalProps {
   canDismiss: boolean;
   freeDismissPenalty: number;
   onDismiss: (partyId: string, freeFallback: boolean) => void;
+  onRenameMember?: (partyId: string, memberId: string, nextName: string) => void;
   onOpenFacilities?: () => void;
   canUpgradeFatigueFacility?: boolean;
   onClose: () => void;
@@ -59,11 +112,33 @@ export function PartyDetailModal({
   canDismiss,
   freeDismissPenalty,
   onDismiss,
+  onRenameMember,
   onOpenFacilities,
   canUpgradeFatigueFacility = false,
   onClose,
 }: PartyDetailModalProps) {
   const [confirmPartyId, setConfirmPartyId] = useState<string | null>(null);
+  const [editingMemberId, setEditingMemberId] = useState<string | null>(null);
+  const [nameDraft, setNameDraft] = useState<string>('');
+
+  const startRename = (memberId: string, currentName: string) => {
+    setEditingMemberId(memberId);
+    setNameDraft(currentName);
+  };
+
+  const cancelRename = () => {
+    setEditingMemberId(null);
+    setNameDraft('');
+  };
+
+  const commitRename = (partyId: string, memberId: string) => {
+    const trimmed = nameDraft.trim();
+    const clamped = [...trimmed].slice(0, MAX_MEMBER_NAME_LENGTH).join('');
+    if (clamped.length > 0 && onRenameMember) {
+      onRenameMember(partyId, memberId, clamped);
+    }
+    cancelRename();
+  };
 
   if (!party) return null;
 
@@ -458,9 +533,16 @@ export function PartyDetailModal({
           </div>
 
           <div className="desk-scroll flex snap-x snap-mandatory gap-3 overflow-x-auto pb-2">
-            {members.map((member) => {
+            {members.map((member, memberIdx) => {
               const gearPower = getMemberGearPower(member);
               const totalPower = getMemberCombatPower(member, party.level);
+              const isHeroLeader = Boolean(party.isHeroParty) && memberIdx === 0;
+              const heroGender = member.heroGender ?? 'male';
+              const customSrc = isHeroLeader
+                ? HERO_PORTRAIT_SRC[heroGender]
+                : undefined;
+              const isEditing = editingMemberId === member.id;
+              const draftLen = [...nameDraft.trim()].length;
 
               return (
                 <div
@@ -469,23 +551,101 @@ export function PartyDetailModal({
                 >
                   <div className="space-y-3">
                     <div className="border-b border-[#2e241c] pb-2.5">
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <p className="truncate text-[11px] font-medium text-amber-300/90">
-                            {member.roleTitle}
-                          </p>
-                          <h3 className="truncate font-display text-base font-bold text-[#f7efe4]">
-                            {member.name}
-                          </h3>
-                        </div>
-                        <div className="shrink-0 text-right font-mono-tabular">
-                          <p className="text-[10px] text-[#9e8c77]">総戦力</p>
-                          <p className="text-sm font-bold text-amber-300">
-                            {totalPower}
-                          </p>
+                      <div className="flex items-start gap-2.5">
+                        <RolePortrait
+                          slot={member.specialtySlot}
+                          customSrc={customSrc}
+                          isHeroLeader={isHeroLeader}
+                          alt={
+                            isHeroLeader
+                              ? `${member.name}（勇者・${heroGender === 'male' ? '男' : '女'}）`
+                              : `${member.name}（${ROLE_PORTRAIT_LABEL[member.specialtySlot]}）`
+                          }
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-start justify-between gap-1">
+                            <p className="truncate text-[10px] font-medium text-amber-300/90">
+                              {member.roleTitle}
+                            </p>
+                            {onRenameMember && !isEditing && (
+                              <button
+                                type="button"
+                                onClick={() => startRename(member.id, member.name)}
+                                title={`${member.name}の名前を変更（最大${MAX_MEMBER_NAME_LENGTH}文字）`}
+                                aria-label={`${member.name}の名前を変更`}
+                                className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded border border-[#4a3a2a] bg-[#140f0c] text-[#cbb89e] transition-colors hover:border-amber-400/70 hover:text-amber-200"
+                              >
+                                <Pencil size={10} aria-hidden="true" />
+                              </button>
+                            )}
+                          </div>
+                          {!isEditing && (
+                            <h3 className="truncate font-display text-sm font-bold leading-snug text-[#f7efe4]">
+                              {member.name}
+                            </h3>
+                          )}
+                          <div className="mt-1 flex items-baseline justify-between gap-1 font-mono-tabular">
+                            <span className="text-[10px] text-[#9e8c77]">総戦力</span>
+                            <span className="text-sm font-bold text-amber-300">
+                              {totalPower}
+                            </span>
+                          </div>
                         </div>
                       </div>
-                      <div className="mt-1.5 flex items-center justify-between text-[11px] font-mono-tabular text-[#bba993]">
+                      {isEditing && (
+                        <form
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            commitRename(party.id, member.id);
+                          }}
+                          className="mt-2 space-y-1.5 rounded-md border border-amber-500/45 bg-[#140f0c] p-2"
+                        >
+                          <div className="flex items-center justify-between text-[10px]">
+                            <span className="font-semibold text-amber-200">名前を変更</span>
+                            <span className="font-mono-tabular text-[#9e8c77]">
+                              {draftLen}/{MAX_MEMBER_NAME_LENGTH}文字
+                            </span>
+                          </div>
+                          <input
+                            type="text"
+                            value={nameDraft}
+                            maxLength={MAX_MEMBER_NAME_LENGTH}
+                            autoFocus
+                            onChange={(e) =>
+                              setNameDraft(
+                                [...e.target.value]
+                                  .slice(0, MAX_MEMBER_NAME_LENGTH)
+                                  .join('')
+                              )
+                            }
+                            onKeyDown={(e) => {
+                              if (e.key === 'Escape') cancelRename();
+                            }}
+                            aria-label="メンバーの新規名"
+                            placeholder={`1〜${MAX_MEMBER_NAME_LENGTH}文字`}
+                            className="w-full rounded border border-[#4a3a2a] bg-[#1e1712] px-2 py-1 text-xs text-[#f7efe4] placeholder-[#7a6856] focus:border-amber-400 focus:outline-none"
+                          />
+                          <div className="flex items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              onClick={cancelRename}
+                              className="inline-flex min-h-[26px] items-center gap-0.5 rounded border border-[#4a3a2a] bg-[#1c1510] px-2 text-[10px] font-medium text-[#cbb89e] hover:text-ink"
+                            >
+                              <X size={10} aria-hidden="true" />
+                              <span>取消</span>
+                            </button>
+                            <button
+                              type="submit"
+                              disabled={draftLen === 0}
+                              className="inline-flex min-h-[26px] items-center gap-0.5 rounded border border-amber-400/70 bg-amber-600/30 px-2 text-[10px] font-bold text-amber-100 hover:bg-amber-600/45 disabled:opacity-40"
+                            >
+                              <Check size={10} aria-hidden="true" />
+                              <span>変更</span>
+                            </button>
+                          </div>
+                        </form>
+                      )}
+                      <div className="mt-2 flex items-center justify-between text-[11px] font-mono-tabular text-[#bba993]">
                         <span>
                           基礎 {10 + party.level * 5 + member.basePower}
                         </span>

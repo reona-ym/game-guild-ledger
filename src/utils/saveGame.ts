@@ -31,10 +31,10 @@ export type ResumableGameState =
   | 'SUNRISE'
   | 'VICTORY';
 
-export const APP_SEMVER = '0.5.2';
+export const APP_SEMVER = '0.5.3';
 export const APP_VERSION = `V${APP_SEMVER}`;
-// 0.5.2 未満のセーブデータは「つづきから」無効（通常PT上限Lv.4・依頼差替仕様変更等のため）
-export const MIN_COMPATIBLE_SAVE_VERSION = '0.5.2';
+// 0.5.3 未満のセーブデータは「つづきから」無効（肖像・施設演出・BGM・UI更新のため）
+export const MIN_COMPATIBLE_SAVE_VERSION = '0.5.3';
 
 export interface SavedGameData {
   version: 1;

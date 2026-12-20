@@ -281,7 +281,13 @@ const MEMBER_FIRST_NAMES = [
   'ニコル',
 ];
 
+export const MAX_MEMBER_NAME_LENGTH = 10;
+
 const HERO_MEMBER_NAMES = ['ルーク（勇者候補）', 'アグネス', 'セドリック', 'ミリア'];
+const HERO_LEADER_NAME_BY_GENDER = {
+  male: 'ルーク（勇者候補）',
+  female: 'エルナ（勇者候補）',
+} as const;
 
 export function getGuildSupplyCost(townLevel: number): number {
   const tier = Math.max(1, Math.min(5, Math.floor(townLevel))) as 1 | 2 | 3 | 4 | 5;
@@ -429,9 +435,18 @@ export function createMembersForParty(
       };
     }
 
-    const name = isHeroParty
-      ? (HERO_MEMBER_NAMES[idx] ?? shuffledNames[idx % shuffledNames.length])
-      : shuffledNames[idx % shuffledNames.length];
+    const isHeroLeader = isHeroParty && idx === 0;
+    const heroGender: 'male' | 'female' | undefined = isHeroLeader
+      ? Math.random() < 0.5
+        ? 'male'
+        : 'female'
+      : undefined;
+
+    const name = isHeroLeader
+      ? HERO_LEADER_NAME_BY_GENDER[heroGender!]
+      : isHeroParty
+        ? (HERO_MEMBER_NAMES[idx] ?? shuffledNames[idx % shuffledNames.length])
+        : shuffledNames[idx % shuffledNames.length];
 
     return {
       id: `mem-${idx}-${Math.random().toString(36).slice(2, 7)}`,
@@ -439,6 +454,7 @@ export function createMembersForParty(
       roleTitle,
       basePower: (idx === 0 ? 4 : 2) + (isHeroParty ? 2 : 0),
       specialtySlot: preferredSlot,
+      ...(heroGender ? { heroGender } : {}),
       equipment,
     };
   });

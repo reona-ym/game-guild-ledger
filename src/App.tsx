@@ -10,6 +10,8 @@ import {
   HelpCircle,
   RotateCcw,
   ScrollText,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import { ElementSymbol } from './components/AttributeIcon';
@@ -252,6 +254,11 @@ export default function App() {
   const [scoutCandidates, setScoutCandidates] = useState<ScoutCandidate[]>([]);
   const [deskImgError, setDeskImgError] = useState<boolean>(false);
   const [heroImgError, setHeroImgError] = useState<boolean>(false);
+  const [isSoundMuted, setIsSoundMuted] = useState<boolean>(() => sound.isMuted());
+
+  useEffect(() => {
+    return sound.bindUnlock();
+  }, []);
 
   const anyModalOpen =
     isRecordsOpen ||
@@ -530,6 +537,52 @@ export default function App() {
     () => Boolean(activeBossInDesk || bossAssaultCommitted),
     [activeBossInDesk, bossAssaultCommitted]
   );
+
+  useEffect(() => {
+    const isBossContext =
+      (gameState === 'PLAYING' && bossAssaultCommitted) ||
+      (gameState === 'DISPATCH_ANIMATION' && Boolean(activeBossInDesk));
+    if (isBossContext) {
+      sound.setBgmTrack('boss');
+      return;
+    }
+    if (isSummaryFacilitiesOpen) {
+      sound.setBgmTrack('town');
+      return;
+    }
+    if (
+      gameState === 'TITLE_MENU' ||
+      gameState === 'ROUND_SUMMARY' ||
+      gameState === 'SUNRISE' ||
+      gameState === 'VICTORY' ||
+      gameState === 'GAME_OVER' ||
+      isRecordsOpen ||
+      activeArea === 'records'
+    ) {
+      sound.setBgmTrack('normal');
+      return;
+    }
+    if (activeArea === 'party' || isPartyDrawerOpen || Boolean(detailPartyId)) {
+      sound.setBgmTrack('party');
+      return;
+    }
+    if (activeArea === 'town' || isTownSheetOpen || Boolean(activeServiceFacility)) {
+      sound.setBgmTrack('town');
+      return;
+    }
+    sound.setBgmTrack('desk');
+  }, [
+    gameState,
+    activeArea,
+    bossAssaultCommitted,
+    activeBossInDesk,
+    isSummaryFacilitiesOpen,
+    isRecordsOpen,
+    isPartyDrawerOpen,
+    detailPartyId,
+    isTownSheetOpen,
+    activeServiceFacility,
+  ]);
 
   const tutorialTip = useMemo(() => {
     if (tutorialDismissed) return null;
@@ -1064,6 +1117,23 @@ export default function App() {
       ...prev,
     ]);
     sound.playLevelUp();
+  }
+
+  function renamePartyMember(partyId: string, memberId: string, nextName: string) {
+    const cleanName = [...nextName.trim()].slice(0, 10).join('');
+    if (!cleanName) return;
+    setParties((prev) =>
+      prev.map((p) => {
+        if (p.id !== partyId) return p;
+        return {
+          ...p,
+          members: p.members.map((m) =>
+            m.id === memberId ? { ...m, name: cleanName } : m
+          ),
+        };
+      })
+    );
+    sound.playPaperSelect();
   }
 
   function dismissParty(partyId: string, freeFallback = false) {
@@ -2321,34 +2391,58 @@ export default function App() {
             </span>
           </div>
 
-          {gameState !== 'TITLE_MENU' && (
-            <div className="flex shrink-0 items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setIsHelpOpen(true)}
-                className="inline-flex min-h-[44px] items-center gap-1 rounded-lg border border-[#4A3B2F] bg-[#221A14] px-2.5 text-xs font-medium text-[#E5D7C6] transition-colors hover:bg-[#2E231B] lg:hidden whitespace-nowrap shrink-0"
-              >
-                <HelpCircle size={14} aria-hidden="true" />
-                <span>遊び方</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setIsHelpOpen(true)}
-                className="hidden min-h-[38px] items-center gap-1.5 rounded-lg border border-[#4A3B2F] bg-[#221A14] px-3 text-xs font-medium text-[#E5D7C6] transition-colors hover:bg-[#2E231B] lg:inline-flex whitespace-nowrap shrink-0"
-              >
-                <HelpCircle size={14} aria-hidden="true" />
-                <span>手引き</span>
-              </button>
-              <button
-                type="button"
-                onClick={openRecords}
-                className="hidden min-h-[38px] items-center gap-1.5 rounded-lg border border-[#4A3B2F] bg-[#221A14] px-3 text-xs font-medium text-[#E5D7C6] transition-colors hover:bg-[#2E231B] lg:inline-flex whitespace-nowrap shrink-0"
-              >
-                <ScrollText size={14} className="text-amber-400" aria-hidden="true" />
-                <span>記録</span>
-              </button>
-            </div>
-          )}
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            <button
+              type="button"
+              onClick={() => setIsSoundMuted(sound.toggleMute())}
+              aria-pressed={isSoundMuted}
+              aria-label={isSoundMuted ? 'BGMと効果音をオンにする' : 'BGMと効果音をミュートにする'}
+              title={isSoundMuted ? 'サウンドON' : 'サウンドOFF（ミュート）'}
+              className={`inline-flex min-h-[40px] min-w-[40px] items-center justify-center gap-1 rounded-lg border px-2 text-xs font-medium transition-colors lg:min-h-[38px] lg:min-w-0 lg:px-2.5 whitespace-nowrap shrink-0 ${
+                isSoundMuted
+                  ? 'border-[#4A3B2F] bg-[#1b1410] text-[#9c8b78] hover:text-[#E5D7C6]'
+                  : 'border-amber-500/45 bg-amber-950/30 text-amber-200 hover:bg-amber-900/40'
+              }`}
+            >
+              {isSoundMuted ? (
+                <VolumeX size={15} aria-hidden="true" />
+              ) : (
+                <Volume2 size={15} aria-hidden="true" />
+              )}
+              <span className="hidden lg:inline">
+                {isSoundMuted ? '消音中' : '音ON'}
+              </span>
+            </button>
+
+            {gameState !== 'TITLE_MENU' && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setIsHelpOpen(true)}
+                  className="inline-flex min-h-[40px] items-center gap-1 rounded-lg border border-[#4A3B2F] bg-[#221A14] px-2.5 text-xs font-medium text-[#E5D7C6] transition-colors hover:bg-[#2E231B] lg:hidden whitespace-nowrap shrink-0"
+                >
+                  <HelpCircle size={14} aria-hidden="true" />
+                  <span>遊び方</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsHelpOpen(true)}
+                  className="hidden min-h-[38px] items-center gap-1.5 rounded-lg border border-[#4A3B2F] bg-[#221A14] px-3 text-xs font-medium text-[#E5D7C6] transition-colors hover:bg-[#2E231B] lg:inline-flex whitespace-nowrap shrink-0"
+                >
+                  <HelpCircle size={14} aria-hidden="true" />
+                  <span>手引き</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={openRecords}
+                  className="hidden min-h-[38px] items-center gap-1.5 rounded-lg border border-[#4A3B2F] bg-[#221A14] px-3 text-xs font-medium text-[#E5D7C6] transition-colors hover:bg-[#2E231B] lg:inline-flex whitespace-nowrap shrink-0"
+                >
+                  <ScrollText size={14} className="text-amber-400" aria-hidden="true" />
+                  <span>記録</span>
+                </button>
+              </>
+            )}
+          </div>
         </div>
       </header>
 
@@ -3327,6 +3421,7 @@ export default function App() {
         }
         freeDismissPenalty={FREE_DISMISS_REP_PENALTY}
         onDismiss={dismissParty}
+        onRenameMember={renamePartyMember}
         onOpenFacilities={openFacilitiesTab}
         canUpgradeFatigueFacility={canUpgradeFatigueFacility}
         onClose={() => setDetailPartyId(null)}

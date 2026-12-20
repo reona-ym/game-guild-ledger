@@ -21,8 +21,7 @@ export interface TownStageInfo {
   unlockNote: string;
 }
 
-export const DESK_TEXTURE_PATH =
-  '/src/assets/images/guild_desk_surface_1796436749584.jpg';
+export const DESK_TEXTURE_PATH = '/game-assets/bg_01.jpg';
 
 // Temporarily capped at 2 for balance tuning (planned to return to 3)
 export const MAX_QUESTS_PER_PARTY = 2;
@@ -97,7 +96,7 @@ export const TOWN_STAGES: TownStageInfo[] = [
     maxQuestDifficulty: 2,
     partyCap: 2,
     rankUpGoldBonus: 0,
-    imagePath: '/src/assets/images/village_stage_one_1796436751200.jpg',
+    imagePath: '/game-assets/bg_02.jpg',
     unlockNote: '★1〜★2の依頼が届く · 登録上限 2組',
   },
   {
@@ -109,7 +108,7 @@ export const TOWN_STAGES: TownStageInfo[] = [
     maxQuestDifficulty: 3,
     partyCap: 3,
     rankUpGoldBonus: 0,
-    imagePath: '/src/assets/images/village_stage_two_1796436749858.jpg',
+    imagePath: '/game-assets/bg_03.jpg',
     unlockNote: '★3の中級依頼・自動割り振りが解禁 · 発展+200 · 無料招待枠+1（上限3組）',
   },
   {
@@ -121,7 +120,7 @@ export const TOWN_STAGES: TownStageInfo[] = [
     maxQuestDifficulty: 4,
     partyCap: 3,
     rankUpGoldBonus: 180,
-    imagePath: '/src/assets/images/village_stage_two_1796436749858.jpg',
+    imagePath: '/game-assets/bg_03.jpg',
     unlockNote: '★4の上級依頼が解禁 · 発展+200 · 発展祝金 +180G（治安悪化時の負担増）',
   },
   {
@@ -133,7 +132,7 @@ export const TOWN_STAGES: TownStageInfo[] = [
     maxQuestDifficulty: 5,
     partyCap: 3,
     rankUpGoldBonus: 320,
-    imagePath: '/src/assets/images/village_stage_three_1796436750354.jpg',
+    imagePath: '/game-assets/bg_04.jpg',
     unlockNote: '★5の難関依頼が解禁 · 発展+200 · 発展祝金 +320G（登録上限 3組）',
   },
   {
@@ -145,7 +144,7 @@ export const TOWN_STAGES: TownStageInfo[] = [
     maxQuestDifficulty: 5,
     partyCap: 3,
     rankUpGoldBonus: 550,
-    imagePath: '/src/assets/images/village_stage_three_1796436750354.jpg',
+    imagePath: '/game-assets/bg_04.jpg',
     unlockNote: '街の発展目標達成 · 発展+200 · 発展祝金 +550G（登録上限 3組）',
   },
 ];

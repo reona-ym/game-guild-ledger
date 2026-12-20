@@ -56,6 +56,7 @@ export interface PartyMember {
   roleTitle: string;
   basePower: number;
   specialtySlot: EquipmentSlot;
+  heroGender?: 'male' | 'female';
   equipment: Partial<Record<EquipmentSlot, EquipmentItem>>;
 }
 

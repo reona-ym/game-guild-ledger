@@ -2,14 +2,10 @@ import { useEffect, useState } from 'react';
 import {
   Award,
   Coins,
-  Hammer,
   Handshake,
   Lock,
   Package,
-  Shield,
-  ShoppingBag,
   Sparkles,
-  Swords,
 } from 'lucide-react';
 import {
   buildGuildSupplyItem,
@@ -34,6 +30,7 @@ import {
   GuildFacilities,
 } from '../../types/game';
 import { ElementSymbol, PartyEmblem } from '../AttributeIcon';
+import { FacilityThumbnail } from './FacilityThumbnail';
 import { GameButton } from './GameButton';
 import { SheetFrame } from './SheetFrame';
 
@@ -123,16 +120,7 @@ export function FacilityServiceModal({
   const meta = FACILITY_META[facilityId];
   const lv = facilities[facilityId] ?? 0;
 
-  const icon =
-    facilityId === 'smithy' ? (
-      <Hammer size={18} className="shrink-0 text-amber-400" aria-hidden="true" />
-    ) : facilityId === 'armory' ? (
-      <Shield size={18} className="shrink-0 text-sky-400" aria-hidden="true" />
-    ) : facilityId === 'training' ? (
-      <Swords size={18} className="shrink-0 text-emerald-400" aria-hidden="true" />
-    ) : (
-      <ShoppingBag size={18} className="shrink-0 text-amber-300" aria-hidden="true" />
-    );
+  const icon = <FacilityThumbnail facilityId={facilityId} size={40} />;
 
   const renderFactionHeader = (factionId: 'merchants' | 'lords' | 'explorers') => {
     const fMeta = FACTION_META[factionId];

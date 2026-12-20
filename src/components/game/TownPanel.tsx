@@ -50,6 +50,7 @@ import {
   getTownStage,
 } from '../../utils/gameLogic';
 import { ElementSymbol } from '../AttributeIcon';
+import { FacilityThumbnail } from './FacilityThumbnail';
 import { GameButton } from './GameButton';
 import { Panel } from './Panel';
 import { StageListSheet } from './StageListSheet';
@@ -137,39 +138,44 @@ export function FacilitiesList({
                   : 'border-[#352920] bg-[#1b140f]'
               }`}
             >
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-xs font-bold text-ink">{meta.name}</span>
-                  {isFatigueHighlight && (
-                    <span className="rounded border border-amber-400/50 bg-amber-500/15 px-1.5 py-px text-[9px] font-bold text-amber-200">
-                      疲労対策可
+              <div className="flex items-start gap-2.5">
+                <FacilityThumbnail facilityId={id} size={52} className="mt-0.5" />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-xs font-bold text-ink">{meta.name}</span>
+                      {isFatigueHighlight && (
+                        <span className="rounded border border-amber-400/50 bg-amber-500/15 px-1.5 py-px text-[9px] font-bold text-amber-200">
+                          疲労対策可
+                        </span>
+                      )}
+                    </div>
+                    <span className="shrink-0 font-mono-tabular text-[11px] font-semibold text-amber-300">
+                      Lv.{lv}/{MAX_FACILITY_LEVEL}
                     </span>
+                  </div>
+                  <p className="mt-0.5 text-[10px] leading-snug text-[#9e8c77]">
+                    {meta.shortDesc}
+                  </p>
+                  {linkedFactionId && linkedTier && (
+                    <p className="mt-0.5 font-mono-tabular text-[10px] text-[#c8b9a6]">
+                      担当：{FACTION_META[linkedFactionId].name}（
+                      <span
+                        className={
+                          linkedTier.tone === 'high'
+                            ? 'text-emerald-300'
+                            : linkedTier.tone === 'low'
+                              ? 'text-rose-300'
+                              : 'text-amber-300'
+                        }
+                      >
+                        {linkedTier.label} {linkedFactionStanding}
+                      </span>
+                      ）
+                    </p>
                   )}
                 </div>
-                <span className="font-mono-tabular text-[11px] font-semibold text-amber-300">
-                  Lv.{lv}/{MAX_FACILITY_LEVEL}
-                </span>
               </div>
-              <p className="mt-0.5 text-[10px] leading-snug text-[#9e8c77]">
-                {meta.shortDesc}
-              </p>
-              {linkedFactionId && linkedTier && (
-                <p className="mt-0.5 font-mono-tabular text-[10px] text-[#c8b9a6]">
-                  担当：{FACTION_META[linkedFactionId].name}（
-                  <span
-                    className={
-                      linkedTier.tone === 'high'
-                        ? 'text-emerald-300'
-                        : linkedTier.tone === 'low'
-                          ? 'text-rose-300'
-                          : 'text-amber-300'
-                    }
-                  >
-                    {linkedTier.label} {linkedFactionStanding}
-                  </span>
-                  ）
-                </p>
-              )}
               <p className="mt-1 text-[10px] font-medium text-emerald-300">
                 現在：{meta.effectByLevel[lv]}
               </p>
