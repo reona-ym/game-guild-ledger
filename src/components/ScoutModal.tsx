@@ -1,4 +1,5 @@
 import { AlertTriangle, RefreshCw, Ticket, UserPlus, Users } from 'lucide-react';
+import { getPartyEquipmentBonus } from '../data/equipmentData';
 import { ELEMENT_INFO } from '../data/guildData';
 import { ScoutCandidate } from '../types/game';
 import { getReputationRank } from '../utils/gameLogic';
@@ -138,7 +139,7 @@ export function ScoutModal({
                       </span>
                       <span>·</span>
                       <span className="font-mono-tabular">
-                        待機 {p.maxPatienceDays}日
+                        満足 {p.satisfaction ?? 70} · 士気 {p.morale ?? 68} · 絆 {p.bondLevel ?? 15}
                       </span>
                       <span>·</span>
                       <span
@@ -156,6 +157,17 @@ export function ScoutModal({
                       <p className="text-[#C7B7A3]">
                         構成: {p.membersNote}（{ELEMENT_INFO[p.element].specialty}）
                       </p>
+                      {(() => {
+                        const gearSummary = getPartyEquipmentBonus(p);
+                        return (
+                          <p className="font-mono-tabular text-[11px] text-[#bba993]">
+                            初期装備戦力計 {gearSummary.totalGearPower}
+                            {gearSummary.keepsakeCount > 0
+                              ? ` · 思い出の品 ${gearSummary.keepsakeCount}点所持（更新不可）`
+                              : ''}
+                          </p>
+                        );
+                      })()}
                       <p className="leading-relaxed text-[#A89681]">
                         {p.backstory}
                       </p>

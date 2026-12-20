@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Crown, Flag, Flame, Repeat, Swords } from 'lucide-react';
+import { AlertTriangle, Crown, Flag, Flame, Repeat, Shield, Swords } from 'lucide-react';
 import { Quest } from '../types/game';
 import { DifficultyStars, ElementSymbol } from './AttributeIcon';
 
@@ -84,7 +84,7 @@ export function QuestFanDeck({
   return (
     <div
       ref={containerRef}
-      className="relative flex w-full justify-center overflow-visible pt-1 pb-2 sm:pt-2 sm:pb-3"
+      className="relative isolate z-0 flex w-full justify-center overflow-visible pt-1 pb-2 sm:pt-2 sm:pb-3"
     >
       <div
         role="listbox"
@@ -182,7 +182,7 @@ export function QuestFanDeck({
                 height: `${cardHeight}px`,
                 left: 0,
                 top: 0,
-                zIndex: isSelected ? 40 : 10 + index,
+                zIndex: isSelected ? 20 : 1 + index,
                 transform: `translate3d(${xPx}px, ${yPx.toFixed(1)}px, 0) rotate(${angle.toFixed(2)}deg)`,
                 transformOrigin: '50% 90%',
               }}
@@ -236,7 +236,7 @@ export function QuestFanDeck({
                     <Repeat
                       size={isWide ? 15 : 13}
                       className={isSelected ? 'text-sky-700' : 'text-sky-200'}
-                      aria-label="連日再掲依頼"
+                      aria-label="連週再掲依頼"
                     />
                   )}
                   {isPatron && (
@@ -326,12 +326,12 @@ export function QuestFanDeck({
                     >
                       {q.isBoss
                         ? isBossRaidActive
-                          ? `襲撃${bossRaidDay}日目`
+                          ? `襲撃${bossRaidDay}週目`
                           : 'ボス接近'
                         : q.isScenario
                           ? '必須'
                           : isEscalatedTrouble
-                            ? `悪化${q.boardDaysStayed ?? 2}日`
+                            ? `悪化${q.boardDaysStayed ?? 2}週`
                             : isDay1Trouble
                               ? '厄介+5%'
                               : isRecurring
@@ -382,7 +382,19 @@ export function QuestFanDeck({
                     >
                       +{q.rewardGold}G
                     </span>
-                    <span className="hidden sm:inline">+{q.rewardProsperity}</span>
+                    {q.rewardEquipment ? (
+                      <span
+                        title={`追加報酬: ${q.rewardEquipment.name}（戦力+${q.rewardEquipment.power}）`}
+                        className={`inline-flex items-center gap-0.5 font-semibold ${
+                          isSelected ? 'text-emerald-800' : 'text-emerald-300'
+                        }`}
+                      >
+                        <Shield size={10} aria-hidden="true" />
+                        <span className="hidden sm:inline">装備</span>
+                      </span>
+                    ) : (
+                      <span className="hidden sm:inline">+{q.rewardProsperity}</span>
+                    )}
                   </div>
                 </div>
               )}

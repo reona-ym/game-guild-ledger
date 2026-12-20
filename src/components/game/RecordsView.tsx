@@ -10,6 +10,7 @@ import {
   UserPlus,
 } from 'lucide-react';
 import { MAX_QUESTS_PER_PARTY } from '../../data/guildData';
+import { getSatisfactionMeta } from '../../data/sevenAxesData';
 import { AdventurerParty, ChronicleEntry, Quest } from '../../types/game';
 import {
   evaluateSynthesizedQuests,
@@ -64,7 +65,7 @@ export function RecordsView({
   return (
     <div className={`space-y-3 ${className}`}>
       <Panel
-        title={`評判と治安 · ${day}日目`}
+        title={`評判と治安 · 第${day}週`}
         icon={<Award size={15} className="text-amber-400" aria-hidden="true" />}
         actions={<InfoHint onOpenHelp={onOpenHelp} label="詳細" />}
       >
@@ -99,15 +100,15 @@ export function RecordsView({
             <div className="space-y-0.5">
               {threatStage.dailyRepPenalty > 0 && (
                 <p>
-                  脅威 {threat}%：毎晩 評判 -{threatStage.dailyRepPenalty}
+                  脅威 {threat}%：毎週末 評判 -{threatStage.dailyRepPenalty}
                   {threatStage.dailyUpkeepGold > 0
-                    ? ` · 警備 ${threatStage.dailyUpkeepGold}G/日`
+                    ? ` · 警備 ${threatStage.dailyUpkeepGold}G/週`
                     : ''}
                 </p>
               )}
               {repPenaltyGold > 0 && (
                 <p className="text-rose-200">
-                  低評判：毎晩 {repPenaltyGold}G 徴収（支払不能で破産）
+                  低評判：毎週末 {repPenaltyGold}G 徴収（支払不能で破産）
                 </p>
               )}
               {effectivePenaltyLevel > townLevel && (
@@ -132,6 +133,9 @@ export function RecordsView({
         <ul className="space-y-1.5 text-xs">
           {parties.map((party) => {
             const short = reputation < party.requiredReputation;
+            const satMeta = getSatisfactionMeta(party.satisfaction ?? 70);
+            const satRisk = satMeta.departureChancePct > 0;
+            const hasRisk = short || satRisk;
             return (
               <li key={party.id}>
                 <button
@@ -144,12 +148,21 @@ export function RecordsView({
                   </span>
                   <span
                     className={`inline-flex shrink-0 items-center gap-1 font-mono-tabular font-semibold ${
-                      short ? 'text-orange-300' : 'text-emerald-300'
+                      satMeta.tone === 'danger'
+                        ? 'text-rose-400'
+                        : hasRisk
+                          ? 'text-orange-300'
+                          : 'text-emerald-300'
                     }`}
                   >
-                    {short && <AlertTriangle size={11} aria-hidden="true" />}
+                    {hasRisk && <AlertTriangle size={11} aria-hidden="true" />}
                     <span>
-                      要求 {party.requiredReputation} · {short ? '離脱恐れ' : '満足'}
+                      評判 {party.requiredReputation} · 満足 {party.satisfaction ?? 70}
+                      {satRisk
+                        ? `（離脱${satMeta.departureChancePct}%）`
+                        : short
+                          ? '（評判不足）'
+                          : ''}
                     </span>
                   </span>
                 </button>
@@ -160,7 +173,7 @@ export function RecordsView({
       </Panel>
 
       <Panel
-        title="本日の派遣予定"
+        title="今週の派遣予定"
         icon={<ScrollText size={15} className="text-amber-400" aria-hidden="true" />}
       >
         {assignedEntries.length === 0 ? (
@@ -182,7 +195,7 @@ export function RecordsView({
                       {party.name}（{quests.length}/{MAX_QUESTS_PER_PARTY}枚）
                     </span>
                     <span className="font-mono-tabular text-amber-300">
-                      ★{evalResult.combinedDifficulty} · {evalResult.totalDays}日 · 成功
+                      ★{evalResult.combinedDifficulty} · {evalResult.totalDays}週 · 成功
                       {evalResult.successRate}%
                     </span>
                   </button>
@@ -207,7 +220,7 @@ export function RecordsView({
                 className="border-b border-[#2d231b] pb-1.5 last:border-none last:pb-0"
               >
                 <span className="font-mono-tabular text-[10px] text-[#9e8c77]">
-                  {entry.day}日目 ·{' '}
+                  第{entry.day}週 ·{' '}
                 </span>
                 <span className="text-[#e5d8c7]">{entry.message}</span>
               </li>

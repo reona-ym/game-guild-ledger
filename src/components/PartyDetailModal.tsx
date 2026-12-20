@@ -1,11 +1,36 @@
 import { useState } from 'react';
-import { Award, Clock, Coins, Compass, UserMinus, Users } from 'lucide-react';
+import {
+  Award,
+  Compass,
+  Hammer,
+  Lock,
+  Shield,
+  Sparkles,
+  UserMinus,
+} from 'lucide-react';
+import {
+  EQUIPMENT_SLOT_META,
+  EQUIPMENT_SLOT_ORDER,
+  getMemberCombatPower,
+  getMemberGearPower,
+  getPartyEquipmentBonus,
+} from '../data/equipmentData';
 import {
   ELEMENT_INFO,
   getGrowthMultiplierForMembers,
   getMaxLevelForParty,
 } from '../data/guildData';
-import { AdventurerParty } from '../types/game';
+import {
+  OVERWORK_FATIGUE_THRESHOLD,
+  SURVEY_REGION_META,
+  getPartyConditionModifiers,
+} from '../data/sevenAxesData';
+import {
+  AdventurerParty,
+  FactionStanding,
+  GuildFacilities,
+  SurveyRegionId,
+} from '../types/game';
 import { getDismissSeveranceCost } from '../utils/gameLogic';
 import { ElementSymbol, PartyEmblem } from './AttributeIcon';
 import { SheetFrame } from './game/SheetFrame';
@@ -14,9 +39,15 @@ interface PartyDetailModalProps {
   party: AdventurerParty | null;
   currentReputation: number;
   gold: number;
+  townLevel: number;
+  facilities?: GuildFacilities;
+  factions?: FactionStanding;
+  surveyRegionId?: SurveyRegionId | null;
   canDismiss: boolean;
   freeDismissPenalty: number;
   onDismiss: (partyId: string, freeFallback: boolean) => void;
+  onOpenFacilities?: () => void;
+  canUpgradeFatigueFacility?: boolean;
   onClose: () => void;
 }
 
@@ -24,9 +55,12 @@ export function PartyDetailModal({
   party,
   currentReputation,
   gold,
+  surveyRegionId = null,
   canDismiss,
   freeDismissPenalty,
   onDismiss,
+  onOpenFacilities,
+  canUpgradeFatigueFacility = false,
   onClose,
 }: PartyDetailModalProps) {
   const [confirmPartyId, setConfirmPartyId] = useState<string | null>(null);
@@ -44,9 +78,13 @@ export function PartyDetailModal({
   const severanceCost = getDismissSeveranceCost(party);
   const canPaySeverance = gold >= severanceCost;
   const isConfirming = confirmPartyId === party.id;
+  const partyGearBonus = getPartyEquipmentBonus(party);
+  const condMods = getPartyConditionModifiers(party);
+  const members = party.members ?? [];
+  const isOnMission = party.condition === 'on_mission';
 
   const footer =
-    party.condition === 'on_mission' ? (
+    isOnMission ? (
       <p className="text-xs text-[#8e7d6a]">
         ※ 遠征中のため契約解除できません。帰還後に見直せます。
       </p>
@@ -118,7 +156,7 @@ export function PartyDetailModal({
         setConfirmPartyId(null);
         onClose();
       }}
-      size="lg"
+      size="2xl"
       zClassName="z-[70]"
       titleId="party-detail-title"
       headerContent={
@@ -165,20 +203,198 @@ export function PartyDetailModal({
             </p>
           </div>
           <div>
-            <p className="text-[#9e8c77]">現在の状態</p>
-            <p className="mt-1 text-sm font-semibold text-[#f5efe6]">
-              {party.condition === 'on_mission' && party.activeMission
-                ? `遠征中（あと${party.activeMission.daysRemaining}日）`
-                : party.condition === 'injured'
-                  ? `療養中（あと${party.recoveryDays}日）`
-                  : repShort
-                    ? '評判不足で不満'
-                    : '待機中'}
+            <p className="text-[#9e8c77]">装備補正 / 状態</p>
+            <p className="mt-1 font-mono-tabular text-sm font-semibold text-[#f5efe6]">
+              {partyGearBonus.successBonusPct > 0
+                ? `成功率 +${partyGearBonus.successBonusPct}%`
+                : '装備補正 +0%'}
+              {' · '}
+              <span className="font-sans font-normal text-[#cfc0ae]">
+                {isOnMission && party.activeMission
+                  ? `遠征中（あと${party.activeMission.daysRemaining}週）`
+                  : party.condition === 'injured'
+                    ? `療養中（あと${party.recoveryDays}週）`
+                    : surveyRegionId
+                      ? `開拓予定（${SURVEY_REGION_META[surveyRegionId].name}）`
+                      : repShort
+                        ? '評判不足'
+                        : '待機中'}
+              </span>
             </p>
           </div>
         </div>
 
-        <div className="space-y-2 rounded-lg border border-[#3a2e24] bg-[#19130f] p-4">
+        {/* Axis 7: Fatigue, Morale & Bond */}
+        <div className="space-y-2.5 rounded-lg border border-[#3a2e24] bg-[#19130f] p-3.5 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-semibold text-[#e8dbc9]">
+              部隊コンディション・絆（状態管理）
+            </span>
+            <span className="font-mono-tabular text-[11px] text-[#bba993]">
+              成功率補正{' '}
+              <strong
+                className={
+                  condMods.netSuccessModifierPct >= 0
+                    ? 'text-emerald-300'
+                    : 'text-orange-300'
+                }
+              >
+                {condMods.netSuccessModifierPct >= 0
+                  ? `+${condMods.netSuccessModifierPct}%`
+                  : `${condMods.netSuccessModifierPct}%`}
+              </strong>
+              {' · '}経験値{' '}
+              <strong className="text-amber-300">
+                {condMods.expMultiplier.toFixed(2)}x
+              </strong>
+            </span>
+          </div>
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="space-y-1 rounded border border-[#2d231b] bg-[#140f0c] p-2.5">
+              <div className="flex items-center justify-between font-mono-tabular">
+                <span className="text-[#bba993]">満足度</span>
+                <span
+                  className={
+                    condMods.satisfactionTone === 'danger'
+                      ? 'font-bold text-rose-400'
+                      : condMods.satisfactionTone === 'warn'
+                        ? 'font-semibold text-orange-300'
+                        : condMods.satisfactionTone === 'high'
+                          ? 'font-bold text-emerald-300'
+                          : 'text-[#e8dbc9]'
+                  }
+                >
+                  {condMods.satisfaction}（{condMods.satisfactionLabel}）
+                </span>
+              </div>
+              <div className="gauge-track h-1.5 w-full">
+                <div
+                  className={`h-full ${
+                    condMods.satisfactionTone === 'danger'
+                      ? 'bg-rose-500'
+                      : condMods.satisfactionTone === 'warn'
+                        ? 'bg-orange-400'
+                        : condMods.satisfactionTone === 'high'
+                          ? 'bg-emerald-500'
+                          : 'bg-amber-400'
+                  }`}
+                  style={{ width: `${condMods.satisfaction}%` }}
+                />
+              </div>
+              <p
+                className={`text-[10px] ${
+                  condMods.departureChancePct > 0
+                    ? 'font-semibold text-rose-300'
+                    : 'text-[#8e7d6a]'
+                }`}
+              >
+                {condMods.departureChancePct > 0
+                  ? `今週の離脱確率 ${condMods.departureChancePct}%（0で確定）`
+                  : '格上依頼・装備購入で上昇 / Lv.5以上は★5で維持 / 格下で低下'}
+              </p>
+            </div>
+
+            <div className="space-y-1 rounded border border-[#2d231b] bg-[#140f0c] p-2.5">
+              <div className="flex items-center justify-between font-mono-tabular">
+                <span className="text-[#bba993]">疲労</span>
+                <span
+                  className={
+                    condMods.fatigue >= OVERWORK_FATIGUE_THRESHOLD
+                      ? 'font-bold text-rose-400'
+                      : condMods.fatigue >= 60
+                        ? 'font-semibold text-orange-300'
+                        : 'text-emerald-300'
+                  }
+                >
+                  {condMods.fatigue}%（{condMods.fatigueStatusLabel}）
+                </span>
+              </div>
+              <div className="gauge-track h-1.5 w-full">
+                <div
+                  className={`h-full ${
+                    condMods.fatigue >= OVERWORK_FATIGUE_THRESHOLD
+                      ? 'bg-rose-500'
+                      : condMods.fatigue >= 60
+                        ? 'bg-orange-400'
+                        : 'bg-emerald-500'
+                  }`}
+                  style={{ width: `${condMods.fatigue}%` }}
+                />
+              </div>
+              <p className="text-[10px] text-[#8e7d6a]">
+                {condMods.fatiguePenaltyPct > 0
+                  ? `成功率 -${condMods.fatiguePenaltyPct}%${condMods.extraInjuryDays > 0 ? ' · 負傷時+1週' : ''}`
+                  : '休養（未派遣）で自然回復'}
+              </p>
+              {condMods.fatigue >= OVERWORK_FATIGUE_THRESHOLD &&
+                canUpgradeFatigueFacility &&
+                onOpenFacilities && (
+                  <button
+                    type="button"
+                    onClick={onOpenFacilities}
+                    className="mt-1 inline-flex min-h-[28px] w-full items-center justify-center rounded border border-amber-400/60 bg-amber-600/20 px-2 text-[10px] font-bold text-amber-200 hover:bg-amber-600/35"
+                  >
+                    救護室・酒場・温泉を強化 →
+                  </button>
+                )}
+            </div>
+
+            <div className="space-y-1 rounded border border-[#2d231b] bg-[#140f0c] p-2.5">
+              <div className="flex items-center justify-between font-mono-tabular">
+                <span className="text-[#bba993]">士気</span>
+                <span
+                  className={
+                    condMods.morale >= 80
+                      ? 'font-bold text-amber-300'
+                      : condMods.morale <= 25
+                        ? 'font-semibold text-rose-400'
+                        : 'text-emerald-300'
+                  }
+                >
+                  {condMods.morale}（{condMods.moraleStatusLabel}）
+                </span>
+              </div>
+              <div className="gauge-track h-1.5 w-full">
+                <div
+                  className="h-full bg-amber-400"
+                  style={{ width: `${condMods.morale}%` }}
+                />
+              </div>
+              <p className="text-[10px] text-[#8e7d6a]">
+                {condMods.moraleBonusPct >= 0
+                  ? `成功率 +${condMods.moraleBonusPct}%`
+                  : `成功率 ${condMods.moraleBonusPct}%`}
+              </p>
+            </div>
+
+            <div className="space-y-1 rounded border border-[#2d231b] bg-[#140f0c] p-2.5">
+              <div className="flex items-center justify-between font-mono-tabular">
+                <span className="text-[#bba993]">メンバー間の絆</span>
+                <span className="font-bold text-sky-300">
+                  {condMods.bondLevel}（段階{condMods.bondRank}）
+                </span>
+              </div>
+              <div className="gauge-track h-1.5 w-full">
+                <div
+                  className="h-full bg-sky-400"
+                  style={{ width: `${condMods.bondLevel}%` }}
+                />
+              </div>
+              <p className="text-[10px] text-[#8e7d6a]">
+                連携 +{condMods.bondBonusPct}% ·{' '}
+                {condMods.dissatisfactionMitigationPct > 0 ? (
+                  <span className="text-sky-300">
+                    格下不満 -{condMods.dissatisfactionMitigationPct}%
+                  </span>
+                ) : (
+                  '段階1(絆20)で格下不満-15%'
+                )}
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div className="space-y-2 rounded-lg border border-[#3a2e24] bg-[#19130f] p-3.5">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <span className="inline-flex items-center gap-1.5 font-semibold text-[#e8dbc9]">
               <Compass size={14} className="text-amber-400" aria-hidden="true" />
@@ -189,65 +405,194 @@ export function PartyDetailModal({
           <p className="text-xs leading-relaxed text-[#cfc0ae]">
             {elementMeta.specialty}。{party.trait}。
           </p>
-        </div>
-
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div className="space-y-1 rounded-lg border border-[#3a2e24] bg-[#19130f] p-3.5">
-            <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#e8dbc9]">
-              <Users size={14} className="text-amber-400" aria-hidden="true" />
-              <span>構成メンバー</span>
-            </p>
-            <p className="text-xs leading-relaxed text-[#cfc0ae]">
-              {party.membersNote}
-            </p>
-          </div>
-          <div className="space-y-1 rounded-lg border border-[#3a2e24] bg-[#19130f] p-3.5">
-            <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#e8dbc9]">
-              <Coins size={14} className="text-amber-400" aria-hidden="true" />
-              <span>暮らしの余裕（待機限界）</span>
-            </p>
-            <p className="text-xs leading-relaxed text-[#cfc0ae]">
-              仕事をせずともあと{' '}
-              <strong
-                className={
-                  party.patienceDays <= 1 ? 'text-rose-400' : 'text-amber-300'
-                }
-              >
-                {party.patienceDays}日
-              </strong>{' '}
-              は暮らせる（最大 {party.maxPatienceDays}日）
-            </p>
+          <div className="space-y-1 pt-1">
+            <div className="flex items-center justify-between text-[11px]">
+              <span className="inline-flex items-center gap-1 text-[#d8cbb9]">
+                <Award size={12} className="text-amber-400" aria-hidden="true" />
+                <span>次のレベルまでの経験値</span>
+              </span>
+              <span className="font-mono-tabular text-[#bba993]">
+                {isAtMaxLv
+                  ? '最大レベル到達（MAX）'
+                  : `${party.exp} / ${party.nextExp} EXP`}
+              </span>
+            </div>
+            <div className="gauge-track h-1.5 w-full">
+              <div className="h-full bg-amber-500" style={{ width: `${expPct}%` }} />
+            </div>
           </div>
         </div>
 
-        <div className="space-y-1.5">
-          <div className="flex items-center justify-between text-xs">
-            <span className="inline-flex items-center gap-1.5 text-[#d8cbb9]">
-              <Award size={14} className="text-amber-400" aria-hidden="true" />
-              <span>次のレベルまでの経験値</span>
+        {/* Equipment acquisition shortcut (consolidated into Facilities) */}
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#3a2e24] bg-[#18120e] px-3.5 py-2.5 text-xs">
+          <div className="space-y-0.5">
+            <p className="font-semibold text-[#e8dbc9]">
+              装備の購入・更新は「施設」タブから行います
+            </p>
+            <p className="text-[11px] text-[#9e8c77]">
+              武器・装飾は「鍛冶工房」、防具は「板金工房」で商業組合の信用に応じて解放されます。
+            </p>
+          </div>
+          {onOpenFacilities && (
+            <button
+              type="button"
+              onClick={onOpenFacilities}
+              className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-md border border-amber-400/65 bg-amber-600/20 px-3 text-xs font-bold text-amber-100 hover:bg-amber-600/35"
+            >
+              <Hammer size={13} aria-hidden="true" />
+              <span>施設を開く →</span>
+            </button>
+          )}
+        </div>
+
+        {/* Horizontally Scrollable Vertical Member Status & Equipment Cards (read-only) */}
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <span className="inline-flex items-center gap-1.5 font-semibold text-[#e8dbc9]">
+              <Shield size={14} className="text-amber-400" aria-hidden="true" />
+              <span>メンバー別ステータス・装備一覧（横スクロール）</span>
             </span>
-            <span className="font-mono-tabular text-[#bba993]">
-              {isAtMaxLv ? '最大レベル到達（MAX）' : `${party.exp} / ${party.nextExp} EXP`}
+            <span className="font-mono-tabular text-[11px] text-[#9e8c77]">
+              {members.length}名 · 平均装備戦力 {partyGearBonus.avgGearPower}
             </span>
           </div>
-          <div className="gauge-track h-2 w-full">
-            <div className="h-full bg-amber-500" style={{ width: `${expPct}%` }} />
+
+          <div className="desk-scroll flex snap-x snap-mandatory gap-3 overflow-x-auto pb-2">
+            {members.map((member) => {
+              const gearPower = getMemberGearPower(member);
+              const totalPower = getMemberCombatPower(member, party.level);
+
+              return (
+                <div
+                  key={member.id}
+                  className="flex w-[240px] shrink-0 snap-start flex-col justify-between rounded-xl border border-[#3d3025] bg-[#19130f] p-3.5 shadow-md"
+                >
+                  <div className="space-y-3">
+                    <div className="border-b border-[#2e241c] pb-2.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="truncate text-[11px] font-medium text-amber-300/90">
+                            {member.roleTitle}
+                          </p>
+                          <h3 className="truncate font-display text-base font-bold text-[#f7efe4]">
+                            {member.name}
+                          </h3>
+                        </div>
+                        <div className="shrink-0 text-right font-mono-tabular">
+                          <p className="text-[10px] text-[#9e8c77]">総戦力</p>
+                          <p className="text-sm font-bold text-amber-300">
+                            {totalPower}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="mt-1.5 flex items-center justify-between text-[11px] font-mono-tabular text-[#bba993]">
+                        <span>
+                          基礎 {10 + party.level * 5 + member.basePower}
+                        </span>
+                        <span className="text-emerald-300">
+                          装備 +{gearPower}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      {EQUIPMENT_SLOT_ORDER.map((slot) => {
+                        const slotMeta = EQUIPMENT_SLOT_META[slot];
+                        const item = member.equipment[slot];
+                        const isKeepsake = Boolean(item?.isKeepsake);
+
+                        return (
+                          <div
+                            key={slot}
+                            title={item?.flavor ?? `${slotMeta.slotLabel}（${slotMeta.attributeLabel}）`}
+                            className={`w-full rounded-md border px-2.5 py-2 text-left ${
+                              isKeepsake
+                                ? 'border-rose-500/45 bg-rose-950/20'
+                                : 'border-[#2d231b] bg-[#140f0c]'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-1 text-[10px]">
+                              <span className="inline-flex items-center gap-1 font-semibold text-[#cbb9a4]">
+                                <ElementSymbol
+                                  element={slot}
+                                  size={11}
+                                  showLabel={false}
+                                />
+                                <span>
+                                  {slotMeta.slotLabel}（{slotMeta.attributeLabel}）
+                                </span>
+                              </span>
+                              {item ? (
+                                <span
+                                  className={`font-mono-tabular font-bold ${
+                                    isKeepsake
+                                      ? 'text-rose-200'
+                                      : 'text-emerald-300'
+                                  }`}
+                                >
+                                  +{item.power}
+                                </span>
+                              ) : (
+                                <span className="font-mono-tabular text-[#6f5e4d]">
+                                  —
+                                </span>
+                              )}
+                            </div>
+
+                            {item ? (
+                              <div className="mt-1 space-y-0.5">
+                                <div className="flex items-center gap-1">
+                                  {isKeepsake && (
+                                    <Lock
+                                      size={10}
+                                      className="shrink-0 text-rose-300"
+                                      aria-hidden="true"
+                                    />
+                                  )}
+                                  {!isKeepsake && item.source === 'guild' && (
+                                    <Sparkles
+                                      size={10}
+                                      className="shrink-0 text-amber-300"
+                                      aria-hidden="true"
+                                    />
+                                  )}
+                                  <p
+                                    className={`truncate text-xs font-medium ${
+                                      isKeepsake
+                                        ? 'text-rose-100'
+                                        : 'text-[#f0e6d8]'
+                                    }`}
+                                  >
+                                    {item.name}
+                                  </p>
+                                </div>
+                                {isKeepsake && (
+                                  <p className="text-[10px] font-semibold text-rose-300">
+                                    思い出の品 · 更新不可
+                                  </p>
+                                )}
+                              </div>
+                            ) : (
+                              <p className="mt-1 text-[11px] text-[#6f5e4d]">
+                                未装備
+                              </p>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </div>
 
-        <div className="space-y-1.5 rounded-lg border border-[#3a2e24] bg-[#1a1410] p-4">
-          <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-300">
-            <Clock size={14} aria-hidden="true" />
-            <span>ギルド登録時の聞き取りメモ</span>
-          </p>
-          <p className="text-sm leading-relaxed text-[#e5d7c6]">{party.backstory}</p>
-        </div>
-
-        {party.condition === 'on_mission' && party.activeMission && (
+        {isOnMission && party.activeMission && (
           <div className="rounded-lg border border-sky-700/40 bg-sky-950/25 p-3.5 text-xs text-sky-200">
             現在、
             {party.activeMission.quests.map((q) => `「${q.title}」`).join('・')}
-            を遂行中（帰還まであと {party.activeMission.daysRemaining}日）。
+            を遂行中（帰還まであと {party.activeMission.daysRemaining}週）。
           </div>
         )}
       </div>

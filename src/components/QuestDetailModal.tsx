@@ -8,18 +8,32 @@ import {
   RefreshCw,
   Repeat,
   ScrollText,
+  Shield,
   Swords,
   Users,
 } from 'lucide-react';
+import { EQUIPMENT_SLOT_META } from '../data/equipmentData';
 import {
   DEVELOPMENT_SECTOR_META,
   ELEMENT_INFO,
   QUEST_CATEGORY_META,
 } from '../data/guildData';
-import { AdventurerParty, Quest } from '../types/game';
+import {
+  FACTION_META,
+  getQuestFaction,
+  getQuestFatigueCost,
+} from '../data/sevenAxesData';
+import {
+  AdventurerParty,
+  FactionStanding,
+  GuildFacilities,
+  Quest,
+  SurveyRegionState,
+} from '../types/game';
 import {
   evaluateBossAssault,
   getBossRaidDamageForQuest,
+  getQuestSwapOptionPricing,
 } from '../utils/gameLogic';
 import { DifficultyStars, ElementSymbol } from './AttributeIcon';
 import { SheetFrame } from './game/SheetFrame';
@@ -32,6 +46,9 @@ interface QuestDetailModalProps {
   dailySwapCount: number;
   parties?: AdventurerParty[];
   townLevel?: number;
+  facilities?: GuildFacilities;
+  factions?: FactionStanding;
+  surveyRegions?: SurveyRegionState[];
   bossAssaultCommitted?: boolean;
   onToggleBossAssault?: () => void;
   onOpenAssign: () => void;
@@ -47,6 +64,9 @@ export function QuestDetailModal({
   dailySwapCount,
   parties = [],
   townLevel = 1,
+  facilities,
+  factions,
+  surveyRegions,
   bossAssaultCommitted = false,
   onToggleBossAssault,
   onOpenAssign,
@@ -54,9 +74,20 @@ export function QuestDetailModal({
   onClose,
 }: QuestDetailModalProps) {
   if (!isOpen || !quest) return null;
+  const isNormalSwap =
+    !quest.isScenario && !quest.isTrouble && !quest.designatedPartyId;
+  const omakasePricing = getQuestSwapOptionPricing(
+    dailySwapCount,
+    quest.category,
+    null
+  );
   const bossAssessment =
     quest.isBoss && parties.length > 0
-      ? evaluateBossAssault(parties, quest, townLevel)
+      ? evaluateBossAssault(parties, quest, townLevel, {
+          facilities,
+          factions,
+          surveyRegions,
+        })
       : null;
 
   return (
@@ -79,14 +110,14 @@ export function QuestDetailModal({
                       <span className="inline-flex items-center gap-1.5">
                         <Swords size={14} className="text-red-700" aria-hidden="true" />
                         <span>
-                          【1日総力決戦】{quest.scenarioStepLabel ?? '討伐目標（ボス）'}
+                          【1週総力決戦】{quest.scenarioStepLabel ?? '討伐目標（ボス）'}
                           {quest.bossTargetLevel ? ` · 推奨Lv.${quest.bossTargetLevel}` : ''}
                         </span>
                       </span>
                       <span className="font-mono-tabular font-normal text-red-950">
                         {raid.isApproaching
-                          ? `接近中（1日目）· 本日放置で脅威+${raid.threatAdded}%／翌日から発展-${raid.tomorrowDamage}の襲撃`
-                          : `襲撃中（${raid.raidDays}日目 · ${raid.multiplier}倍）· 放置・失敗で街発展-${raid.damage}＆脅威+${raid.threatAdded}%`}
+                          ? `接近中（第1週）· 今週放置で脅威+${raid.threatAdded}%／翌週から発展-${raid.tomorrowDamage}の襲撃`
+                          : `襲撃中（${raid.raidDays}週目 · ${raid.multiplier}倍）· 放置・失敗で街発展-${raid.damage}＆脅威+${raid.threatAdded}%`}
                       </span>
                     </div>
                     {bossAssessment && (
@@ -146,9 +177,9 @@ export function QuestDetailModal({
                           {isDesignated
                             ? `指名依頼 · ${quest.designatedPartyName} 専用`
                             : kind === 'escalating'
-                              ? `放置悪化 · ${quest.boardDaysStayed ?? 1}日目（${sectorMeta.label}）`
+                              ? `放置悪化 · ${quest.boardDaysStayed ?? 1}週目（${sectorMeta.label}）`
                               : kind === 'recurring'
-                                ? `連日再掲 · ${quest.boardDaysStayed ?? 1}/${quest.maxBoardDays ?? 3}日目（${sectorMeta.label}）`
+                                ? `連週再掲 · ${quest.boardDaysStayed ?? 1}/${quest.maxBoardDays ?? 3}週目（${sectorMeta.label}）`
                                 : `有力者からの依頼（${sectorMeta.label}）`}
                         </span>
                       </span>
@@ -158,7 +189,7 @@ export function QuestDetailModal({
                           : kind === 'escalating'
                             ? `放置で脅威度+${3 + Math.min(4, quest.boardDaysStayed ?? 1)}% · 発展-2`
                             : kind === 'recurring'
-                              ? `最大${quest.maxBoardDays ?? 3}日間掲示`
+                              ? `最大${quest.maxBoardDays ?? 3}週間掲示`
                               : '完了・辞退まで継続'}
                       </span>
                     </div>
@@ -186,14 +217,14 @@ export function QuestDetailModal({
                         )}
                         <span>
                           {isEscalated
-                            ? `【治安悪化】町の厄介ごと（放置悪化 ${quest.boardDaysStayed}日目）`
-                            : '【予兆】町の厄介ごと（発見1日目）'}
+                            ? `【治安悪化】町の厄介ごと（放置悪化 ${quest.boardDaysStayed}週目）`
+                            : '【予兆】町の厄介ごと（発見1週目）'}
                         </span>
                       </span>
                       <span className="font-mono-tabular font-normal">
                         {isEscalated
                           ? `放置・失敗で脅威 +${quest.troubleThreatValue ?? 15}% · 分野発展-2`
-                          : '本日放置で脅威 +5%（翌日から悪化）'}
+                          : '今週放置で脅威 +5%（翌週から悪化）'}
                       </span>
                     </div>
                     <p className="text-[11px] leading-snug opacity-90">
@@ -217,10 +248,16 @@ export function QuestDetailModal({
                 <span aria-hidden="true">·</span>
                 <span className="inline-flex items-center gap-1 font-mono-tabular font-semibold text-[#3B2C20]">
                   <CalendarDays size={13} aria-hidden="true" />
-                  <span>所要 {quest.durationDays}日</span>
+                  <span>所要 {quest.durationDays}週</span>
                 </span>
                 <span aria-hidden="true">·</span>
-                <span>依頼主: {quest.client}</span>
+                <span className="font-mono-tabular font-semibold text-[#5A3D28]">
+                  疲労+{getQuestFatigueCost(quest)}%
+                </span>
+                <span aria-hidden="true">·</span>
+                <span>
+                  勢力: {FACTION_META[getQuestFaction(quest)].name}（{quest.client}）
+                </span>
               </div>
 
               <div>
@@ -269,7 +306,11 @@ export function QuestDetailModal({
                 })()}
               </div>
 
-              <div className="grid grid-cols-3 gap-2 border-y border-[#D3C2A8] py-2.5 text-center sm:gap-3 sm:py-3">
+              <div
+                className={`grid gap-2 border-y border-[#D3C2A8] py-2.5 text-center sm:gap-3 sm:py-3 ${
+                  (quest.rewardMaterials ?? 0) > 0 ? 'grid-cols-4' : 'grid-cols-3'
+                }`}
+              >
                 <div>
                   <p className="text-[11px] text-[#6B5847]">ギルドの取り分</p>
                   <p className="font-mono-tabular text-base font-bold text-[#2B1F16]">
@@ -282,13 +323,34 @@ export function QuestDetailModal({
                     +{quest.rewardProsperity}
                   </p>
                 </div>
-                <div>
+                <div className={(quest.rewardMaterials ?? 0) > 0 ? 'border-r border-[#D3C2A8]' : ''}>
                   <p className="text-[11px] text-[#6B5847]">基本経験値</p>
                   <p className="font-mono-tabular text-base font-bold text-[#2B1F16]">
                     +{quest.rewardExp} EXP
                   </p>
                 </div>
+                {(quest.rewardMaterials ?? 0) > 0 && (
+                  <div>
+                    <p className="text-[11px] text-[#6B5847]">開拓資材</p>
+                    <p className="font-mono-tabular text-base font-bold text-sky-900">
+                      +{quest.rewardMaterials}
+                    </p>
+                  </div>
+                )}
               </div>
+
+              {quest.rewardEquipment && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-700/45 bg-emerald-900/10 px-3 py-2 text-xs text-emerald-950">
+                  <span className="inline-flex items-center gap-1.5 font-semibold">
+                    <Shield size={14} className="text-emerald-800" aria-hidden="true" />
+                    <span>追加装備報酬：{quest.rewardEquipment.name}</span>
+                  </span>
+                  <span className="font-mono-tabular font-semibold text-emerald-900">
+                    {EQUIPMENT_SLOT_META[quest.rewardEquipment.slot].shortLabel} · 戦力 +
+                    {quest.rewardEquipment.power}
+                  </span>
+                </div>
+              )}
             </div>
 
             <div className="mt-4 border-t border-[#D3C2A8] pt-3">
@@ -313,7 +375,7 @@ export function QuestDetailModal({
                         ? '総力戦の出撃予定を解除する'
                         : (bossAssessment?.readyCount ?? 0) === 0
                           ? '待機部隊がいないため出撃不可'
-                          : `全待機PTで討伐へセット（${bossAssessment?.readyCount ?? 0}/${bossAssessment?.expectedFullCount ?? 2}組 · 1日）`}
+                          : `全待機PTで討伐へセット（${bossAssessment?.readyCount ?? 0}/${bossAssessment?.expectedFullCount ?? 2}組 · 1週）`}
                     </span>
                   </button>
                 ) : (
@@ -335,7 +397,7 @@ export function QuestDetailModal({
                 )}
                 <button
                   type="button"
-                  disabled={Boolean(quest.isScenario) || gold < swapCost}
+                  disabled={Boolean(quest.isScenario) || (!isNormalSwap && gold < swapCost)}
                   onClick={onSwapQuest}
                   className={`inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-md border px-3 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45 sm:h-10 sm:min-h-0 whitespace-nowrap ${
                     quest.isTrouble
@@ -353,9 +415,9 @@ export function QuestDetailModal({
                         ? `報酬を上乗せして他にまわす（${swapCost}G）`
                         : quest.designatedPartyId
                           ? `キャンセル料を払って断る（${swapCost}G）`
-                          : dailySwapCount > 0
-                            ? `他の依頼を探す（${swapCost}G · 本日${dailySwapCount + 1}回目）`
-                            : `他の依頼を探す（${swapCost}G · 同日内は段階値上げ）`}
+                          : omakasePricing.cost === 0
+                            ? `他の依頼を探す（同属性 無料 · 通常${swapCost}G）`
+                            : `他の依頼を探す（${omakasePricing.cost}G〜 · 今週${dailySwapCount + 1}回目）`}
                   </span>
                 </button>
               </div>

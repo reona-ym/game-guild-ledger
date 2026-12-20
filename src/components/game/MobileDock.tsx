@@ -43,7 +43,7 @@ export function MobileDock({
               ボス総力戦 · {bossReadyCount}組 参戦予定
             </p>
             <p className="truncate text-[9px] text-red-200/80">
-              全待機PTで1日決戦へ出撃します
+              全待機PTで1週決戦へ出撃します
             </p>
           </div>
         ) : (
@@ -83,7 +83,7 @@ export function MobileDock({
           ) : (
             <Stamp size={15} aria-hidden="true" />
           )}
-          <span>{bossAssaultCommitted ? '総力戦へ' : '次の日へ'}</span>
+          <span>{bossAssaultCommitted ? '総力戦へ' : '次の週へ'}</span>
         </button>
       </div>
 

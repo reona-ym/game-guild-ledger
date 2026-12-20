@@ -16,7 +16,7 @@ export function getSynthesisBatchBonus(questCount: number): number {
   return 1;
 }
 
-export const NORMAL_PARTY_MAX_LEVEL = 7;
+export const NORMAL_PARTY_MAX_LEVEL = 4;
 export const HERO_PARTY_MAX_LEVEL = 8;
 
 export const EXP_TO_NEXT: Record<number, number> = {

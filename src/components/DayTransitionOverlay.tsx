@@ -150,7 +150,7 @@ function DispatchScene({ data, reduce }: DispatchSceneProps) {
           variants={fadeUpVariants}
           className="font-mono-tabular text-[11px] tracking-[0.35em] text-[#A89681]"
         >
-          {data.day}日目 · 夕方
+          第{data.day}週 · 結果集計
         </motion.p>
 
         <motion.div variants={fadeUpVariants}>
@@ -267,7 +267,7 @@ function AllBusyVisual({ day, reduce }: { day: number; reduce: boolean }) {
           ease: 'easeOut',
         }}
       >
-        {day}日目
+        第{day}週
       </motion.div>
     </div>
   );
@@ -353,14 +353,14 @@ function SunriseScene({ day, nextDay, reduce }: SunriseSceneProps) {
             className="inline-flex items-center gap-2 font-mono-tabular text-[11px] tracking-[0.35em] text-amber-200/80"
           >
             <SunriseIcon size={14} aria-hidden="true" />
-            {nextDay ?? day + 1}日目 · 朝
+            第{nextDay ?? day + 1}週
           </motion.p>
 
           <motion.h2
             variants={fadeUpVariants}
             className="font-display text-3xl font-bold text-[#FBF6EE]"
           >
-            夜明け
+            新たな週
           </motion.h2>
 
           <motion.p

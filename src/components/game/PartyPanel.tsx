@@ -1,9 +1,20 @@
-import { Coins, HeartPulse, Info, Ticket, UserPlus, Users } from 'lucide-react';
+import { HeartPulse, Info, Ticket, UserPlus, Users } from 'lucide-react';
+import { getPartyEquipmentBonus } from '../../data/equipmentData';
 import {
   getMaxLevelForParty,
   MAX_QUESTS_PER_PARTY,
 } from '../../data/guildData';
-import { AdventurerParty, ChronicleEntry, Quest } from '../../types/game';
+import {
+  OVERWORK_FATIGUE_THRESHOLD,
+  SURVEY_REGION_META,
+  getPartyConditionModifiers,
+} from '../../data/sevenAxesData';
+import {
+  AdventurerParty,
+  ChronicleEntry,
+  Quest,
+  SurveyRegionId,
+} from '../../types/game';
 import { evaluateSynthesizedQuests } from '../../utils/gameLogic';
 import { ElementSymbol, PartyEmblem } from '../AttributeIcon';
 import { GameButton } from './GameButton';
@@ -12,40 +23,42 @@ import { Panel } from './Panel';
 interface PartyPanelProps {
   parties: AdventurerParty[];
   partyAssignments: Record<string, Quest[]>;
+  surveyAssignments?: Record<string, SurveyRegionId>;
   partyCap: number;
   reputation: number;
   townLevel: number;
   gold: number;
   freeTickets: number;
   chronicle?: ChronicleEntry[];
-  supportCost: number;
   healCost: number;
   bossAssaultCommitted?: boolean;
   onOpenDetail: (partyId: string) => void;
-  onSupportPatience: (partyId: string) => void;
   onHealInjury: (partyId: string) => void;
   onOpenScout: () => void;
   onOpenRecords: () => void;
+  onOpenFacilities?: () => void;
+  canUpgradeFatigueFacility?: boolean;
   embedded?: boolean;
 }
 
 export function PartyPanel({
   parties,
   partyAssignments,
+  surveyAssignments = {},
   partyCap,
   reputation,
   townLevel,
   gold,
   freeTickets,
   chronicle,
-  supportCost,
   healCost,
   bossAssaultCommitted = false,
   onOpenDetail,
-  onSupportPatience,
   onHealInjury,
   onOpenScout,
   onOpenRecords,
+  onOpenFacilities,
+  canUpgradeFatigueFacility = false,
   embedded = false,
 }: PartyPanelProps) {
   const content = (
@@ -63,6 +76,12 @@ export function PartyPanel({
         const isInjured = party.condition === 'injured';
         const isOnMission = party.condition === 'on_mission';
         const isBossQueued = bossAssaultCommitted && party.condition === 'ready';
+        const surveyRegionId =
+          party.condition === 'ready' && !isBossQueued && assigned.length === 0
+            ? surveyAssignments[party.id]
+            : undefined;
+        const gearBonus = getPartyEquipmentBonus(party);
+        const condMods = getPartyConditionModifiers(party);
 
         return (
           <div
@@ -76,7 +95,9 @@ export function PartyPanel({
                     ? 'border-red-500/60 bg-[#271414]'
                     : assigned.length > 0
                       ? 'border-amber-500/45 bg-[#221a14]'
-                      : 'border-[#332820] bg-[#19130f]'
+                      : surveyRegionId
+                        ? 'border-emerald-600/45 bg-[#141f18]'
+                        : 'border-[#332820] bg-[#19130f]'
             }`}
           >
             <div className="flex items-start justify-between gap-2">
@@ -99,6 +120,11 @@ export function PartyPanel({
                     </span>
                     <ElementSymbol element={party.element} size={11} showLabel={false} />
                     <span className="font-mono-tabular">{party.memberCount}名</span>
+                    {gearBonus.successBonusPct > 0 && (
+                      <span className="font-mono-tabular text-emerald-300">
+                        · 装備+{gearBonus.successBonusPct}%
+                      </span>
+                    )}
                   </div>
                 </div>
               </div>
@@ -130,16 +156,66 @@ export function PartyPanel({
                     ? 'text-sky-300'
                     : isInjured
                       ? 'text-rose-300'
-                      : 'text-[#d8cbb9]'
+                      : surveyRegionId
+                        ? 'text-emerald-300'
+                        : 'text-[#d8cbb9]'
                 }`}
               >
                 {isOnMission && party.activeMission
-                  ? `遠征中 あと${party.activeMission.daysRemaining}日`
+                  ? `遠征中 あと${party.activeMission.daysRemaining}週`
                   : isInjured
-                    ? `療養中 あと${party.recoveryDays}日`
-                    : `待機 ${party.patienceDays}/${party.maxPatienceDays}日`}
+                    ? `療養中 あと${party.recoveryDays}週`
+                    : surveyRegionId
+                      ? `開拓: ${SURVEY_REGION_META[surveyRegionId].name}`
+                      : `待機 · ${condMods.fatigueStatusLabel}`}
               </span>
             </div>
+
+            <div className="mt-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 font-mono-tabular text-[10px] text-[#bba993]">
+              <span
+                className={
+                  condMods.fatigue >= OVERWORK_FATIGUE_THRESHOLD
+                    ? 'font-bold text-rose-400'
+                    : condMods.fatigue >= 60
+                      ? 'font-semibold text-orange-300'
+                      : ''
+                }
+              >
+                疲労 {condMods.fatigue}%
+              </span>
+              <span>士気 {condMods.morale}</span>
+              <span>絆 {condMods.bondLevel}</span>
+              <span
+                className={
+                  condMods.satisfactionTone === 'danger'
+                    ? 'font-bold text-rose-400'
+                    : condMods.satisfactionTone === 'warn'
+                      ? 'font-semibold text-orange-300'
+                      : condMods.satisfactionTone === 'high'
+                        ? 'text-emerald-300'
+                        : ''
+                }
+              >
+                満足 {condMods.satisfaction}
+                {condMods.departureChancePct > 0
+                  ? `(${condMods.departureChancePct}%)`
+                  : ''}
+              </span>
+            </div>
+
+            {condMods.fatigue >= OVERWORK_FATIGUE_THRESHOLD &&
+              canUpgradeFatigueFacility &&
+              onOpenFacilities && (
+                <div className="mt-1 flex justify-end">
+                  <button
+                    type="button"
+                    onClick={onOpenFacilities}
+                    className="inline-flex min-h-[26px] items-center gap-1 rounded border border-rose-500/55 bg-rose-950/45 px-2 text-[10px] font-semibold text-rose-200 hover:bg-rose-900/55"
+                  >
+                    <span>過労 · 施設を強化 →</span>
+                  </button>
+                </div>
+              )}
 
             <div className="mt-1 flex items-center gap-1.5">
               <div className="h-1 flex-1 overflow-hidden rounded-sm bg-[#120d0a]">
@@ -155,44 +231,31 @@ export function PartyPanel({
 
             {isBossQueued ? (
               <p className="mt-1 font-mono-tabular text-[10px] font-semibold text-red-300">
-                ボス総力戦 参戦予定（1日決戦）
+                ボス総力戦 参戦予定（1週決戦）
               </p>
             ) : (
               assigned.length > 0 &&
               bundleEval && (
                 <p className="mt-1 font-mono-tabular text-[10px] text-amber-200">
                   割当 {assigned.length}/{MAX_QUESTS_PER_PARTY} · ★
-                  {bundleEval.combinedDifficulty} · {bundleEval.totalDays}日 · 成功
+                  {bundleEval.combinedDifficulty} · {bundleEval.totalDays}週 · 成功
                   {bundleEval.successRate}%
                 </p>
               )
             )}
 
-            {(isInjured ||
-              (!isOnMission && party.patienceDays < party.maxPatienceDays)) && (
+            {isInjured && (
               <div className="mt-1.5 flex justify-end border-t border-[#2e241c] pt-1.5">
-                {isInjured ? (
-                  <GameButton
-                    size="md"
-                    variant="secondary"
-                    disabled={gold < healCost}
-                    onClick={() => onHealInjury(party.id)}
-                    className="!border-emerald-700/60 !bg-emerald-950/35 !text-emerald-200 hover:!bg-emerald-900/50"
-                  >
-                    <HeartPulse size={11} aria-hidden="true" />
-                    <span>治療薬 -1日（{healCost}G）</span>
-                  </GameButton>
-                ) : (
-                  <GameButton
-                    size="md"
-                    variant="secondary"
-                    disabled={gold < supportCost}
-                    onClick={() => onSupportPatience(party.id)}
-                  >
-                    <Coins size={11} aria-hidden="true" />
-                    <span>生活援助 +2日（{supportCost}G）</span>
-                  </GameButton>
-                )}
+                <GameButton
+                  size="md"
+                  variant="secondary"
+                  disabled={gold < healCost}
+                  onClick={() => onHealInjury(party.id)}
+                  className="!border-emerald-700/60 !bg-emerald-950/35 !text-emerald-200 hover:!bg-emerald-900/50"
+                >
+                  <HeartPulse size={11} aria-hidden="true" />
+                  <span>治療薬 -1週（{healCost}G）</span>
+                </GameButton>
               </div>
             )}
           </div>
@@ -239,7 +302,7 @@ export function PartyPanel({
                 key={`${entry.day}-${idx}`}
                 className="truncate text-[10px] text-ink-muted"
               >
-                <span className="font-mono-tabular">{entry.day}日目</span> ·{' '}
+                <span className="font-mono-tabular">第{entry.day}週</span> ·{' '}
                 {entry.message}
               </li>
             ))}

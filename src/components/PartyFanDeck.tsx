@@ -6,7 +6,12 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { MAX_QUESTS_PER_PARTY } from '../data/guildData';
-import { AdventurerParty, Quest } from '../types/game';
+import {
+  AdventurerParty,
+  FactionStanding,
+  Quest,
+  SurveyRegionId,
+} from '../types/game';
 import { evaluateSynthesizedQuests } from '../utils/gameLogic';
 import { ElementSymbol, PartyEmblem } from './AttributeIcon';
 
@@ -15,6 +20,8 @@ interface PartyFanDeckProps {
   selectedPartyId: string | null;
   partyAssignments: Record<string, Quest[]>;
   selectedQuest: Quest | null;
+  factions?: FactionStanding;
+  surveyAssignments?: Record<string, SurveyRegionId>;
   onSelectParty: (partyId: string) => void;
 }
 
@@ -23,6 +30,8 @@ export function PartyFanDeck({
   selectedPartyId,
   partyAssignments,
   selectedQuest,
+  factions,
+  surveyAssignments = {},
   onSelectParty,
 }: PartyFanDeckProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -97,7 +106,7 @@ export function PartyFanDeck({
   return (
     <div
       ref={containerRef}
-      className="relative flex w-full justify-center overflow-visible pt-1 pb-1 sm:pt-2 sm:pb-2"
+      className="relative isolate z-0 flex w-full justify-center overflow-visible pt-1 pb-1 sm:pt-2 sm:pb-2"
     >
       <div
         role="listbox"
@@ -132,7 +141,9 @@ export function PartyFanDeck({
             !blockedByDesignated;
           const previewEval =
             canPreview && selectedQuest
-              ? evaluateSynthesizedQuests([...assignedList, selectedQuest], party)
+              ? evaluateSynthesizedQuests([...assignedList, selectedQuest], party, {
+                  factions,
+                })
               : null;
 
           const centerOffset = index - (n - 1) / 2;
@@ -179,7 +190,7 @@ export function PartyFanDeck({
                 height: `${cardHeight}px`,
                 left: 0,
                 top: 0,
-                zIndex: isSelected ? 40 : 10 + index,
+                zIndex: isSelected ? 20 : 1 + index,
                 transform: `translate3d(${xPx}px, ${yPx.toFixed(1)}px, 0) rotate(${angle.toFixed(2)}deg)`,
                 transformOrigin: '50% 90%',
               }}
@@ -225,11 +236,21 @@ export function PartyFanDeck({
                       className={isSelected ? 'text-emerald-700' : 'text-emerald-300'}
                       aria-label="気質一致"
                     />
-                  ) : party.patienceDays <= 1 ? (
+                  ) : (party.fatigue ?? 0) >= 60 || (party.satisfaction ?? 70) < 40 ? (
                     <AlertTriangle
                       size={isWide ? 14 : 12}
-                      className={isSelected ? 'text-rose-700' : 'text-rose-300'}
-                      aria-label="待機限界近い"
+                      className={
+                        (party.satisfaction ?? 70) < 20
+                          ? isSelected
+                            ? 'text-rose-700'
+                            : 'text-rose-300'
+                          : isSelected
+                            ? 'text-orange-700'
+                            : 'text-orange-300'
+                      }
+                      aria-label={
+                        (party.satisfaction ?? 70) < 40 ? '満足度低下・離脱注意' : '高疲労注意'
+                      }
                     />
                   ) : null}
                 </div>
@@ -308,7 +329,9 @@ export function PartyFanDeck({
                       <span>
                         {assignedList.length > 0
                           ? `割当${assignedList.length}/${MAX_QUESTS_PER_PARTY}`
-                          : `待機${party.patienceDays}日`}
+                          : surveyAssignments[party.id]
+                            ? '開拓予定'
+                            : `満足${party.satisfaction ?? 70} · 疲労${party.fatigue ?? 0}%`}
                       </span>
                     )}
                   </div>

@@ -1,11 +1,27 @@
+import { createMembersForParty } from '../data/equipmentData';
+import {
+  createInitialSurveyRegions,
+  INITIAL_FACTION_STANDING,
+  INITIAL_GUILD_FACILITIES,
+  INITIAL_MATERIALS,
+} from '../data/sevenAxesData';
+import {
+  getExpForNextLevel,
+  getMaxLevelForParty,
+  getRequiredReputationForLevel,
+} from '../data/guildData';
 import { getDefeatedAttributeRoutes } from '../data/scenarioData';
 import {
   AdventurerParty,
   ChronicleEntry,
   DayReport,
+  FactionStanding,
+  GuildFacilities,
   Quest,
   ScenarioRoute,
   ScenarioTrack,
+  SurveyRegionId,
+  SurveyRegionState,
   TownDevelopment,
 } from '../types/game';
 
@@ -15,10 +31,10 @@ export type ResumableGameState =
   | 'SUNRISE'
   | 'VICTORY';
 
-export const APP_SEMVER = '0.3.1';
+export const APP_SEMVER = '0.5.2';
 export const APP_VERSION = `V${APP_SEMVER}`;
-// 0.3.1 未満のセーブデータは「つづきから」無効（非互換な変更を加えた場合のみ引き上げる）
-export const MIN_COMPATIBLE_SAVE_VERSION = '0.3.1';
+// 0.5.2 未満のセーブデータは「つづきから」無効（通常PT上限Lv.4・依頼差替仕様変更等のため）
+export const MIN_COMPATIBLE_SAVE_VERSION = '0.5.2';
 
 export interface SavedGameData {
   version: 1;
@@ -27,6 +43,11 @@ export interface SavedGameData {
   resumeState: ResumableGameState;
   day: number;
   gold: number;
+  materials?: number;
+  facilities?: GuildFacilities;
+  factions?: FactionStanding;
+  surveyRegions?: SurveyRegionState[];
+  surveyAssignments?: Record<string, SurveyRegionId>;
   development: TownDevelopment;
   townLevel: number;
   reputation: number;
@@ -50,6 +71,7 @@ export interface SavedGameData {
   questCooldowns?: Record<string, number>;
   scenarioQuest?: Quest | null;
   bossAssaultCommitted?: boolean;
+  weeklyMarketPurchased?: number;
 }
 
 export interface ClearedRouteRecord {
@@ -252,12 +274,97 @@ export function loadSavedGame(): SavedGameData | null {
       resumeState: parsed.resumeState as ResumableGameState,
       day: parsed.day,
       gold: parsed.gold,
+      materials:
+        typeof parsed.materials === 'number' && Number.isFinite(parsed.materials)
+          ? Math.max(0, Math.floor(parsed.materials))
+          : INITIAL_MATERIALS,
+      facilities:
+        parsed.facilities && typeof parsed.facilities === 'object'
+          ? {
+              smithy:
+                typeof (parsed.facilities as Record<string, unknown>).smithy === 'number'
+                  ? ((parsed.facilities as Record<string, unknown>).smithy as number)
+                  : INITIAL_GUILD_FACILITIES.smithy,
+              armory:
+                typeof (parsed.facilities as Record<string, unknown>).armory === 'number'
+                  ? ((parsed.facilities as Record<string, unknown>).armory as number)
+                  : INITIAL_GUILD_FACILITIES.armory,
+              training:
+                typeof (parsed.facilities as Record<string, unknown>).training === 'number'
+                  ? ((parsed.facilities as Record<string, unknown>).training as number)
+                  : INITIAL_GUILD_FACILITIES.training,
+              market:
+                typeof (parsed.facilities as Record<string, unknown>).market === 'number'
+                  ? ((parsed.facilities as Record<string, unknown>).market as number)
+                  : INITIAL_GUILD_FACILITIES.market,
+              infirmary:
+                typeof (parsed.facilities as Record<string, unknown>).infirmary === 'number'
+                  ? ((parsed.facilities as Record<string, unknown>).infirmary as number)
+                  : INITIAL_GUILD_FACILITIES.infirmary,
+              tavern:
+                typeof (parsed.facilities as Record<string, unknown>).tavern === 'number'
+                  ? ((parsed.facilities as Record<string, unknown>).tavern as number)
+                  : INITIAL_GUILD_FACILITIES.tavern,
+              onsen:
+                typeof (parsed.facilities as Record<string, unknown>).onsen === 'number'
+                  ? ((parsed.facilities as Record<string, unknown>).onsen as number)
+                  : INITIAL_GUILD_FACILITIES.onsen,
+            }
+          : { ...INITIAL_GUILD_FACILITIES },
+      weeklyMarketPurchased:
+        typeof parsed.weeklyMarketPurchased === 'number' &&
+        Number.isFinite(parsed.weeklyMarketPurchased)
+          ? Math.max(0, Math.floor(parsed.weeklyMarketPurchased))
+          : 0,
+      factions:
+        parsed.factions && typeof parsed.factions === 'object'
+          ? {
+              ...INITIAL_FACTION_STANDING,
+              ...parsed.factions,
+            }
+          : { ...INITIAL_FACTION_STANDING },
+      surveyRegions:
+        Array.isArray(parsed.surveyRegions) && parsed.surveyRegions.length > 0
+          ? parsed.surveyRegions
+          : createInitialSurveyRegions(),
+      surveyAssignments:
+        parsed.surveyAssignments &&
+        typeof parsed.surveyAssignments === 'object' &&
+        !Array.isArray(parsed.surveyAssignments)
+          ? parsed.surveyAssignments
+          : {},
       development: parsed.development,
       townLevel: parsed.townLevel,
       reputation: parsed.reputation,
       threat: parsed.threat,
       freeRecruitTickets: parsed.freeRecruitTickets,
-      parties: parsed.parties,
+      parties: (parsed.parties as AdventurerParty[]).map((p) => {
+        const isHero = Boolean(p.isHeroParty);
+        const maxLv = getMaxLevelForParty(isHero);
+        const clampedLv = Math.max(1, Math.min(maxLv, p.level ?? 1));
+        const clampedExp = clampedLv >= maxLv ? 0 : Math.max(0, p.exp ?? 0);
+        return {
+          ...p,
+          level: clampedLv,
+          exp: clampedExp,
+          nextExp: getExpForNextLevel(clampedLv, isHero),
+          requiredReputation: getRequiredReputationForLevel(clampedLv),
+          fatigue: typeof p.fatigue === 'number' ? p.fatigue : 0,
+          morale: typeof p.morale === 'number' ? p.morale : 65,
+          bondLevel: typeof p.bondLevel === 'number' ? p.bondLevel : 15,
+          satisfaction: typeof p.satisfaction === 'number' ? p.satisfaction : 70,
+          members:
+            Array.isArray(p.members) && p.members.length > 0
+              ? p.members
+              : createMembersForParty(
+                  p.membersNote ?? '',
+                  p.memberCount ?? 3,
+                  p.element,
+                  clampedLv,
+                  isHero
+                ),
+        };
+      }),
       deskQuests: cleanDeskQuests,
       handCapacity: parsed.handCapacity,
       partyAssignments: parsed.partyAssignments,

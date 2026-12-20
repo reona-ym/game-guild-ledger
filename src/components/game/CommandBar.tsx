@@ -34,7 +34,7 @@ export function CommandBar({
         {bossAssaultCommitted ? (
           <div className="inline-flex min-h-[34px] shrink-0 items-center gap-1.5 rounded-lg border border-red-500/60 bg-red-950/40 px-2.5 py-1 font-mono-tabular text-xs font-semibold text-red-200 whitespace-nowrap">
             <Swords size={14} className="text-red-400" aria-hidden="true" />
-            <span>ボス総力戦 · 待機 {bossReadyCount}組 参戦予定（1日）</span>
+            <span>ボス総力戦 · 待機 {bossReadyCount}組 参戦予定（1週）</span>
           </div>
         ) : (
           <button
@@ -61,7 +61,7 @@ export function CommandBar({
         )}
         <span className="text-[11px] text-[#9c8b78]">
           {bossAssaultCommitted
-            ? '「次の日へ」で全待機部隊による総力戦が始まります'
+            ? '「次の週へ」で全待機部隊による総力戦が始まります'
             : assignedQuestCount > 0
               ? 'この内容で派遣できます'
               : '依頼カードを部隊へ渡してください'}

@@ -2,12 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Check,
-  Coins,
   Compass,
   Crown,
   HeartPulse,
   Info,
   RotateCcw,
+  Shield,
   ShieldAlert,
   Sparkles,
   Users,
@@ -19,7 +19,17 @@ import {
   MAX_QUESTS_PER_PARTY,
 } from '../data/guildData';
 import { getSynthesisBatchBonus } from '../data/balance';
-import { AdventurerParty, Quest } from '../types/game';
+import {
+  SURVEY_REGION_META,
+  getPartyConditionModifiers,
+} from '../data/sevenAxesData';
+import {
+  AdventurerParty,
+  FactionStanding,
+  GuildFacilities,
+  Quest,
+  SurveyRegionId,
+} from '../types/game';
 import { evaluateSynthesizedQuests } from '../utils/gameLogic';
 import { DifficultyStars, ElementSymbol, PartyEmblem } from './AttributeIcon';
 import { PartyFanDeck } from './PartyFanDeck';
@@ -30,14 +40,15 @@ interface PartyAssignModalProps {
   quest: Quest | null;
   parties: AdventurerParty[];
   partyAssignments: Record<string, Quest[]>;
+  factions?: FactionStanding;
+  facilities?: GuildFacilities;
+  surveyAssignments?: Record<string, SurveyRegionId>;
   reputation: number;
   gold: number;
-  supportCost: number;
   healCost: number;
   onAssignQuest: (partyId: string) => void;
   onDiscardQuest: (partyId: string, questId: string) => void;
   onClearAllAssignments?: () => void;
-  onSupportPatience: (partyId: string) => void;
   onHealInjury: (partyId: string) => void;
   onOpenPartyDetail: (partyId: string) => void;
   onClose: () => void;
@@ -48,14 +59,15 @@ export function PartyAssignModal({
   quest,
   parties,
   partyAssignments,
+  factions,
+  facilities,
+  surveyAssignments = {},
   reputation,
   gold,
-  supportCost,
   healCost,
   onAssignQuest,
   onDiscardQuest,
   onClearAllAssignments,
-  onSupportPatience,
   onHealInjury,
   onOpenPartyDetail,
   onClose,
@@ -136,13 +148,27 @@ export function PartyAssignModal({
 
   const currentBundleEval =
     selectedParty && assignedList.length > 0
-      ? evaluateSynthesizedQuests(assignedList, selectedParty)
+      ? evaluateSynthesizedQuests(assignedList, selectedParty, {
+          factions,
+          facilities,
+        })
       : null;
 
   const withSelectedEval =
     canAddHere && quest && selectedParty
-      ? evaluateSynthesizedQuests([...assignedList, quest], selectedParty)
+      ? evaluateSynthesizedQuests([...assignedList, quest], selectedParty, {
+          factions,
+          facilities,
+        })
       : null;
+
+  const selectedCondMods = selectedParty
+    ? getPartyConditionModifiers(selectedParty)
+    : null;
+  const selectedSurveyId =
+    selectedParty && selectedParty.condition === 'ready'
+      ? surveyAssignments[selectedParty.id]
+      : undefined;
 
   const maxPartyLv = selectedParty
     ? getMaxLevelForParty(Boolean(selectedParty.isHeroParty))
@@ -206,9 +232,10 @@ export function PartyAssignModal({
           <button
             type="button"
             onClick={onClose}
-            className="flex min-h-[44px] w-full items-center justify-center rounded-lg border border-[#4A3B2F] bg-[#241B15] px-4 text-sm font-semibold text-[#E5D7C6] transition-colors hover:border-amber-500/60 hover:text-amber-200 whitespace-nowrap"
+            className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-lg border border-rose-400/80 bg-rose-700 px-4 text-sm font-bold text-white shadow-sm transition-colors hover:bg-rose-600 whitespace-nowrap"
           >
-            閉じる
+            <X size={15} aria-hidden="true" />
+            <span>閉じる</span>
           </button>
         )
       }
@@ -232,6 +259,15 @@ export function PartyAssignModal({
               <span>所要 {quest.durationDays}日</span>
               <span>·</span>
               <span className="font-bold text-amber-300">+{quest.rewardGold}G</span>
+              {quest.rewardEquipment && (
+                <>
+                  <span>·</span>
+                  <span className="inline-flex items-center gap-1 font-semibold text-emerald-300">
+                    <Shield size={11} aria-hidden="true" />
+                    <span>{quest.rewardEquipment.name}</span>
+                  </span>
+                </>
+              )}
             </div>
           </div>
         )}
@@ -261,6 +297,8 @@ export function PartyAssignModal({
               selectedPartyId={selectedParty?.id ?? null}
               partyAssignments={partyAssignments}
               selectedQuest={quest}
+              factions={factions}
+              surveyAssignments={surveyAssignments}
               onSelectParty={(partyId) => setSelectedPartyId(partyId)}
             />
           </section>
@@ -320,20 +358,51 @@ export function PartyAssignModal({
                       </span>
                     </div>
 
-                    <p className="mt-1 text-[11px] text-[#B8A792]">
-                      <span className="text-[#9E8C77]">{selectedParty.originTag}</span>
+                    <p className="mt-1 font-mono-tabular text-[11px] text-[#B8A792]">
+                      <span className="font-sans text-[#9E8C77]">
+                        {selectedParty.originTag}
+                      </span>
                       <span className="mx-1.5 text-[#5C4B3C]">·</span>
                       <span
                         className={
-                          selectedParty.patienceDays <= 1 &&
-                          selectedParty.condition === 'ready'
-                            ? 'font-semibold text-rose-400'
+                          (selectedCondMods?.fatigue ?? 0) >= 60
+                            ? 'font-semibold text-orange-300'
                             : 'text-[#D8CBB9]'
                         }
                       >
-                        仕事せずともあと {selectedParty.patienceDays}日は暮らせる（待機{' '}
-                        {selectedParty.patienceDays}/{selectedParty.maxPatienceDays}）
+                        疲労 {selectedCondMods?.fatigue ?? 0}%（
+                        {selectedCondMods?.fatigueStatusLabel ?? '快調'}）
                       </span>
+                      <span className="mx-1.5 text-[#5C4B3C]">·</span>
+                      <span
+                        className={
+                          selectedCondMods?.satisfactionTone === 'danger'
+                            ? 'font-bold text-rose-400'
+                            : selectedCondMods?.satisfactionTone === 'warn'
+                              ? 'font-semibold text-orange-300'
+                              : selectedCondMods?.satisfactionTone === 'high'
+                                ? 'text-emerald-300'
+                                : 'text-[#D8CBB9]'
+                        }
+                      >
+                        満足 {selectedCondMods?.satisfaction ?? 70}
+                        {(selectedCondMods?.departureChancePct ?? 0) > 0
+                          ? `（離脱${selectedCondMods?.departureChancePct}%）`
+                          : ''}
+                      </span>
+                      <span className="mx-1.5 text-[#5C4B3C]">·</span>
+                      <span className="text-[#D8CBB9]">
+                        士気 {selectedCondMods?.morale ?? 65} · 絆{' '}
+                        {selectedCondMods?.bondLevel ?? 15}
+                      </span>
+                      {selectedSurveyId && (
+                        <>
+                          <span className="mx-1.5 text-[#5C4B3C]">·</span>
+                          <span className="font-sans font-semibold text-emerald-300">
+                            開拓予定（{SURVEY_REGION_META[selectedSurveyId].name}）※依頼割当で切替
+                          </span>
+                        </>
+                      )}
                     </p>
 
                     <div className="mt-2 flex items-center gap-2">
@@ -363,7 +432,7 @@ export function PartyAssignModal({
                         </span>
                       </span>
                       <span className="font-mono-tabular">
-                        帰還まであと {selectedParty.activeMission.daysRemaining}日
+                        帰還まであと {selectedParty.activeMission.daysRemaining}週
                       </span>
                     </div>
                     <p className="mt-1 truncate text-[11px] text-[#C8D8E6]">
@@ -374,14 +443,14 @@ export function PartyAssignModal({
                   </div>
                 )}
 
-                {/* Assigned Quest Slots (up to 3) */}
+                {/* Assigned Quest Slots */}
                 {assignedList.length > 0 && (
                   <div className="mt-3 space-y-1.5 rounded-md border border-[#3B2F25] bg-[#1A1410] p-2.5">
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                       <span className="font-mono-tabular font-semibold text-amber-300">
                         合成 {assignedList.length}/{MAX_QUESTS_PER_PARTY}枚 · ★
                         {currentBundleEval?.combinedDifficulty} ·{' '}
-                        {currentBundleEval?.totalDays}日
+                        {currentBundleEval?.totalDays}週
                       </span>
                       {currentBundleEval && (
                         <span
@@ -407,11 +476,11 @@ export function PartyAssignModal({
                           {Math.round(
                             (getSynthesisBatchBonus(assignedList.length) - 1) * 100
                           )}
-                          %（{assignedList.length}枚） · 合成で所要日数は増えません
+                          %（{assignedList.length}枚） · 合成で所要週数は増えません
                         </p>
                         {currentBundleEval?.isLongSynthesis && (
                           <p className="font-medium text-amber-300">
-                            長期合成（{currentBundleEval.totalDays}日）: 報酬・発展 +{currentBundleEval.longSynthRewardPct}% ／ 成功率 -{currentBundleEval.longSynthRatePenalty}% · 失敗時療養+1日
+                            長期合成（{currentBundleEval.totalDays}週）: 報酬・発展 +{currentBundleEval.longSynthRewardPct}% ／ 成功率 -{currentBundleEval.longSynthRatePenalty}% · 失敗時療養+1週
                           </p>
                         )}
                       </div>
@@ -472,7 +541,7 @@ export function PartyAssignModal({
                   {isInjured ? (
                     <>
                       <span className="font-medium text-rose-400">
-                        負傷療養中（あと {selectedParty.recoveryDays} 日で復帰）
+                        負傷療養中（あと {selectedParty.recoveryDays} 週で復帰）
                       </span>
                       <button
                         type="button"
@@ -481,12 +550,12 @@ export function PartyAssignModal({
                         className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-md border border-emerald-700/60 bg-emerald-950/35 px-3 text-xs font-semibold text-emerald-200 transition-colors hover:bg-emerald-900/50 disabled:cursor-not-allowed disabled:opacity-45 whitespace-nowrap shrink-0"
                       >
                         <HeartPulse size={13} aria-hidden="true" />
-                        <span>治療薬（-1日 · {healCost}G）</span>
+                        <span>治療薬（-1週 · {healCost}G）</span>
                       </button>
                     </>
                   ) : isOnMission ? (
                     <span className="text-sky-300">
-                      本日の新たな派遣はできません
+                      今週の新たな派遣はできません
                     </span>
                   ) : (
                     <>
@@ -519,18 +588,63 @@ export function PartyAssignModal({
                               <PreviewIcon size={13} aria-hidden="true" />
                               <span>
                                 追加時: ★{withSelectedEval.combinedDifficulty} ·{' '}
-                                {withSelectedEval.totalDays}日 ·{' '}
+                                {withSelectedEval.totalDays}週 ·{' '}
                                 {withSelectedEval.successRate}%
+                                {(withSelectedEval.equipmentBonusPct ?? 0) > 0
+                                  ? `（装備+${withSelectedEval.equipmentBonusPct}%）`
+                                  : ''}
+                                {(withSelectedEval.conditionBonusPct ?? 0) !== 0
+                                  ? `（状態${
+                                      (withSelectedEval.conditionBonusPct ?? 0) > 0
+                                        ? `+${withSelectedEval.conditionBonusPct}`
+                                        : withSelectedEval.conditionBonusPct
+                                    }%）`
+                                  : ''}
                                 {withSelectedEval.wipeoutRiskPercent > 0
                                   ? ` · 危険${withSelectedEval.wipeoutRiskPercent}%`
                                   : ''}
                               </span>
                             </span>
-                            {withSelectedEval.isLongSynthesis && (
-                              <p className="text-[10px] text-amber-300">
-                                長期合成適用: 報酬+{withSelectedEval.longSynthRewardPct}% / 成功-{withSelectedEval.longSynthRatePenalty}% / 失敗療養+1日
-                              </p>
-                            )}
+                            <p className="font-mono-tabular text-[10px] text-[#bba993]">
+                              想定疲労 +{withSelectedEval.estimatedFatigueGain ?? 0}%
+                              {' · '}
+                              <span
+                                className={
+                                  (withSelectedEval.estimatedSatisfactionDelta ?? 0) > 0
+                                    ? 'text-emerald-300'
+                                    : (withSelectedEval.estimatedSatisfactionDelta ?? 0) < 0
+                                      ? 'font-semibold text-orange-300'
+                                      : ''
+                                }
+                              >
+                                想定満足{' '}
+                                {(withSelectedEval.estimatedSatisfactionDelta ?? 0) >= 0
+                                  ? `+${withSelectedEval.estimatedSatisfactionDelta ?? 0}`
+                                  : withSelectedEval.estimatedSatisfactionDelta}
+                              </span>
+                              {selectedParty.level >= 5 &&
+                                quest?.difficulty === 5 &&
+                                (withSelectedEval.estimatedSatisfactionDelta ?? 0) ===
+                                  0 && (
+                                  <span className="text-emerald-300">
+                                    （Lv.5以上×★5で満足度維持）
+                                  </span>
+                                )}
+                              {(withSelectedEval.satisfactionBondMitigationPct ?? 0) > 0 &&
+                                [...assignedList, quest].some(
+                                  (q) =>
+                                    q &&
+                                    q.difficulty < selectedParty.level &&
+                                    !(selectedParty.level >= 5 && q.difficulty >= 5)
+                                ) && (
+                                  <span className="text-sky-300">
+                                    （絆で不満-{withSelectedEval.satisfactionBondMitigationPct}%）
+                                  </span>
+                                )}
+                              {withSelectedEval.isLongSynthesis
+                                ? ` · 長期合成（報酬+${withSelectedEval.longSynthRewardPct}% / 成功-${withSelectedEval.longSynthRatePenalty}% / 失敗療養+1週）`
+                                : ''}
+                            </p>
                           </div>
                         ) : (
                           <span className="text-[#B8A792]">
@@ -538,19 +652,6 @@ export function PartyAssignModal({
                           </span>
                         )}
                       </div>
-
-                      {selectedParty.patienceDays < selectedParty.maxPatienceDays && (
-                        <button
-                          type="button"
-                          disabled={gold < supportCost}
-                          onClick={() => onSupportPatience(selectedParty.id)}
-                          title="生活費を援助して待機可能日数を+2日回復"
-                          className="inline-flex min-h-[38px] items-center justify-center gap-1 rounded-md border border-[#4A3B2F] bg-[#251D17] px-2.5 text-xs font-semibold text-[#E5D7C6] transition-colors hover:border-amber-500/60 hover:text-amber-200 disabled:cursor-not-allowed disabled:opacity-45 whitespace-nowrap shrink-0"
-                        >
-                          <Coins size={12} aria-hidden="true" />
-                          <span>援助 +2日（{supportCost}G）</span>
-                        </button>
-                      )}
                     </>
                   )}
                 </div>

@@ -7,16 +7,26 @@ import {
   Flame,
   RefreshCw,
   Repeat,
+  Shield,
   Swords,
   Users,
 } from 'lucide-react';
+import { EQUIPMENT_SLOT_META } from '../../data/equipmentData';
 import {
   DEVELOPMENT_SECTOR_META,
   ELEMENT_INFO,
   QUEST_CATEGORY_META,
 } from '../../data/guildData';
+import {
+  FACTION_META,
+  getQuestFaction,
+  getQuestFatigueCost,
+} from '../../data/sevenAxesData';
 import { Quest } from '../../types/game';
-import { getBossRaidDamageForQuest } from '../../utils/gameLogic';
+import {
+  getBossRaidDamageForQuest,
+  getQuestSwapOptionPricing,
+} from '../../utils/gameLogic';
 import { DifficultyStars, ElementSymbol } from '../AttributeIcon';
 
 interface QuestParchmentProps {
@@ -40,6 +50,13 @@ export function QuestParchment({
   onSwapQuest,
   className = '',
 }: QuestParchmentProps) {
+  const isNormalSwap =
+    !quest.isScenario && !quest.isTrouble && !quest.designatedPartyId;
+  const omakasePricing = getQuestSwapOptionPricing(
+    dailySwapCount,
+    quest.category,
+    null
+  );
   return (
     <div
       className={`parchment-sheet mx-auto flex w-full max-w-2xl flex-col justify-between rounded-xl border border-[#c6b193] p-5 shadow-xl ${className}`}
@@ -59,8 +76,8 @@ export function QuestParchment({
                 </span>
                 <span className="font-mono-tabular font-normal text-red-950">
                   {raid.isApproaching
-                    ? `接近中（1日目）· 本日放置で脅威+${raid.threatAdded}%／翌日から発展-${raid.tomorrowDamage}の襲撃`
-                    : `襲撃中（${raid.raidDays}日目 · ${raid.multiplier}倍）· 放置・失敗で街発展-${raid.damage}＆脅威+${raid.threatAdded}%`}
+                    ? `接近中（第1週）· 今週放置で脅威+${raid.threatAdded}%／翌週から発展-${raid.tomorrowDamage}の襲撃`
+                    : `襲撃中（${raid.raidDays}週目 · ${raid.multiplier}倍）· 放置・失敗で街発展-${raid.damage}＆脅威+${raid.threatAdded}%`}
                 </span>
               </div>
             );
@@ -115,9 +132,9 @@ export function QuestParchment({
                       {isDesignated
                         ? `指名依頼 · ${quest.designatedPartyName} 専用`
                         : kind === 'escalating'
-                          ? `放置悪化 · ${quest.boardDaysStayed ?? 1}日目（${sectorMeta.label}）`
+                          ? `放置悪化 · ${quest.boardDaysStayed ?? 1}週目（${sectorMeta.label}）`
                           : kind === 'recurring'
-                            ? `連日再掲 · ${quest.boardDaysStayed ?? 1}/${quest.maxBoardDays ?? 3}日目（${sectorMeta.label}）`
+                            ? `連週再掲 · ${quest.boardDaysStayed ?? 1}/${quest.maxBoardDays ?? 3}週目（${sectorMeta.label}）`
                             : `有力者からの依頼（${sectorMeta.label}）`}
                     </span>
                   </span>
@@ -127,7 +144,7 @@ export function QuestParchment({
                       : kind === 'escalating'
                         ? `放置で脅威度+${3 + Math.min(4, quest.boardDaysStayed ?? 1)}% · 発展-2`
                         : kind === 'recurring'
-                          ? `最大${quest.maxBoardDays ?? 3}日間掲示`
+                          ? `最大${quest.maxBoardDays ?? 3}週間掲示`
                           : '完了・辞退まで継続'}
                   </span>
                 </div>
@@ -155,14 +172,14 @@ export function QuestParchment({
                   )}
                   <span>
                     {isEscalated
-                      ? `町の厄介ごと（放置悪化 ${quest.boardDaysStayed}日目）`
-                      : '町の厄介ごと（発見1日目・予兆）'}
+                      ? `町の厄介ごと（放置悪化 ${quest.boardDaysStayed}週目）`
+                      : '町の厄介ごと（発見1週目・予兆）'}
                   </span>
                 </span>
                 <span className="font-mono-tabular font-normal">
                   {isEscalated
                     ? `放置・失敗で脅威 +${quest.troubleThreatValue ?? 15}% · 分野発展-2`
-                    : '本日放置で脅威 +5%（翌日から悪化）'}
+                    : '今週放置で脅威 +5%（翌週から悪化）'}
                 </span>
               </div>
               <p className="text-[11px] leading-snug opacity-90">
@@ -186,10 +203,16 @@ export function QuestParchment({
           <span aria-hidden="true">·</span>
           <span className="inline-flex items-center gap-1 font-mono-tabular font-semibold text-[#3b2c20]">
             <CalendarDays size={13} aria-hidden="true" />
-            <span>所要 {quest.durationDays}日</span>
+            <span>所要 {quest.durationDays}週</span>
           </span>
           <span aria-hidden="true">·</span>
-          <span>依頼主: {quest.client}</span>
+          <span className="font-mono-tabular font-semibold text-[#5a3d28]">
+            疲労+{getQuestFatigueCost(quest)}%
+          </span>
+          <span aria-hidden="true">·</span>
+          <span>
+            勢力: {FACTION_META[getQuestFaction(quest)].name}（{quest.client}）
+          </span>
         </div>
 
         <div>
@@ -232,7 +255,11 @@ export function QuestParchment({
           })()}
         </div>
 
-        <div className="grid grid-cols-3 gap-3 border-y border-[#d3c2a8] py-3 text-center">
+        <div
+          className={`grid gap-3 border-y border-[#d3c2a8] py-3 text-center ${
+            (quest.rewardMaterials ?? 0) > 0 ? 'grid-cols-4' : 'grid-cols-3'
+          }`}
+        >
           <div>
             <p className="text-[11px] text-[#6b5847]">ギルドの取り分</p>
             <p className="font-mono-tabular text-base font-bold text-[#2b1f16]">
@@ -245,19 +272,40 @@ export function QuestParchment({
               +{quest.rewardProsperity}
             </p>
           </div>
-          <div>
+          <div className={(quest.rewardMaterials ?? 0) > 0 ? 'border-r border-[#d3c2a8]' : ''}>
             <p className="text-[11px] text-[#6b5847]">基本経験値</p>
             <p className="font-mono-tabular text-base font-bold text-[#2b1f16]">
               +{quest.rewardExp} EXP
             </p>
           </div>
+          {(quest.rewardMaterials ?? 0) > 0 && (
+            <div>
+              <p className="text-[11px] text-[#6b5847]">開拓資材</p>
+              <p className="font-mono-tabular text-base font-bold text-sky-900">
+                +{quest.rewardMaterials}
+              </p>
+            </div>
+          )}
         </div>
+
+        {quest.rewardEquipment && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-700/45 bg-emerald-900/10 px-3 py-2 text-xs text-emerald-950">
+            <span className="inline-flex items-center gap-1.5 font-semibold">
+              <Shield size={14} className="text-emerald-800" aria-hidden="true" />
+              <span>追加装備報酬：{quest.rewardEquipment.name}</span>
+            </span>
+            <span className="font-mono-tabular font-semibold text-emerald-900">
+              {EQUIPMENT_SLOT_META[quest.rewardEquipment.slot].shortLabel} · 戦力 +
+              {quest.rewardEquipment.power}
+            </span>
+          </div>
+        )}
       </div>
 
       <div className="mt-4 space-y-2.5 border-t border-[#d3c2a8] pt-3">
         <p className="text-xs text-[#5e4d3e]">
           {quest.isBoss
-            ? '討伐目標は街にいる全待機部隊で挑む1日総力戦です（上部のメインシナリオ枠から出撃できます）'
+            ? '討伐目標は街にいる全待機部隊で挑む1週総力戦です（上部のメインシナリオ枠から出撃できます）'
             : quest.isScenario
               ? 'シナリオの連続任務は差し替えできません。達成して次の目標を解放しましょう'
               : quest.isTrouble
@@ -265,8 +313,8 @@ export function QuestParchment({
                 : quest.designatedPartyId
                   ? `「${quest.designatedPartyName}」専用の指名依頼です。断る場合はキャンセル料で別件へ入れ替えられます`
                   : quest.isPersistent
-                    ? 'この依頼は翌日へ残ります。契約パーティーへ任せるか、「他の依頼を探す」（同日内は段階値上げ）で差し替えられます'
-                    : '契約パーティーへ依頼するか、資金を払って別の依頼書と入れ替えられます（同日内の差替は回数ごとに値上がりします）'}
+                    ? 'この依頼は翌週へ残ります。契約パーティーへ任せるか、「他の依頼を探す」（属性×★指定可・同属性は初回無料＆半額）で差し替えられます'
+                    : '契約パーティーへ依頼するか、「他の依頼を探す」で属性と難易度★を選んで入れ替えられます（同属性は初回無料＆半額・基本費用は同週内で値上がり）'}
         </p>
         <div className="flex flex-col gap-2">
           <button
@@ -284,9 +332,10 @@ export function QuestParchment({
                   : '契約パーティーに依頼する'}
             </span>
           </button>
+
           <button
             type="button"
-            disabled={Boolean(quest.isScenario) || gold < swapCost}
+            disabled={Boolean(quest.isScenario) || (!isNormalSwap && gold < swapCost)}
             onClick={onSwapQuest}
             className={`inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-md border px-3 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45 whitespace-nowrap ${
               quest.isTrouble
@@ -304,9 +353,9 @@ export function QuestParchment({
                   ? `報酬を上乗せして他にまわす（${swapCost}G）`
                   : quest.designatedPartyId
                     ? `キャンセル料を払って断る（${swapCost}G）`
-                    : dailySwapCount > 0
-                      ? `他の依頼を探す（${swapCost}G · 本日${dailySwapCount + 1}回目）`
-                      : `他の依頼を探す（${swapCost}G）`}
+                    : omakasePricing.cost === 0
+                      ? `他の依頼を探す（同属性 無料 · 通常${swapCost}G）`
+                      : `他の依頼を探す（${omakasePricing.cost}G〜 · 今週${dailySwapCount + 1}回目）`}
             </span>
           </button>
         </div>

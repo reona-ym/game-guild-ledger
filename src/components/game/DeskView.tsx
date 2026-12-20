@@ -1,7 +1,37 @@
-import { ListChecks, RefreshCw, ScrollText, ShieldAlert, Users } from 'lucide-react';
+import { useState } from 'react';
+import {
+  Compass,
+  Hammer,
+  ListChecks,
+  Lock,
+  RefreshCw,
+  ScrollText,
+  Shield,
+  ShieldAlert,
+  Users,
+  X,
+} from 'lucide-react';
 import type { getScenarioProgress } from '../../data/scenarioData';
-import { AdventurerParty, Quest, ScenarioRoute, ScenarioTrack } from '../../types/game';
-import { DifficultyStars } from '../AttributeIcon';
+import {
+  NEW_BELOW_STANDARD_CAP,
+  OVERWORK_FATIGUE_THRESHOLD,
+  SURVEY_REGION_META,
+  SURVEY_REGION_ORDER,
+  getReputationStandardDifficulty,
+  getSurveyIntelBossBonusPct,
+} from '../../data/sevenAxesData';
+import {
+  AdventurerParty,
+  FactionStanding,
+  GuildFacilities,
+  Quest,
+  ScenarioRoute,
+  ScenarioTrack,
+  SurveyRegionId,
+  SurveyRegionState,
+} from '../../types/game';
+import { getQuestSwapOptionPricing, getTownStage } from '../../utils/gameLogic';
+import { DifficultyStars, ElementSymbol } from '../AttributeIcon';
 import { ChapterObjectiveCard } from './ChapterObjectiveCard';
 import { GameButton } from './GameButton';
 import { Badge } from './Panel';
@@ -12,6 +42,8 @@ import { QuestParchment } from './QuestParchment';
 import { ScenarioMissionCard } from './ScenarioMissionCard';
 import { TutorialTip } from './TutorialTip';
 
+type DeskTab = 'quests' | 'survey';
+
 interface DeskViewProps {
   variant: 'desktop' | 'mobile';
   scenarioProgress: ReturnType<typeof getScenarioProgress>;
@@ -21,11 +53,19 @@ interface DeskViewProps {
   parties: AdventurerParty[];
   partyAssignments: Record<string, Quest[]>;
   townLevel: number;
+  reputation?: number;
+  facilities: GuildFacilities;
+  factions: FactionStanding;
+  surveyRegions: SurveyRegionState[];
+  surveyAssignments: Record<string, SurveyRegionId>;
+  onAssignSurvey: (partyId: string, regionId: SurveyRegionId | null) => void;
   bossAssaultCommitted: boolean;
   onOpenScenarioDetail: (quest: Quest) => void;
   onToggleBossAssault: () => void;
   onLaunchBossAssaultNow: () => void;
   onSwitchScenarioTrack?: (track: ScenarioTrack) => void;
+  clearedRoutes?: Partial<Record<ScenarioRoute, unknown>>;
+  onStartNextScenarioRoute?: (route: ScenarioRoute) => void;
   tutorialTip: { title: string; body: string } | null;
   onDismissTutorial: () => void;
   sortedQuests: Quest[];
@@ -50,6 +90,8 @@ interface DeskViewProps {
   injuredParties: AdventurerParty[];
   healCost: number;
   onOpenParty: () => void;
+  onOpenFacilities?: () => void;
+  canUpgradeFatigueFacility?: boolean;
 }
 
 export function DeskView({
@@ -61,11 +103,19 @@ export function DeskView({
   parties,
   partyAssignments,
   townLevel,
+  reputation = 30,
+  facilities,
+  factions,
+  surveyRegions,
+  surveyAssignments,
+  onAssignSurvey,
   bossAssaultCommitted,
   onOpenScenarioDetail,
   onToggleBossAssault,
   onLaunchBossAssaultNow,
   onSwitchScenarioTrack,
+  clearedRoutes,
+  onStartNextScenarioRoute,
   tutorialTip,
   onDismissTutorial,
   sortedQuests,
@@ -90,8 +140,31 @@ export function DeskView({
   injuredParties,
   healCost,
   onOpenParty,
+  onOpenFacilities,
+  canUpgradeFatigueFacility = false,
 }: DeskViewProps) {
+  const [deskTab, setDeskTab] = useState<DeskTab>('quests');
   const isMobile = variant === 'mobile';
+
+  const surveyAssignedCount = Object.keys(surveyAssignments).length;
+  const totalIntelBonus = getSurveyIntelBossBonusPct(surveyRegions, facilities);
+  const readyParties = parties.filter((p) => p.condition === 'ready');
+  const overworkedParties = parties.filter(
+    (p) => (p.fatigue ?? 0) >= OVERWORK_FATIGUE_THRESHOLD
+  );
+  const townMaxDiff = getTownStage(townLevel).maxQuestDifficulty;
+  const townMinDiff = townLevel >= 5 ? 3 : townLevel >= 4 ? 2 : 1;
+  const effectiveStandard = Math.max(
+    townMinDiff,
+    Math.min(townMaxDiff, getReputationStandardDifficulty(reputation))
+  );
+  const belowStandardQuests = sortedQuests.filter(
+    (q) => !q.isScenario && q.difficulty < effectiveStandard
+  );
+  const newBelowCount = belowStandardQuests.filter(
+    (q) => (q.boardDaysStayed ?? 1) <= 1
+  ).length;
+  const carriedBelowCount = belowStandardQuests.length - newBelowCount;
 
   return (
     <div className="flex min-w-0 flex-col gap-3">
@@ -128,6 +201,31 @@ export function DeskView({
         </>
       )}
 
+      {overworkedParties.length > 0 && canUpgradeFatigueFacility && onOpenFacilities && (
+        <div
+          role="note"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-rose-500/55 bg-rose-950/35 px-3 py-2 text-xs text-rose-100"
+        >
+          <div className="min-w-0 space-y-0.5">
+            <p className="font-semibold text-rose-200">
+              過労注意（疲労{OVERWORK_FATIGUE_THRESHOLD}%+）：
+              {overworkedParties.map((p) => `${p.name}(${p.fatigue ?? 0}%)`).join('・')}
+            </p>
+            <p className="text-[11px] text-rose-100/85">
+              成功率-24%・負傷時+1週。「施設」タブの救護室・酒場・温泉を拡張して対策できます。
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenFacilities}
+            className="inline-flex min-h-[34px] shrink-0 items-center gap-1.5 rounded-md border border-amber-400/65 bg-amber-600/25 px-3 text-[11px] font-bold text-amber-100 transition-colors hover:bg-amber-600/40"
+          >
+            <Hammer size={12} aria-hidden="true" />
+            <span>施設を開く</span>
+          </button>
+        </div>
+      )}
+
       <ScenarioMissionCard
         scenarioProgress={scenarioProgress}
         scenarioQuest={scenarioQuest}
@@ -135,23 +233,76 @@ export function DeskView({
         partyAssignments={partyAssignments}
         townLevel={townLevel}
         bossAssaultCommitted={bossAssaultCommitted}
+        facilities={facilities}
+        factions={factions}
+        surveyRegions={surveyRegions}
         onOpenDetail={onOpenScenarioDetail}
         onToggleBossAssault={onToggleBossAssault}
         onLaunchBossAssaultNow={onLaunchBossAssaultNow}
         onSwitchScenarioTrack={onSwitchScenarioTrack}
+        clearedRoutes={clearedRoutes}
+        onStartNextScenarioRoute={onStartNextScenarioRoute}
       />
 
       <section
-        aria-label="手元の依頼カード"
-        className="game-panel min-w-0 p-3 sm:p-4"
+        aria-label="依頼デスクと周辺開拓"
+        className="game-panel relative isolate z-0 min-w-0 p-3 sm:p-4"
       >
         <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-[#33271e] pb-2">
-          <div className="flex min-w-0 basis-full flex-wrap items-center gap-x-2 gap-y-1 sm:basis-auto sm:flex-1 sm:gap-x-3">
-            <h2 className="font-display text-sm font-bold text-ink sm:text-base whitespace-nowrap">
-              手元の依頼表（{deskQuestCount}/{handCapacity}枚）
-            </h2>
-            <Badge tone="neutral">重要度順</Badge>
-            {deskDangerCount > 0 && (
+          <div className="flex flex-wrap items-center gap-2">
+            <div
+              className="inline-flex rounded-lg border border-[#3a2c22] bg-[#16100c] p-0.5"
+              role="tablist"
+              aria-label="依頼表と周辺開拓の切替"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={deskTab === 'quests'}
+                onClick={() => setDeskTab('quests')}
+                className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-md px-3 text-xs font-semibold transition-colors ${
+                  deskTab === 'quests'
+                    ? 'bg-amber-600/25 text-amber-200 ring-1 ring-amber-500/45'
+                    : 'text-[#9c8b78] hover:text-ink'
+                }`}
+              >
+                <ScrollText size={13} aria-hidden="true" />
+                <span className="font-mono-tabular">
+                  依頼表（{deskQuestCount}/{handCapacity}）
+                </span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={deskTab === 'survey'}
+                onClick={() => setDeskTab('survey')}
+                className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-md px-3 text-xs font-semibold transition-colors ${
+                  deskTab === 'survey'
+                    ? 'bg-sky-600/25 text-sky-200 ring-1 ring-sky-400/45'
+                    : 'text-[#9c8b78] hover:text-ink'
+                }`}
+              >
+                <Compass size={13} aria-hidden="true" />
+                <span className="font-mono-tabular">
+                  周辺開拓{surveyAssignedCount > 0 ? ` (${surveyAssignedCount}隊)` : ''}
+                </span>
+              </button>
+            </div>
+
+            {deskTab === 'quests' && (
+              <span className="font-mono-tabular text-[11px] text-[#b8a691]">
+                評判基準{' '}
+                <strong className="text-amber-300">★{effectiveStandard}</strong>
+                {effectiveStandard > townMinDiff && (
+                  <>
+                    {' · '}格下新規 {newBelowCount}/{NEW_BELOW_STANDARD_CAP}
+                    {carriedBelowCount > 0 ? `（持越+${carriedBelowCount}）` : ''}
+                  </>
+                )}
+              </span>
+            )}
+
+            {deskTab === 'quests' && deskDangerCount > 0 && (
               <Badge tone="danger">
                 <ShieldAlert size={11} aria-hidden="true" />
                 要警戒 {deskDangerCount}件
@@ -159,7 +310,7 @@ export function DeskView({
             )}
           </div>
 
-          {isMobile && (
+          {isMobile && deskTab === 'quests' && (
             <GameButton
               size="md"
               variant="secondary"
@@ -180,98 +331,296 @@ export function DeskView({
           )}
         </div>
 
-        {bossAssaultCommitted && (
-          <div className="mb-2.5 rounded-lg border border-red-800/55 bg-red-950/30 px-3 py-1.5 text-[11px] text-red-200">
-            ※ ボス総力戦の予定中です。通常依頼への割り振りは停止中ですが、厄介ごとの処理や依頼の差し替えは実行できます。
-          </div>
-        )}
+        {deskTab === 'quests' ? (
+          <>
+            {bossAssaultCommitted && (
+              <div className="mb-2.5 rounded-lg border border-red-800/55 bg-red-950/30 px-3 py-1.5 text-[11px] text-red-200">
+                ※ ボス総力戦の予定中です。通常依頼への割り振りは停止中ですが、厄介ごとの処理や依頼の差し替えは実行できます。
+              </div>
+            )}
 
-        {sortedQuests.length === 0 ? (
-          <div className="space-y-3 rounded-lg border border-dashed border-line bg-[#18120e] px-4 py-6 text-center text-xs text-[#9c8b77]">
-            <p>
-              手元の依頼カードはすべてパーティーへ渡されました。そのまま派遣を実行するか、割当を調整できます。
-            </p>
-            <GameButton
-              size="md"
-              variant="secondary"
-              onClick={onOpenAssign}
-              className="mx-auto"
-            >
-              <Users size={14} aria-hidden="true" />
-              <span>割り振り済みを確認・戻す</span>
-            </GameButton>
-          </div>
-        ) : (
-          <QuestFanDeck
-            quests={sortedQuests}
-            selectedQuestId={selectedQuestId}
-            onSelectQuest={onSelectQuest}
-          />
-        )}
+            {sortedQuests.length === 0 ? (
+              <div className="space-y-3 rounded-lg border border-dashed border-line bg-[#18120e] px-4 py-6 text-center text-xs text-[#9c8b77]">
+                <p>
+                  手元の依頼カードはすべてパーティーへ渡されました。そのまま派遣を実行するか、割当を調整できます。
+                </p>
+                <GameButton
+                  size="md"
+                  variant="secondary"
+                  onClick={onOpenAssign}
+                  className="mx-auto"
+                >
+                  <Users size={14} aria-hidden="true" />
+                  <span>割り振り済みを確認・戻す</span>
+                </GameButton>
+              </div>
+            ) : (
+              <QuestFanDeck
+                quests={sortedQuests}
+                selectedQuestId={selectedQuestId}
+                onSelectQuest={onSelectQuest}
+              />
+            )}
 
-        {isMobile && selectedQuest && (
-          <div className="mt-2 rounded-lg border border-line bg-[#19130f] p-2.5">
-            <div className="flex items-start justify-between gap-2">
-              <div className="min-w-0">
-                <div className="flex items-center gap-1.5">
-                  <DifficultyStars difficulty={selectedQuest.difficulty} variant="dark" size={10} />
-                  <span className="truncate text-[11px] font-semibold text-ink">
-                    {selectedQuest.title}
+            {isMobile && selectedQuest && (
+              <div className="mt-2 rounded-lg border border-line bg-[#19130f] p-2.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <DifficultyStars difficulty={selectedQuest.difficulty} variant="dark" size={10} />
+                      <span className="truncate text-[11px] font-semibold text-ink">
+                        {selectedQuest.title}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 font-mono-tabular text-[10px] text-ink-muted">
+                      所要 {selectedQuest.durationDays}日 · +{selectedQuest.rewardGold}G · 発展+
+                      {selectedQuest.rewardProsperity}
+                      {(selectedQuest.rewardMaterials ?? 0) > 0
+                        ? ` · 資材+${selectedQuest.rewardMaterials}`
+                        : ''}
+                      {selectedQuest.designatedPartyName ? ` · ${selectedQuest.designatedPartyName}専用` : ''}
+                    </p>
+                    {selectedQuest.rewardEquipment && (
+                      <p className="mt-0.5 inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-300">
+                        <Shield size={10} aria-hidden="true" />
+                        <span>
+                          装備報酬: {selectedQuest.rewardEquipment.name}（+{selectedQuest.rewardEquipment.power}）
+                        </span>
+                      </p>
+                    )}
+                  </div>
+                  <span className="shrink-0 rounded border border-line-strong px-1.5 py-0.5 text-[9px] text-[#c8b9a6]">
+                    選択中
                   </span>
                 </div>
-                <p className="mt-0.5 font-mono-tabular text-[10px] text-ink-muted">
-                  所要 {selectedQuest.durationDays}日 · +{selectedQuest.rewardGold}G · 発展+
-                  {selectedQuest.rewardProsperity}
-                  {selectedQuest.designatedPartyName ? ` · ${selectedQuest.designatedPartyName}専用` : ''}
+                <div className="mt-2 grid grid-cols-2 gap-1.5">
+                  <GameButton size="md" variant="secondary" onClick={onOpenQuestDetail}>
+                    <ScrollText size={12} aria-hidden="true" />
+                    <span>明細</span>
+                  </GameButton>
+                  <GameButton
+                    size="md"
+                    variant="primary"
+                    disabled={bossAssaultCommitted}
+                    onClick={onOpenAssign}
+                  >
+                    <Users size={12} aria-hidden="true" />
+                    <span>{bossAssaultCommitted ? '総力戦予定中' : '割り振る'}</span>
+                  </GameButton>
+                </div>
+                {!selectedQuest.isScenario && (() => {
+                  const isNormalSwap =
+                    !selectedQuest.isTrouble && !selectedQuest.designatedPartyId;
+                  const omakasePricing = getQuestSwapOptionPricing(
+                    dailySwapCount,
+                    selectedQuest.category,
+                    null
+                  );
+                  return (
+                    <div className="mt-1.5">
+                      <button
+                        type="button"
+                        disabled={!isNormalSwap && gold < swapCost}
+                        onClick={onSwapQuest}
+                        className={`inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-md border px-2.5 text-[11px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
+                          selectedQuest.isTrouble
+                            ? 'border-orange-500/55 bg-orange-950/35 text-orange-200 hover:bg-orange-950/55'
+                            : selectedQuest.designatedPartyId
+                              ? 'border-purple-500/50 bg-purple-950/30 text-purple-200 hover:bg-purple-950/50'
+                              : 'border-line bg-[#241b15] text-[#d8cbb9] hover:border-amber-500/50'
+                        }`}
+                      >
+                        <RefreshCw size={11} aria-hidden="true" />
+                        <span>
+                          {selectedQuest.isTrouble
+                            ? `報酬を上乗せして他にまわす（${swapCost}G）`
+                            : selectedQuest.designatedPartyId
+                              ? `キャンセル料を払って断る（${swapCost}G）`
+                              : omakasePricing.cost === 0
+                                ? `他の依頼を探す（無料〜${swapCost}G）`
+                                : `他の依頼を探す（${omakasePricing.cost}G〜 · 今週${dailySwapCount + 1}回目）`}
+                        </span>
+                      </button>
+                    </div>
+                  );
+                })()}
+              </div>
+            )}
+          </>
+        ) : (
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#352920] bg-[#1a130f] px-3 py-2 text-xs">
+              <div className="space-y-0.5">
+                <p className="font-semibold text-sky-200">
+                  周辺地域の調査・開拓（1週派遣）
+                </p>
+                <p className="text-[11px] text-[#b4a28c]">
+                  待機部隊を派遣すると開拓資材と報酬金を持ち帰り、100%踏破でボス総力戦の弱点解析が進みます。
                 </p>
               </div>
-              <span className="shrink-0 rounded border border-line-strong px-1.5 py-0.5 text-[9px] text-[#c8b9a6]">
-                選択中
+              <span className="font-mono-tabular text-xs font-bold text-amber-300">
+                現在のボス解析ボーナス +{totalIntelBonus}%
               </span>
             </div>
-            <div className="mt-2 grid grid-cols-2 gap-1.5">
-              <GameButton size="md" variant="secondary" onClick={onOpenQuestDetail}>
-                <ScrollText size={12} aria-hidden="true" />
-                <span>明細</span>
-              </GameButton>
-              <GameButton
-                size="md"
-                variant="primary"
-                disabled={bossAssaultCommitted}
-                onClick={onOpenAssign}
-              >
-                <Users size={12} aria-hidden="true" />
-                <span>{bossAssaultCommitted ? '総力戦予定中' : '割り振る'}</span>
-              </GameButton>
-            </div>
-            {!selectedQuest.isScenario && (
-              <button
-                type="button"
-                disabled={gold < swapCost}
-                onClick={onSwapQuest}
-                className={`mt-1.5 inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-md border px-2.5 text-[11px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
-                  selectedQuest.isTrouble
-                    ? 'border-orange-500/55 bg-orange-950/35 text-orange-200 hover:bg-orange-950/55'
-                    : selectedQuest.designatedPartyId
-                      ? 'border-purple-500/50 bg-purple-950/30 text-purple-200 hover:bg-purple-950/50'
-                      : 'border-line bg-[#241b15] text-[#d8cbb9] hover:border-amber-500/50'
-                }`}
-              >
-                <RefreshCw size={11} aria-hidden="true" />
-                <span>
-                  {selectedQuest.isTrouble
-                    ? `報酬を上乗せして他にまわす（${swapCost}G）`
-                    : selectedQuest.designatedPartyId
-                      ? `キャンセル料を払って断る（${swapCost}G）`
-                      : `他の依頼を探す（${swapCost}G）`}
-                </span>
-              </button>
+
+            {bossAssaultCommitted && (
+              <div className="rounded-lg border border-red-800/55 bg-red-950/30 px-3 py-1.5 text-[11px] text-red-200">
+                ※ ボス総力戦の予定中は開拓調査へ派遣できません。
+              </div>
             )}
+
+            <div className="grid gap-2.5 sm:grid-cols-2">
+              {SURVEY_REGION_ORDER.map((regionId) => {
+                const meta = SURVEY_REGION_META[regionId];
+                const state = surveyRegions.find((r) => r.id === regionId) ?? {
+                  id: regionId,
+                  progress: 0,
+                  dangerAlert: 10,
+                  completedCount: 0,
+                };
+                const unlocked = townLevel >= meta.unlockTownLevel;
+                const assignedHere = readyParties.filter(
+                  (p) => surveyAssignments[p.id] === regionId
+                );
+
+                return (
+                  <div
+                    key={regionId}
+                    className={`rounded-lg border p-3 ${
+                      unlocked
+                        ? 'border-[#3a2d24] bg-[#1c1510]'
+                        : 'border-[#2c221b] bg-[#16100c] opacity-75'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          {!unlocked && (
+                            <Lock size={12} className="shrink-0 text-[#9c8b78]" aria-hidden="true" />
+                          )}
+                          <h3 className="truncate text-sm font-bold text-ink">
+                            {meta.name}
+                          </h3>
+                        </div>
+                        <p className="mt-0.5 text-[11px] text-[#9e8c77]">
+                          {meta.subtitle}
+                        </p>
+                      </div>
+                      <span className="shrink-0 font-mono-tabular text-[11px] font-semibold text-amber-300">
+                        推奨Lv.{meta.recommendedLevel}
+                      </span>
+                    </div>
+
+                    <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-[#cbb89e]">
+                      <span className="inline-flex items-center gap-1">
+                        適性:
+                        {meta.elements.map((el) => (
+                          <ElementSymbol key={el} element={el} size={11} showLabel={false} />
+                        ))}
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span className="font-mono-tabular text-sky-300">
+                        資材+{meta.baseMaterialsYield}〜
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span className="font-mono-tabular text-amber-300">
+                        +{meta.baseGoldYield}G
+                      </span>
+                    </div>
+
+                    <div className="mt-2">
+                      <div className="flex items-center justify-between text-[10px]">
+                        <span className="text-[#9e8c77]">
+                          調査進捗{' '}
+                          {state.completedCount > 0 && (
+                            <strong className="text-emerald-300">
+                              （踏破{state.completedCount}回済）
+                            </strong>
+                          )}
+                        </span>
+                        <span className="font-mono-tabular font-semibold text-sky-200">
+                          {state.progress}%
+                        </span>
+                      </div>
+                      <div className="gauge-track mt-1 h-1.5 w-full">
+                        <div
+                          className="h-full bg-sky-400 transition-[width] duration-200"
+                          style={{ width: `${Math.min(100, state.progress)}%` }}
+                        />
+                      </div>
+                      <p className="mt-1 text-[10px] text-[#9e8c77]">{meta.bossBonusNote}</p>
+                    </div>
+
+                    {unlocked ? (
+                      <div className="mt-2.5 space-y-1.5 border-t border-[#2d231b] pt-2">
+                        {assignedHere.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5">
+                            {assignedHere.map((p) => (
+                              <button
+                                key={p.id}
+                                type="button"
+                                onClick={() => onAssignSurvey(p.id, null)}
+                                className="inline-flex min-h-[32px] items-center gap-1 rounded border border-sky-400/50 bg-sky-950/40 px-2 text-[11px] font-semibold text-sky-100 hover:bg-sky-900/50"
+                                title="開拓派遣を取り消す"
+                              >
+                                <ElementSymbol element={p.element} size={11} showLabel={false} />
+                                <span>{p.name}</span>
+                                <X size={11} aria-hidden="true" />
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                        <div className="flex items-center gap-2">
+                          <select
+                            aria-label={`${meta.name}に派遣する部隊を選択`}
+                            disabled={bossAssaultCommitted || readyParties.length === 0}
+                            value=""
+                            onChange={(e) => {
+                              const pid = e.target.value;
+                              if (pid) onAssignSurvey(pid, regionId);
+                            }}
+                            className="min-h-[38px] w-full rounded-md border border-[#44352a] bg-[#16100c] px-2.5 text-xs text-ink focus:border-sky-400 focus:outline-none disabled:opacity-45"
+                          >
+                            <option value="">
+                              {readyParties.length === 0
+                                ? '待機中の部隊がありません'
+                                : '+ 待機部隊を開拓へ派遣する…'}
+                            </option>
+                            {readyParties
+                              .filter((p) => surveyAssignments[p.id] !== regionId)
+                              .map((p) => {
+                                const hasQuests = (partyAssignments[p.id]?.length ?? 0) > 0;
+                                const otherSurvey = surveyAssignments[p.id];
+                                const isMatch = meta.elements.includes(p.element);
+                                const note = hasQuests
+                                  ? '（依頼割当中→切替）'
+                                  : otherSurvey
+                                    ? `（${SURVEY_REGION_META[otherSurvey].name}から移動）`
+                                    : '';
+                                return (
+                                  <option key={p.id} value={p.id}>
+                                    {p.name} Lv.{p.level}
+                                    {isMatch ? ' ★適性' : ''} · 疲労{p.fatigue ?? 0}% {note}
+                                  </option>
+                                );
+                              })}
+                          </select>
+                        </div>
+                      </div>
+                    ) : (
+                      <p className="mt-2 border-t border-[#2d231b] pt-2 text-[11px] text-[#9e8c77]">
+                        街Lv.{meta.unlockTownLevel}に到達すると開拓可能になります
+                      </p>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
           </div>
         )}
       </section>
 
-      {!isMobile && selectedQuest && (
+      {!isMobile && deskTab === 'quests' && selectedQuest && (
         <QuestParchment
           quest={selectedQuest}
           gold={gold}

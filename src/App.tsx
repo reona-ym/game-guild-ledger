@@ -5,15 +5,19 @@ import {
   Building2,
   CheckCircle2,
   Crown,
+  Hammer,
+  Handshake,
   HelpCircle,
   RotateCcw,
   ScrollText,
+  X,
 } from 'lucide-react';
 import { ElementSymbol } from './components/AttributeIcon';
 import { DayTransitionOverlay } from './components/DayTransitionOverlay';
 import { PartyAssignModal } from './components/PartyAssignModal';
 import { PartyDetailModal } from './components/PartyDetailModal';
 import { QuestDetailModal } from './components/QuestDetailModal';
+import { QuestSwapModal } from './components/QuestSwapModal';
 import { RoundSummaryModal } from './components/RoundSummaryModal';
 import { ScoutModal } from './components/ScoutModal';
 import { TownRankUpEvent, TownRankUpModal } from './components/TownRankUpModal';
@@ -27,12 +31,23 @@ import { PartyInjuryNotice } from './components/game/PartyInjuryNotice';
 import { PartyPanel } from './components/game/PartyPanel';
 import { RecordsView } from './components/game/RecordsView';
 import { SheetFrame } from './components/game/SheetFrame';
-import { TownPanel } from './components/game/TownPanel';
+import {
+  FacilityServiceModal,
+  type ServiceFacilityId,
+} from './components/game/FacilityServiceModal';
+import {
+  DiplomacyList,
+  FacilitiesList,
+  TownPanel,
+} from './components/game/TownPanel';
 import { TutorialTip } from './components/game/TutorialTip';
 import {
   createStarterParties,
   DESK_TEXTURE_PATH,
   DEVELOPMENT_SECTOR_META,
+  getExpForNextLevel,
+  getMaxLevelForParty,
+  getRequiredReputationForLevel,
   MAX_QUESTS_PER_PARTY,
   TOWN_RANK_UP_PROSPERITY_BONUS,
   TOWN_STAGES,
@@ -48,16 +63,49 @@ import {
   SCENARIO_ROUTES,
 } from './data/scenarioData';
 import {
+  buildGuildSupplyItem,
+  canEquipItemOnMember,
+  EQUIPMENT_SLOT_META,
+  getGuildSupplyCost,
+} from './data/equipmentData';
+import {
+  canUpgradeAnyFatigueFacility,
+  createInitialSurveyRegions,
+  FACTION_META,
+  FACTION_ORDER,
+  FACILITY_META,
+  FACILITY_ORDER,
+  getEquipmentShopPolicy,
+  getFacilityUpgradeCost,
+  getFactionAidCost,
+  getHealDiscountRate,
+  getMarketPolicy,
+  getSwapDiscountRate,
+  getTrainingPolicy,
+  INITIAL_FACTION_STANDING,
+  INITIAL_GUILD_FACILITIES,
+  INITIAL_MATERIALS,
+  SURVEY_REGION_META,
+} from './data/sevenAxesData';
+import {
   AdventurerParty,
   ChronicleEntry,
   DayReport,
   DevelopmentSector,
   DispatchTransitionData,
+  ElementType,
+  EquipmentSlot,
+  FacilityId,
+  FactionId,
+  FactionStanding,
   GameState,
+  GuildFacilities,
   Quest,
   ScenarioRoute,
   ScenarioTrack,
   ScoutCandidate,
+  SurveyRegionId,
+  SurveyRegionState,
   TownDevelopment,
 } from './types/game';
 import {
@@ -69,6 +117,7 @@ import {
   getDismissSeveranceCost,
   getHealInjuryCost,
   getQuestSwapCost,
+  getQuestSwapOptionPricing,
   getReputationPenaltyGold,
   getReputationRank,
   getSectorInvestCost,
@@ -98,7 +147,6 @@ import { sound } from './utils/sound';
 const INITIAL_REPUTATION = 30;
 const FREE_DISMISS_REP_PENALTY = 5;
 const REROLL_SCOUT_COST = 15;
-const SUPPORT_PATIENCE_COST = 30;
 const INVEST_PROSPERITY_GAIN_MIN = 25;
 const INVEST_PROSPERITY_GAIN_MAX = 320;
 
@@ -106,6 +154,19 @@ export default function App() {
   const [gameState, setGameState] = useState<GameState>('TITLE_MENU');
   const [day, setDay] = useState<number>(1);
   const [gold, setGold] = useState<number>(100);
+  const [materials, setMaterials] = useState<number>(INITIAL_MATERIALS);
+  const [facilities, setFacilities] = useState<GuildFacilities>(
+    INITIAL_GUILD_FACILITIES
+  );
+  const [factions, setFactions] = useState<FactionStanding>(
+    INITIAL_FACTION_STANDING
+  );
+  const [surveyRegions, setSurveyRegions] = useState<SurveyRegionState[]>(() =>
+    createInitialSurveyRegions()
+  );
+  const [surveyAssignments, setSurveyAssignments] = useState<
+    Record<string, SurveyRegionId>
+  >({});
   const [development, setDevelopment] = useState<TownDevelopment>(
     INITIAL_TOWN_DEVELOPMENT
   );
@@ -147,6 +208,7 @@ export default function App() {
   );
   const [highestTownLevel, setHighestTownLevel] = useState<number>(1);
   const [dailyQuestSwapCount, setDailyQuestSwapCount] = useState<number>(0);
+  const [swapModalQuestId, setSwapModalQuestId] = useState<string | null>(null);
   const [questCooldowns, setQuestCooldowns] = useState<Record<string, number>>(
     {}
   );
@@ -163,6 +225,18 @@ export default function App() {
     Partial<Record<ScenarioRoute, ClearedRouteRecord>>
   >(() => loadClearedRoutes());
   const [activeArea, setActiveArea] = useState<ActiveArea>('desk');
+  const [townTabRequest, setTownTabRequest] = useState<{
+    tab: 'town' | 'facilities' | 'diplomacy';
+    seq: number;
+  } | null>(null);
+  const [isSummaryFacilitiesOpen, setIsSummaryFacilitiesOpen] =
+    useState<boolean>(false);
+  const [summaryFacilitiesTab, setSummaryFacilitiesTab] = useState<
+    'facilities' | 'diplomacy'
+  >('facilities');
+  const [activeServiceFacility, setActiveServiceFacility] =
+    useState<ServiceFacilityId | null>(null);
+  const [weeklyMarketPurchased, setWeeklyMarketPurchased] = useState<number>(0);
   const [isRecordsOpen, setIsRecordsOpen] = useState<boolean>(false);
   const [isPartyDrawerOpen, setIsPartyDrawerOpen] = useState<boolean>(false);
   const [isTownSheetOpen, setIsTownSheetOpen] = useState<boolean>(false);
@@ -187,6 +261,7 @@ export default function App() {
     isHelpOpen ||
     isScoutOpen ||
     (isQuestDetailOpen && Boolean(detailModalQuest || deskQuests.length > 0)) ||
+    Boolean(swapModalQuestId) ||
     isPartyAssignOpen ||
     isConfirmNextDayOpen ||
     isConfirmNewGameOpen ||
@@ -233,6 +308,11 @@ export default function App() {
       resumeState,
       day,
       gold,
+      materials,
+      facilities,
+      factions,
+      surveyRegions,
+      surveyAssignments,
       development,
       townLevel,
       reputation,
@@ -256,11 +336,17 @@ export default function App() {
       questCooldowns,
       scenarioQuest,
       bossAssaultCommitted,
+      weeklyMarketPurchased,
     });
   }, [
     gameState,
     day,
     gold,
+    materials,
+    facilities,
+    factions,
+    surveyRegions,
+    surveyAssignments,
     development,
     sectorInvestCounts,
     townLevel,
@@ -282,6 +368,7 @@ export default function App() {
     questCooldowns,
     scenarioQuest,
     bossAssaultCommitted,
+    weeklyMarketPurchased,
     tutorialDismissed,
     victoryAcknowledged,
   ]);
@@ -303,8 +390,22 @@ export default function App() {
   const repRank = getReputationRank(reputation);
   const threatStage = getThreatStage(threat, penaltyTownLevel);
   const repPenaltyGold = getReputationPenaltyGold(reputation, penaltyTownLevel);
-  const healInjuryCost = getHealInjuryCost(townLevel);
-  const normalSwapCost = getQuestSwapCost(dailyQuestSwapCount);
+  const healDiscountRate = getHealDiscountRate(facilities, factions);
+  const healMarkup = (factions.sanctuary ?? 50) < 30 ? 0.15 : 0;
+  const healInjuryCost = Math.max(
+    10,
+    Math.round(
+      getHealInjuryCost(townLevel) * Math.max(0.45, 1 - healDiscountRate + healMarkup)
+    )
+  );
+  const swapDiscountRate = getSwapDiscountRate(facilities);
+  const normalSwapCost = Math.round(
+    getQuestSwapCost(dailyQuestSwapCount) * (1 - swapDiscountRate)
+  );
+  const effectiveRerollScoutCost =
+    (factions.explorers ?? 50) < 30
+      ? Math.round(REROLL_SCOUT_COST * 1.25)
+      : REROLL_SCOUT_COST;
 
   const sortedDeskQuests = useMemo(() => sortQuests(deskQuests), [deskQuests]);
   const deskDangerCount = useMemo(
@@ -334,6 +435,11 @@ export default function App() {
     : selectedQuest?.designatedPartyId
       ? (selectedQuest.cancelFee ?? 40)
       : normalSwapCost;
+
+  const swapModalQuest = useMemo(
+    () => deskQuests.find((q) => q.id === swapModalQuestId) ?? null,
+    [deskQuests, swapModalQuestId]
+  );
 
   const detailParty = useMemo(
     () => parties.find((p) => p.id === detailPartyId) ?? null,
@@ -461,10 +567,16 @@ export default function App() {
       null,
       undefined,
       Boolean(initialScenario?.isBoss),
-      'main'
+      'main',
+      INITIAL_REPUTATION
     );
     setDay(1);
     setGold(100);
+    setMaterials(INITIAL_MATERIALS);
+    setFacilities({ ...INITIAL_GUILD_FACILITIES });
+    setFactions({ ...INITIAL_FACTION_STANDING });
+    setSurveyRegions(createInitialSurveyRegions());
+    setSurveyAssignments({});
     setDevelopment(INITIAL_TOWN_DEVELOPMENT);
     setSectorInvestCounts(INITIAL_TOWN_DEVELOPMENT);
     setTownLevel(1);
@@ -496,6 +608,9 @@ export default function App() {
     setCompletedScenarioKeys([]);
     setHighestTownLevel(1);
     setDailyQuestSwapCount(0);
+    setWeeklyMarketPurchased(0);
+    setActiveServiceFacility(null);
+    setSwapModalQuestId(null);
     setQuestCooldowns({});
     setGameOverReason('no_parties');
     setTutorialDismissed(false);
@@ -504,6 +619,8 @@ export default function App() {
     setIsRecordsOpen(false);
     setIsPartyDrawerOpen(false);
     setIsTownSheetOpen(false);
+    setIsSummaryFacilitiesOpen(false);
+    setSummaryFacilitiesTab('facilities');
     setTownRankUpEvent(null);
     setIsHelpOpen(false);
     setIsScoutOpen(false);
@@ -580,6 +697,11 @@ export default function App() {
 
     setDay(data.day);
     setGold(data.gold);
+    setMaterials(data.materials ?? INITIAL_MATERIALS);
+    setFacilities(data.facilities ?? { ...INITIAL_GUILD_FACILITIES });
+    setFactions(data.factions ?? { ...INITIAL_FACTION_STANDING });
+    setSurveyRegions(data.surveyRegions ?? createInitialSurveyRegions());
+    setSurveyAssignments(data.surveyAssignments ?? {});
     setDevelopment(data.development);
     setSectorInvestCounts(data.sectorInvestCounts ?? INITIAL_TOWN_DEVELOPMENT);
     setTownLevel(data.townLevel);
@@ -608,6 +730,9 @@ export default function App() {
       Math.max(data.townLevel, data.highestTownLevel ?? data.townLevel)
     );
     setDailyQuestSwapCount(data.dailyQuestSwapCount ?? 0);
+    setWeeklyMarketPurchased(data.weeklyMarketPurchased ?? 0);
+    setActiveServiceFacility(null);
+    setSwapModalQuestId(null);
     setQuestCooldowns(data.questCooldowns ?? {});
     setGameOverReason('no_parties');
     setTutorialDismissed(Boolean(data.tutorialDismissed));
@@ -625,9 +750,10 @@ export default function App() {
     setIsConfirmNextDayOpen(false);
     setIsConfirmNewGameOpen(false);
     setScoutCandidates([]);
+    // Post-clear saves resume in PLAYING so players can continue and pick another route.
     setGameState(
       alreadyClearedFinal || data.resumeState === 'VICTORY'
-        ? 'VICTORY'
+        ? 'PLAYING'
         : data.resumeState
     );
     sound.playPaperSelect();
@@ -701,6 +827,12 @@ export default function App() {
       ...prev,
       [partyId]: [...(prev[partyId] ?? []), handedQuest],
     }));
+    setSurveyAssignments((prev) => {
+      if (!prev[partyId]) return prev;
+      const next = { ...prev };
+      delete next[partyId];
+      return next;
+    });
 
     if (scenarioQuest?.id === handedQuest.id) {
       setScenarioQuest(null);
@@ -750,6 +882,7 @@ export default function App() {
       ]);
     }
     setPartyAssignments({});
+    setSurveyAssignments({});
     setBossAssaultCommitted(true);
     sound.playStamp();
   }
@@ -834,6 +967,13 @@ export default function App() {
 
     const sortedRemaining = sortQuests(result.remainingDeskQuests);
     setPartyAssignments(result.nextAssignments);
+    setSurveyAssignments((prev) => {
+      const next = { ...prev };
+      for (const [pid, list] of Object.entries(result.nextAssignments)) {
+        if (list.length > 0) delete next[pid];
+      }
+      return next;
+    });
     setDeskQuests(result.remainingDeskQuests);
     setSelectedQuestId((curr) =>
       curr && result.remainingDeskQuests.some((q) => q.id === curr)
@@ -890,8 +1030,8 @@ export default function App() {
   }
 
   function rerollScoutCandidates() {
-    if (gold < REROLL_SCOUT_COST) return;
-    setGold((g) => g - REROLL_SCOUT_COST);
+    if (gold < effectiveRerollScoutCost) return;
+    setGold((g) => g - effectiveRerollScoutCost);
     setScoutCandidates(
       generateScoutCandidates(parties, reputation, townLevel)
     );
@@ -956,6 +1096,12 @@ export default function App() {
       delete next[partyId];
       return next;
     });
+    setSurveyAssignments((prev) => {
+      if (!prev[partyId]) return prev;
+      const next = { ...prev };
+      delete next[partyId];
+      return next;
+    });
 
     if (freeFallback) {
       setReputation((r) => Math.max(0, r - FREE_DISMISS_REP_PENALTY));
@@ -984,34 +1130,104 @@ export default function App() {
     sound.playSkip();
   }
 
-  function supportPartyPatience(partyId: string) {
-    if (gold < SUPPORT_PATIENCE_COST) return;
+  function assignPartyToSurvey(
+    partyId: string,
+    regionId: SurveyRegionId | null
+  ) {
+    if (bossAssaultCommitted) return;
     const target = parties.find((p) => p.id === partyId);
-    if (
-      !target ||
-      target.condition !== 'ready' ||
-      target.patienceDays >= target.maxPatienceDays
-    ) {
+    if (!target || target.condition !== 'ready') return;
+
+    if (!regionId) {
+      setSurveyAssignments((prev) => {
+        if (!prev[partyId]) return prev;
+        const next = { ...prev };
+        delete next[partyId];
+        return next;
+      });
+      sound.playSkip();
       return;
     }
-    const nextPatience = Math.min(
-      target.maxPatienceDays,
-      target.patienceDays + 2
-    );
-    setGold((g) => g - SUPPORT_PATIENCE_COST);
-    setParties((prev) =>
-      prev.map((p) =>
-        p.id === partyId ? { ...p, patienceDays: nextPatience } : p
-      )
-    );
-    setChronicle((prev) => [
-      {
-        day,
-        message: `${target.name}へ生活費を援助（${SUPPORT_PATIENCE_COST}G）。待機余裕が ${nextPatience}日へ回復した。`,
-        kind: 'info',
-      },
+
+    const meta = SURVEY_REGION_META[regionId];
+    if (townLevel < meta.unlockTownLevel) return;
+
+    const returned = partyAssignments[partyId] ?? [];
+    if (returned.length > 0) {
+      const returnedBoss = returned.find((q) => q.isBoss) ?? null;
+      const returnedNormals = returned.filter((q) => !q.isBoss);
+      if (returnedBoss) setScenarioQuest(returnedBoss);
+      if (returnedNormals.length > 0) {
+        setDeskQuests((prev) => [
+          ...prev,
+          ...returnedNormals.filter((rq) => !prev.some((dq) => dq.id === rq.id)),
+        ]);
+      }
+      setPartyAssignments((prev) => {
+        const next = { ...prev };
+        delete next[partyId];
+        return next;
+      });
+    }
+
+    setSurveyAssignments((prev) => ({
       ...prev,
-    ]);
+      [partyId]: regionId,
+    }));
+    sound.playStamp();
+  }
+
+  function upgradeFacility(facilityId: FacilityId) {
+    const curLv = facilities[facilityId] ?? 0;
+    const cost = getFacilityUpgradeCost(facilityId, curLv);
+    if (!cost || gold < cost.gold || materials < cost.materials) return;
+    const nextLv = curLv + 1;
+    setGold((g) => g - cost.gold);
+    setMaterials((m) => m - cost.materials);
+    setFacilities((prev) => ({
+      ...prev,
+      [facilityId]: nextLv,
+    }));
+    const meta = FACILITY_META[facilityId];
+    setChronicle((prev) =>
+      [
+        {
+          day,
+          message: `【施設拡張】「${meta.name}」を Lv.${nextLv} へ拡張した（-${cost.gold}G / 資材-${cost.materials}）。`,
+          kind: 'growth' as const,
+        },
+        ...prev,
+      ].slice(0, 45)
+    );
+    sound.playLevelUp();
+  }
+
+  function aidFaction(factionId: FactionId) {
+    const cur = factions[factionId] ?? 50;
+    if (cur >= 100) return;
+    const cost = getFactionAidCost(cur);
+    if (gold < cost) return;
+    const meta = FACTION_META[factionId];
+    const rivalId = meta.rivalId;
+    const rivalMeta = FACTION_META[rivalId];
+    const nextSelf = Math.min(100, cur + 12);
+    const nextRival = Math.max(0, (factions[rivalId] ?? 50) - 4);
+    setGold((g) => g - cost);
+    setFactions((prev) => ({
+      ...prev,
+      [factionId]: nextSelf,
+      [rivalId]: nextRival,
+    }));
+    setChronicle((prev) =>
+      [
+        {
+          day,
+          message: `【外交支援】${meta.name}へ支援物資を贈り信用 ${nextSelf} へ上昇（-${cost}G / ${rivalMeta.name} ${nextRival}）。`,
+          kind: 'info' as const,
+        },
+        ...prev,
+      ].slice(0, 45)
+    );
     sound.playSuccess();
   }
 
@@ -1038,7 +1254,7 @@ export default function App() {
         message: `${target.name}へ治療薬を差し入れ（${healInjuryCost}G）。${
           nextRecovery === 0
             ? '即時復帰が可能になった。'
-            : `残り療養日数が ${nextRecovery}日へ短縮された。`
+            : `残り療養週数が ${nextRecovery}週へ短縮された。`
         }`,
         kind: 'info',
       },
@@ -1047,16 +1263,209 @@ export default function App() {
     sound.playSuccess();
   }
 
-  function swapSelectedQuest() {
-    if (!selectedQuest || selectedQuest.isScenario) return;
-    const swapCost = selectedQuest.isTrouble
-      ? (selectedQuest.hushCost ?? 90)
-      : selectedQuest.designatedPartyId
-        ? (selectedQuest.cancelFee ?? 40)
-        : normalSwapCost;
+  function buyFacilityEquipment(
+    facilityId: 'smithy' | 'armory',
+    partyId: string,
+    memberId: string,
+    slot: EquipmentSlot,
+    tier: 1 | 2 | 3 | 4 | 5
+  ) {
+    const policy = getEquipmentShopPolicy(
+      facilityId,
+      facilities,
+      factions,
+      townLevel
+    );
+    if (!policy.unlocked || !policy.slots.includes(slot) || tier > policy.maxTier) {
+      return;
+    }
+    const party = parties.find((p) => p.id === partyId);
+    if (!party || party.condition === 'on_mission') return;
+    const member = party.members?.find((m) => m.id === memberId);
+    if (!member) return;
+    const cost = Math.max(
+      10,
+      Math.round(getGuildSupplyCost(tier) * (1 - policy.discountRate))
+    );
+    if (gold < cost) return;
+    const newItem = buildGuildSupplyItem(slot, tier);
+    const check = canEquipItemOnMember(member, newItem);
+    if (!check.canEquip) return;
+
+    setGold((g) => g - cost);
+    setParties((prev) =>
+      prev.map((p) => {
+        if (p.id !== partyId) return p;
+        return {
+          ...p,
+          satisfaction: Math.min(100, (p.satisfaction ?? 70) + 8),
+          members: (p.members ?? []).map((m) => {
+            if (m.id !== memberId) return m;
+            return {
+              ...m,
+              equipment: {
+                ...m.equipment,
+                [slot]: newItem,
+              },
+            };
+          }),
+        };
+      })
+    );
+    const slotMeta = EQUIPMENT_SLOT_META[slot];
+    const shopName = FACILITY_META[facilityId].name;
+    setChronicle((prev) =>
+      [
+        {
+          day,
+          message: `【${shopName}】${party.name}の${member.name}に${slotMeta.slotLabel}「${newItem.name}（戦力+${newItem.power}）」を購入・支給した（-${cost}G / 満足度+8）。`,
+          kind: 'growth' as const,
+        },
+        ...prev,
+      ].slice(0, 45)
+    );
+    sound.playSuccess();
+  }
+
+  function trainPartyAtFacility(
+    partyId: string,
+    courseId: 'basic' | 'practical' | 'elite'
+  ) {
+    const policy = getTrainingPolicy(facilities, factions);
+    const course = policy.courses.find((c) => c.id === courseId);
+    if (!policy.unlocked || !course || !course.unlocked || gold < course.cost) {
+      return;
+    }
+    const target = parties.find((p) => p.id === partyId);
+    if (!target || target.condition === 'on_mission') return;
+    const maxLv = getMaxLevelForParty(Boolean(target.isHeroParty));
+    if (target.level >= maxLv) return;
+
+    setGold((g) => g - course.cost);
+    let leveledTo: number | null = null;
+    setParties((prev) =>
+      prev.map((p) => {
+        if (p.id !== partyId) return p;
+        const pMax = getMaxLevelForParty(Boolean(p.isHeroParty));
+        let nextLevel = p.level;
+        let nextExp = p.exp + course.expGain;
+        let nextReq = p.nextExp;
+        let nextRep = p.requiredReputation;
+        while (nextExp >= nextReq && nextLevel < pMax) {
+          nextExp -= nextReq;
+          nextLevel += 1;
+          nextReq = getExpForNextLevel(nextLevel, Boolean(p.isHeroParty));
+          nextRep = Math.max(nextRep, getRequiredReputationForLevel(nextLevel));
+        }
+        if (nextLevel >= pMax) {
+          nextExp = nextReq;
+        }
+        if (nextLevel > p.level) leveledTo = nextLevel;
+        return {
+          ...p,
+          level: nextLevel,
+          exp: nextExp,
+          nextExp: nextReq,
+          requiredReputation: nextRep,
+          bondLevel: Math.min(100, (p.bondLevel ?? 15) + course.bondGain),
+        };
+      })
+    );
+    setChronicle((prev) =>
+      [
+        {
+          day,
+          message: `【訓練場】${target.name}に「${course.label}」を実施した（-${course.cost}G / EXP+${course.expGain}${leveledTo ? ` / Lv.${leveledTo}昇格!` : ''}）。`,
+          kind: 'growth' as const,
+        },
+        ...prev,
+      ].slice(0, 45)
+    );
+    if (leveledTo) sound.playLevelUp();
+    else sound.playSuccess();
+  }
+
+  function buyMaterialsAtMarket(lotId: 'small' | 'medium' | 'large') {
+    const policy = getMarketPolicy(facilities, factions, weeklyMarketPurchased);
+    const lot = policy.lots.find((l) => l.id === lotId);
+    if (
+      !policy.unlocked ||
+      !lot ||
+      !lot.unlocked ||
+      lot.materials > policy.remainingCap ||
+      gold < lot.cost
+    ) {
+      return;
+    }
+    setGold((g) => g - lot.cost);
+    setMaterials((m) => m + lot.materials);
+    setWeeklyMarketPurchased((n) => n + lot.materials);
+    setChronicle((prev) =>
+      [
+        {
+          day,
+          message: `【取得品市場】開拓資材 +${lot.materials} を購入した（-${lot.cost}G / ${lot.label}）。`,
+          kind: 'info' as const,
+        },
+        ...prev,
+      ].slice(0, 45)
+    );
+    sound.playSuccess();
+  }
+
+  function startNextScenarioRoute(route: ScenarioRoute) {
+    if (clearedRoutes[route]) return;
+    const def = SCENARIO_ROUTES[route];
+    const firstTpl = def.chapters[0].prerequisites[0];
+    const newQuest = firstTpl ? buildScenarioQuest(firstTpl, day) : null;
+    setScenarioRoute(route);
+    setActiveScenarioTrack(route);
+    setBossAssaultCommitted(false);
+    setScenarioQuest(newQuest?.isBoss ? newQuest : null);
+    if (newQuest && !newQuest.isBoss) {
+      setDeskQuests((prev) => [
+        newQuest,
+        ...prev.filter((q) => !q.isScenario),
+      ]);
+      setSelectedQuestId(newQuest.id);
+    }
+    setChronicle((prev) =>
+      [
+        {
+          day,
+          message: `【新たな物語】現在のギルドを引き継ぎ、シナリオ「${def.routeTitle}」への挑戦を開始した。`,
+          kind: 'growth' as const,
+        },
+        ...prev,
+      ].slice(0, 45)
+    );
+    sound.playLevelUp();
+  }
+
+  function executeQuestSwap(
+    targetQuest: Quest,
+    targetCategory: ElementType | null,
+    targetDifficulty: 1 | 2 | 3 | 4 | 5 | null = null
+  ) {
+    if (targetQuest.isScenario) return;
+    const isSpecialSwap = Boolean(
+      targetQuest.isTrouble || targetQuest.designatedPartyId
+    );
+    const rawSwapCost = targetQuest.isTrouble
+      ? (targetQuest.hushCost ?? 90)
+      : targetQuest.designatedPartyId
+        ? (targetQuest.cancelFee ?? 40)
+        : getQuestSwapOptionPricing(
+            dailyQuestSwapCount,
+            targetQuest.category,
+            targetCategory
+          ).cost;
+    const swapCost = isSpecialSwap
+      ? rawSwapCost
+      : Math.round(rawSwapCost * (1 - swapDiscountRate));
     if (gold < swapCost) return;
 
-    const idx = deskQuests.findIndex((q) => q.id === selectedQuest.id);
+    const idx = deskQuests.findIndex((q) => q.id === targetQuest.id);
     if (idx === -1) return;
     const existingTitles = new Set(deskQuests.map((q) => q.title));
     const cooldownSet = new Set(
@@ -1070,38 +1479,41 @@ export default function App() {
       currentThreat: threat,
       development,
       cooldownTitles: cooldownSet,
+      targetCategory,
+      targetDifficulty,
     });
     const nextDesk = [...deskQuests];
     nextDesk[idx] = replacement;
     setGold((g) => g - swapCost);
     setDeskQuests(nextDesk);
     setSelectedQuestId(replacement.id);
+    setSwapModalQuestId(null);
     setQuestCooldowns((prev) => {
       const next: Record<string, number> = {};
       for (const [t, untilDay] of Object.entries(prev)) {
         if (untilDay >= day) next[t] = untilDay;
       }
-      next[selectedQuest.title] = day + 2;
+      next[targetQuest.title] = day + 2;
       return next;
     });
 
-    if (selectedQuest.isTrouble) {
-      const threatDrop = (selectedQuest.boardDaysStayed ?? 1) >= 2 ? 8 : 5;
+    if (targetQuest.isTrouble) {
+      const threatDrop = (targetQuest.boardDaysStayed ?? 1) >= 2 ? 8 : 5;
       setThreat((t) => Math.max(0, t - threatDrop));
       setChronicle((prev) => [
         {
           day,
-          message: `資金 ${swapCost}G を上乗せし、厄介ごと「${selectedQuest.title}」を他へまわした（脅威度 -${threatDrop}%）。`,
+          message: `資金 ${swapCost}G を上乗せし、厄介ごと「${targetQuest.title}」を他へまわした（脅威度 -${threatDrop}%）。`,
           kind: 'info',
         },
         ...prev,
       ]);
       sound.playSuccess();
-    } else if (selectedQuest.designatedPartyId) {
+    } else if (targetQuest.designatedPartyId) {
       setChronicle((prev) => [
         {
           day,
-          message: `キャンセル料 ${swapCost}G を支払い、「${selectedQuest.designatedPartyName ?? '指定部隊'}」への指名依頼「${selectedQuest.title}」を断った。`,
+          message: `キャンセル料 ${swapCost}G を支払い、「${targetQuest.designatedPartyName ?? '指定部隊'}」への指名依頼「${targetQuest.title}」を断った。`,
           kind: 'info',
         },
         ...prev,
@@ -1111,6 +1523,12 @@ export default function App() {
       setDailyQuestSwapCount((c) => c + 1);
       sound.playPaperSelect();
     }
+  }
+
+  function handleSwapQuestClick() {
+    if (!selectedQuest || selectedQuest.isScenario) return;
+    setSwapModalQuestId(selectedQuest.id);
+    sound.playPaperSelect();
   }
 
   function investInSector(sector: DevelopmentSector) {
@@ -1281,8 +1699,11 @@ export default function App() {
         : deskQuests;
     const effectiveAssignments = effectiveBossAssault ? {} : partyAssignments;
 
+    const surveyDispatchCount = Object.keys(surveyAssignments).length;
     const dispatchPattern =
-      effectiveBossAssault || totalAssignedQuestsCount > 0
+      effectiveBossAssault ||
+      totalAssignedQuestsCount > 0 ||
+      surveyDispatchCount > 0
         ? 'dispatched'
         : readyPartyCount === 0
           ? 'all_busy'
@@ -1295,6 +1716,9 @@ export default function App() {
       nextHighestTownLevel,
       nextReputation,
       nextThreat,
+      nextMaterials,
+      nextFactions,
+      nextSurveyRegions,
       nextScenarioRoute,
       nextScenarioTrack,
       newlyCompletedScenarioKeys,
@@ -1318,6 +1742,11 @@ export default function App() {
         scenarioQuest,
         bossAssaultCommitted: effectiveBossAssault,
         activeScenarioTrack,
+        materials,
+        facilities,
+        factions,
+        surveyRegions,
+        surveyAssignments: effectiveBossAssault ? {} : surveyAssignments,
       }
     );
 
@@ -1325,10 +1754,14 @@ export default function App() {
       setDeskQuests(effectiveDeskQuests);
       setPartyAssignments({});
     }
+    setSurveyAssignments({});
     setScenarioQuest(nextScenarioQuest);
     setBossAssaultCommitted(false);
     setParties(updatedParties);
     setGold((g) => Math.max(0, g + report.totalGoldDelta));
+    setMaterials(nextMaterials);
+    setFactions(nextFactions);
+    setSurveyRegions(nextSurveyRegions);
     setDevelopment(nextDevelopment);
     setTownLevel(nextTownLevel);
     if (nextTownLevel > townLevel) {
@@ -1406,7 +1839,7 @@ export default function App() {
     for (const ev of report.enemyRaidEvents ?? []) {
       const escText =
         (ev.consecutiveDays ?? 1) >= 2
-          ? `（連日${ev.consecutiveDays}日目・被害${ev.multiplier ?? 1}倍）`
+          ? `（連週${ev.consecutiveDays}週目・被害${ev.multiplier ?? 1}倍）`
           : '';
       newLogs.push({
         day,
@@ -1457,12 +1890,19 @@ export default function App() {
         kind: 'warning',
       });
     }
-    for (const u of report.idleUpdates) {
-      if (u.departed) {
+    for (const sd of report.satisfactionDepartures ?? []) {
+      newLogs.push({
+        day,
+        message: `${sd.partyName}（Lv.${sd.partyLevel}）が満足度低下（${sd.satisfaction}）のため街を去った（評判-4）。`,
+        kind: 'warning',
+      });
+    }
+    for (const sr of report.surveyResolutions ?? []) {
+      if (sr.milestoneCompleted) {
         newLogs.push({
           day,
-          message: `${u.partyName}が暮らしを維持できず、別の街へ去ってしまった（評判 -6）。`,
-          kind: 'warning',
+          message: `【開拓完了】${sr.partyName}が「${sr.regionName}」を踏破し、ボス総力戦の解析が進んだ（資材+${sr.materialsEarned}）。`,
+          kind: 'growth',
         });
       }
     }
@@ -1514,6 +1954,21 @@ export default function App() {
           kind: 'growth',
         });
       }
+      for (const gain of r.equipmentGains ?? []) {
+        if (gain.equipped) {
+          newLogs.push({
+            day,
+            message: `【装備更新】${r.partyName}の${gain.memberName ?? 'メンバー'}が「${gain.item.name}（戦力+${gain.item.power}）」を装備した。`,
+            kind: 'growth',
+          });
+        } else {
+          newLogs.push({
+            day,
+            message: `【装備換金】${r.partyName}が報酬装備「${gain.item.name}」を換金（+${gain.salvageGold ?? 0}G）。`,
+            kind: 'info',
+          });
+        }
+      }
     }
     if (report.troubleIgnoredCount > 0) {
       newLogs.push({
@@ -1544,7 +1999,7 @@ export default function App() {
     if (report.returnedPersistentQuests.length > 0) {
       newLogs.push({
         day,
-        message: `未完・失敗により残留依頼 ${report.returnedPersistentQuests.length}件が翌日の依頼束に残された。`,
+        message: `未完・失敗により残留依頼 ${report.returnedPersistentQuests.length}件が翌週の依頼束に残された。`,
         kind: 'warning',
       });
     }
@@ -1591,7 +2046,7 @@ export default function App() {
       (report.enemyRaidEvents?.length ?? 0) > 0 ||
       report.townLevelAfter < report.townLevelBefore ||
       report.reputationDepartures.length > 0 ||
-      report.idleUpdates.some((u) => u.departed) ||
+      (report.satisfactionDepartures?.length ?? 0) > 0 ||
       Boolean(
         report.bossAssault &&
           (report.bossAssault.outcome === 'failure' ||
@@ -1608,6 +2063,7 @@ export default function App() {
     } else if (
       report.bossAssault ||
       report.resolutions.length > 0 ||
+      (report.surveyResolutions?.length ?? 0) > 0 ||
       report.ongoingMissions.length > 0
     ) {
       sound.playSuccess();
@@ -1679,7 +2135,8 @@ export default function App() {
       scenarioRoute,
       cooldownSet,
       Boolean(nextScenario?.isBoss),
-      activeScenarioTrack
+      activeScenarioTrack,
+      reputation
     );
     setDay(nextDayNumber);
     setQuestCooldowns(nextCooldowns);
@@ -1690,7 +2147,11 @@ export default function App() {
     setAssignModalQuest(null);
     setHandCapacity(capacity);
     setDailyQuestSwapCount(0);
+    setWeeklyMarketPurchased(0);
+    setActiveServiceFacility(null);
+    setSwapModalQuestId(null);
     setPartyAssignments({});
+    setSurveyAssignments({});
     setSelectedQuestId(sortQuests(freshHand)[0]?.id ?? null);
     setScoutCandidates([]);
     setDayReport(null);
@@ -1711,6 +2172,7 @@ export default function App() {
     if (
       !bossAssaultCommitted &&
       totalAssignedQuestsCount === 0 &&
+      Object.keys(surveyAssignments).length === 0 &&
       readyPartyCount > 0
     ) {
       setIsConfirmNextDayOpen(true);
@@ -1736,10 +2198,7 @@ export default function App() {
       setGameState('GAME_OVER');
       return;
     }
-    const clearedFinalBoss =
-      isFinalBossCleared(completedScenarioKeys, scenarioRoute) ||
-      Boolean(dayReport?.finalBossDefeated);
-    if (clearedFinalBoss) {
+    if (dayReport?.finalBossDefeated) {
       const resolvedRoute =
         scenarioRoute ?? getRecommendedRouteFromDevelopment(development);
       const nextCleared = saveClearedRoute({
@@ -1758,6 +2217,40 @@ export default function App() {
     setGameState('SUNRISE');
   }
 
+  function openFacilitiesTab() {
+    setDetailPartyId(null);
+    setIsPartyDrawerOpen(false);
+    setActiveArea('town');
+    setTownTabRequest((prev) => ({
+      tab: 'facilities',
+      seq: (prev?.seq ?? 0) + 1,
+    }));
+    sound.playPaperSelect();
+  }
+
+  function openDiplomacyTab() {
+    if (gameState === 'ROUND_SUMMARY' && isSummaryFacilitiesOpen) {
+      setSummaryFacilitiesTab('diplomacy');
+      sound.playPaperSelect();
+      return;
+    }
+    setDetailPartyId(null);
+    setIsPartyDrawerOpen(false);
+    setActiveArea('town');
+    setTownTabRequest((prev) => ({
+      tab: 'diplomacy',
+      seq: (prev?.seq ?? 0) + 1,
+    }));
+    sound.playPaperSelect();
+  }
+
+  function closeSummaryFacilitiesAndProceed() {
+    setIsSummaryFacilitiesOpen(false);
+    setSummaryFacilitiesTab('facilities');
+    setActiveServiceFacility(null);
+    proceedToNextDay();
+  }
+
   function completeSunrise() {
     dealNextDayHand(day + 1);
   }
@@ -1773,14 +2266,29 @@ export default function App() {
       finalReputation: reputation,
     });
     setClearedRoutes(nextCleared);
-    returnToTitleMenu(true);
+    // Keep save data intact so the player can continue and start another scenario route.
+    returnToTitleMenu(false);
   }
+
+  const canUpgradeFatigueFacility = canUpgradeAnyFatigueFacility(
+    facilities,
+    gold,
+    materials
+  );
+  const canOpenSummaryFacilities = Boolean(
+    dayReport &&
+      parties.length > 0 &&
+      !dayReport.bankrupt &&
+      !dayReport.townCollapsed &&
+      !dayReport.finalBossDefeated &&
+      !isFinalBossCleared(completedScenarioKeys, scenarioRoute)
+  );
 
   const ctaLabel = bossAssaultCommitted
     ? `総力戦へ出撃（待機${readyPartyCount}組）`
     : activeDispatchedPartiesCount > 0
-      ? `次の日へ（${activeDispatchedPartiesCount}組 · ${totalAssignedQuestsCount}件）`
-      : '次の日へ';
+      ? `次の週へ（${activeDispatchedPartiesCount}組 · ${totalAssignedQuestsCount}件）`
+      : '次の週へ';
 
   return (
     <div
@@ -1864,7 +2372,7 @@ export default function App() {
               {savedGame ? (
                 <div className="space-y-2.5">
                   <p className="text-xs font-mono-tabular text-[#BBA993]">
-                    自動保存 · {savedGame.day}日目 · Lv.{savedGame.townLevel}{' '}
+                    自動保存 · 第{savedGame.day}週 · Lv.{savedGame.townLevel}{' '}
                     {getTownStage(savedGame.townLevel).title}
                     {savedGame.scenarioRoute
                       ? ` · ${SCENARIO_ROUTES[savedGame.scenarioRoute].routeTitle}`
@@ -1938,7 +2446,7 @@ export default function App() {
                         key={routeKey}
                         title={
                           rec
-                            ? `${def.routeTitle}（最短 ${rec.clearedDays}日で制覇）`
+                            ? `${def.routeTitle}（最短 第${rec.clearedDays}週で制覇）`
                             : `${def.routeTitle}（未制覇）`
                         }
                         className={`flex items-center justify-between gap-1.5 rounded border px-2 py-1 text-[11px] ${
@@ -2000,6 +2508,7 @@ export default function App() {
           <MobileHud
             day={day}
             gold={gold}
+            materials={materials}
             townLevel={townLevel}
             currentStageTitle={currentStage.title}
             prosperity={prosperity}
@@ -2021,6 +2530,7 @@ export default function App() {
           <DesktopHud
             day={day}
             gold={gold}
+            materials={materials}
             townLevel={townLevel}
             currentStageTitle={currentStage.title}
             prosperity={prosperity}
@@ -2053,6 +2563,12 @@ export default function App() {
                     parties={parties}
                     partyAssignments={partyAssignments}
                     townLevel={townLevel}
+                    reputation={reputation}
+                    facilities={facilities}
+                    factions={factions}
+                    surveyRegions={surveyRegions}
+                    surveyAssignments={surveyAssignments}
+                    onAssignSurvey={assignPartyToSurvey}
                     bossAssaultCommitted={bossAssaultCommitted}
                     onOpenScenarioDetail={(q) => {
                       setDetailModalQuest(q);
@@ -2062,6 +2578,8 @@ export default function App() {
                     onToggleBossAssault={toggleBossAssaultCommit}
                     onLaunchBossAssaultNow={launchBossAssaultNow}
                     onSwitchScenarioTrack={switchScenarioTrack}
+                    clearedRoutes={clearedRoutes}
+                    onStartNextScenarioRoute={startNextScenarioRoute}
                     tutorialTip={tutorialTip}
                     onDismissTutorial={() => setTutorialDismissed(true)}
                     sortedQuests={sortedDeskQuests}
@@ -2088,7 +2606,7 @@ export default function App() {
                     gold={gold}
                     swapCost={selectedQuestSwapCost}
                     dailySwapCount={dailyQuestSwapCount}
-                    onSwapQuest={swapSelectedQuest}
+                    onSwapQuest={handleSwapQuestClick}
                     openPartySlots={Math.max(0, currentStage.partyCap - parties.length)}
                     freeRecruitTickets={freeRecruitTickets}
                     onOpenScout={openScoutModal}
@@ -2098,6 +2616,8 @@ export default function App() {
                       setActiveArea('party');
                       sound.playPaperSelect();
                     }}
+                    onOpenFacilities={openFacilitiesTab}
+                    canUpgradeFatigueFacility={canUpgradeFatigueFacility}
                   />
                 </div>
               )}
@@ -2113,10 +2633,17 @@ export default function App() {
                     recommendedRoute={recommendedRoute}
                     day={day}
                     gold={gold}
+                    materials={materials}
+                    facilities={facilities}
+                    factions={factions}
                     investProsperityGain={investProsperityGain}
                     onInvestSector={investInSector}
+                    onUpgradeFacility={upgradeFacility}
+                    onOpenFacilityService={setActiveServiceFacility}
+                    onAidFaction={aidFaction}
                     onOpenHelp={() => setIsHelpOpen(true)}
                     onModalOpenChange={setIsTownSheetOpen}
+                    tabRequest={townTabRequest}
                   />
                 </div>
               )}
@@ -2126,20 +2653,21 @@ export default function App() {
                   <PartyPanel
                     parties={parties}
                     partyAssignments={partyAssignments}
+                    surveyAssignments={surveyAssignments}
                     partyCap={currentStage.partyCap}
                     chronicle={chronicle}
                     reputation={reputation}
                     townLevel={townLevel}
                     gold={gold}
                     freeTickets={freeRecruitTickets}
-                    supportCost={SUPPORT_PATIENCE_COST}
                     healCost={healInjuryCost}
                     bossAssaultCommitted={bossAssaultCommitted}
                     onOpenDetail={(partyId) => setDetailPartyId(partyId)}
-                    onSupportPatience={supportPartyPatience}
                     onHealInjury={healPartyInjury}
                     onOpenScout={openScoutModal}
                     onOpenRecords={openRecords}
+                    onOpenFacilities={openFacilitiesTab}
+                    canUpgradeFatigueFacility={canUpgradeFatigueFacility}
                   />
                 </div>
               )}
@@ -2178,10 +2706,17 @@ export default function App() {
                   recommendedRoute={recommendedRoute}
                   day={day}
                   gold={gold}
+                  materials={materials}
+                  facilities={facilities}
+                  factions={factions}
                   investProsperityGain={investProsperityGain}
                   onInvestSector={investInSector}
+                  onUpgradeFacility={upgradeFacility}
+                  onOpenFacilityService={setActiveServiceFacility}
+                  onAidFaction={aidFaction}
                   onOpenHelp={() => setIsHelpOpen(true)}
                   onModalOpenChange={setIsTownSheetOpen}
+                  tabRequest={townTabRequest}
                 />
                 {injuredParties.length > 0 && (
                   <PartyInjuryNotice
@@ -2227,6 +2762,12 @@ export default function App() {
                   parties={parties}
                   partyAssignments={partyAssignments}
                   townLevel={townLevel}
+                  reputation={reputation}
+                  facilities={facilities}
+                  factions={factions}
+                  surveyRegions={surveyRegions}
+                  surveyAssignments={surveyAssignments}
+                  onAssignSurvey={assignPartyToSurvey}
                   bossAssaultCommitted={bossAssaultCommitted}
                   onOpenScenarioDetail={(q) => {
                     setDetailModalQuest(q);
@@ -2236,6 +2777,8 @@ export default function App() {
                   onToggleBossAssault={toggleBossAssaultCommit}
                   onLaunchBossAssaultNow={launchBossAssaultNow}
                   onSwitchScenarioTrack={switchScenarioTrack}
+                  clearedRoutes={clearedRoutes}
+                  onStartNextScenarioRoute={startNextScenarioRoute}
                   tutorialTip={tutorialTip}
                   onDismissTutorial={() => setTutorialDismissed(true)}
                   sortedQuests={sortedDeskQuests}
@@ -2262,7 +2805,7 @@ export default function App() {
                   gold={gold}
                   swapCost={selectedQuestSwapCost}
                   dailySwapCount={dailyQuestSwapCount}
-                  onSwapQuest={swapSelectedQuest}
+                  onSwapQuest={handleSwapQuestClick}
                   openPartySlots={Math.max(0, currentStage.partyCap - parties.length)}
                   freeRecruitTickets={freeRecruitTickets}
                   onOpenScout={openScoutModal}
@@ -2272,6 +2815,8 @@ export default function App() {
                     setActiveArea('party');
                     sound.playPaperSelect();
                   }}
+                  onOpenFacilities={openFacilitiesTab}
+                  canUpgradeFatigueFacility={canUpgradeFatigueFacility}
                 />
               </section>
 
@@ -2282,20 +2827,21 @@ export default function App() {
                 <PartyPanel
                   parties={parties}
                   partyAssignments={partyAssignments}
+                  surveyAssignments={surveyAssignments}
                   partyCap={currentStage.partyCap}
                   chronicle={chronicle}
                   reputation={reputation}
                   townLevel={townLevel}
                   gold={gold}
                   freeTickets={freeRecruitTickets}
-                  supportCost={SUPPORT_PATIENCE_COST}
                   healCost={healInjuryCost}
                   bossAssaultCommitted={bossAssaultCommitted}
                   onOpenDetail={(partyId) => setDetailPartyId(partyId)}
-                  onSupportPatience={supportPartyPatience}
                   onHealInjury={healPartyInjury}
                   onOpenScout={openScoutModal}
                   onOpenRecords={openRecords}
+                  onOpenFacilities={openFacilitiesTab}
+                  canUpgradeFatigueFacility={canUpgradeFatigueFacility}
                 />
               </aside>
             </div>
@@ -2353,9 +2899,10 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => setIsRecordsOpen(false)}
-                    className="inline-flex min-h-[40px] items-center rounded-lg border border-[#4A3B2F] px-3 text-xs font-medium text-[#E5D7C6] hover:bg-[#31261E]"
+                    className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-lg border border-rose-400/80 bg-rose-700 px-3.5 text-xs font-bold text-white shadow-sm transition-colors hover:bg-rose-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-300"
                   >
-                    閉じる
+                    <X size={15} aria-hidden="true" />
+                    <span>閉じる</span>
                   </button>
                 </div>
                 <div className="desk-scroll flex-1 overflow-y-auto p-3">
@@ -2402,9 +2949,10 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => setIsPartyDrawerOpen(false)}
-                    className="inline-flex min-h-[40px] items-center rounded-lg border border-[#4A3B2F] px-3 text-xs font-medium text-[#E5D7C6] hover:bg-[#31261E]"
+                    className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-lg border border-rose-400/80 bg-rose-700 px-3.5 text-xs font-bold text-white shadow-sm transition-colors hover:bg-rose-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-300"
                   >
-                    閉じる
+                    <X size={15} aria-hidden="true" />
+                    <span>閉じる</span>
                   </button>
                 </div>
                 <div className="desk-scroll min-h-0 flex-1 overflow-y-auto p-2.5">
@@ -2412,26 +2960,27 @@ export default function App() {
                     embedded
                     parties={parties}
                     partyAssignments={partyAssignments}
+                    surveyAssignments={surveyAssignments}
                     partyCap={currentStage.partyCap}
                     chronicle={chronicle}
                     reputation={reputation}
                     townLevel={townLevel}
                     gold={gold}
                     freeTickets={freeRecruitTickets}
-                    supportCost={SUPPORT_PATIENCE_COST}
                     healCost={healInjuryCost}
                     bossAssaultCommitted={bossAssaultCommitted}
                     onOpenDetail={(partyId) => {
                       setIsPartyDrawerOpen(false);
                       setDetailPartyId(partyId);
                     }}
-                    onSupportPatience={supportPartyPatience}
                     onHealInjury={healPartyInjury}
                     onOpenScout={openScoutModal}
                     onOpenRecords={() => {
                       setIsPartyDrawerOpen(false);
                       setIsRecordsOpen(true);
                     }}
+                    onOpenFacilities={openFacilitiesTab}
+                    canUpgradeFatigueFacility={canUpgradeFatigueFacility}
                   />
                 </div>
               </aside>
@@ -2474,7 +3023,7 @@ export default function App() {
                 }}
                 className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-lg bg-amber-600 px-4 text-xs font-semibold text-white transition-colors hover:bg-amber-500 whitespace-nowrap"
               >
-                <span>次の日へ</span>
+                <span>次の週へ</span>
               </button>
             </div>
           </div>
@@ -2497,7 +3046,7 @@ export default function App() {
               確認
             </h2>
             <p className="mt-2.5 text-sm leading-relaxed text-[#E5D7C6]">
-              自動保存された進行データ（{savedGame.day}日目 · Lv.{savedGame.townLevel}）があります。はじめから新しく開始しますか？
+              自動保存された進行データ（第{savedGame.day}週 · Lv.{savedGame.townLevel}）があります。はじめから新しく開始しますか？
             </p>
             <div className="mt-5 flex items-center justify-end gap-2.5">
               <button
@@ -2540,9 +3089,150 @@ export default function App() {
       )}
 
       {/* EVENING ROUND SUMMARY MODAL */}
-      {gameState === 'ROUND_SUMMARY' && (
-        <RoundSummaryModal report={dayReport} onProceed={proceedToNextDay} />
+      {gameState === 'ROUND_SUMMARY' && !isSummaryFacilitiesOpen && (
+        <RoundSummaryModal
+          report={dayReport}
+          onProceed={proceedToNextDay}
+          canUpgradeFatigueFacility={canUpgradeFatigueFacility}
+          onOpenFacilities={
+            canOpenSummaryFacilities
+              ? () => {
+                  setSummaryFacilitiesTab('facilities');
+                  setIsSummaryFacilitiesOpen(true);
+                  sound.playPaperSelect();
+                }
+              : undefined
+          }
+        />
       )}
+
+      {/* POST-SUMMARY FACILITIES & DIPLOMACY SHEET (closes straight into next week) */}
+      <SheetFrame
+        open={gameState === 'ROUND_SUMMARY' && isSummaryFacilitiesOpen}
+        onClose={closeSummaryFacilitiesAndProceed}
+        title={
+          summaryFacilitiesTab === 'facilities'
+            ? 'ギルド施設拡張'
+            : '勢力との外交信用'
+        }
+        subtitle="準備を終えてこの画面を閉じると翌週へ進みます"
+        icon={
+          summaryFacilitiesTab === 'facilities' ? (
+            <Hammer size={18} className="shrink-0 text-amber-400" aria-hidden="true" />
+          ) : (
+            <Handshake size={18} className="shrink-0 text-amber-400" aria-hidden="true" />
+          )
+        }
+        size="lg"
+        footer={
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <p className="text-[11px] text-[#a89681]">
+              準備を終えたら閉じると翌週へ進みます
+            </p>
+            <button
+              type="button"
+              onClick={closeSummaryFacilitiesAndProceed}
+              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg bg-amber-600 px-5 text-sm font-bold text-white shadow-sm transition-colors hover:bg-amber-500"
+            >
+              <span>閉じて翌週へ</span>
+              <ArrowRight size={15} aria-hidden="true" />
+            </button>
+          </div>
+        }
+      >
+        <div
+          className="grid grid-cols-2 border-b border-[#33271e] bg-[#16100c]"
+          role="tablist"
+          aria-label="施設・外交の切り替え"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={summaryFacilitiesTab === 'facilities'}
+            onClick={() => setSummaryFacilitiesTab('facilities')}
+            className={`flex min-h-[40px] items-center justify-center gap-1.5 border-b-2 px-2 text-xs font-semibold transition-colors ${
+              summaryFacilitiesTab === 'facilities'
+                ? 'border-amber-400 bg-panel text-amber-200'
+                : 'border-transparent text-[#9e8c77] hover:text-ink'
+            }`}
+          >
+            <Hammer size={13} aria-hidden="true" />
+            <span>施設</span>
+            {(() => {
+              const upgradeableCount = FACILITY_ORDER.filter((id) => {
+                const cost = getFacilityUpgradeCost(id, facilities[id] ?? 0);
+                return (
+                  cost !== null && gold >= cost.gold && materials >= cost.materials
+                );
+              }).length;
+              return upgradeableCount > 0 ? (
+                <span className="font-mono-tabular text-[11px] text-emerald-300">
+                  +{upgradeableCount}
+                </span>
+              ) : null;
+            })()}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={summaryFacilitiesTab === 'diplomacy'}
+            onClick={() => setSummaryFacilitiesTab('diplomacy')}
+            className={`flex min-h-[40px] items-center justify-center gap-1.5 border-b-2 px-2 text-xs font-semibold transition-colors ${
+              summaryFacilitiesTab === 'diplomacy'
+                ? 'border-amber-400 bg-panel text-amber-200'
+                : 'border-transparent text-[#9e8c77] hover:text-ink'
+            }`}
+          >
+            <Handshake size={13} aria-hidden="true" />
+            <span>外交</span>
+            {(() => {
+              const alertCount = FACTION_ORDER.filter(
+                (id) => (factions[id] ?? 50) < 35
+              ).length;
+              return alertCount > 0 ? (
+                <span className="font-mono-tabular text-[11px] text-rose-300">
+                  !{alertCount}
+                </span>
+              ) : null;
+            })()}
+          </button>
+        </div>
+
+        {summaryFacilitiesTab === 'facilities' ? (
+          <FacilitiesList
+            gold={gold}
+            materials={materials}
+            facilities={facilities}
+            factions={factions}
+            onUpgradeFacility={upgradeFacility}
+            onOpenService={setActiveServiceFacility}
+            highlightFatigueFacilities
+          />
+        ) : (
+          <DiplomacyList
+            gold={gold}
+            factions={factions}
+            onAidFaction={aidFaction}
+          />
+        )}
+      </SheetFrame>
+
+      {/* INTERACTIVE FACILITY SERVICE MODAL (smithy/armory/training/market) */}
+      <FacilityServiceModal
+        facilityId={activeServiceFacility}
+        townLevel={townLevel}
+        gold={gold}
+        materials={materials}
+        facilities={facilities}
+        factions={factions}
+        parties={parties}
+        weeklyMarketPurchased={weeklyMarketPurchased}
+        onBuyEquipment={buyFacilityEquipment}
+        onTrainParty={trainPartyAtFacility}
+        onBuyMaterials={buyMaterialsAtMarket}
+        onOpenDiplomacy={openDiplomacyTab}
+        onClose={() => setActiveServiceFacility(null)}
+      />
 
       {/* QUEST DETAIL POPUP MODAL */}
       <QuestDetailModal
@@ -2553,6 +3243,9 @@ export default function App() {
         dailySwapCount={dailyQuestSwapCount}
         parties={parties}
         townLevel={townLevel}
+        facilities={facilities}
+        factions={factions}
+        surveyRegions={surveyRegions}
         bossAssaultCommitted={bossAssaultCommitted}
         onToggleBossAssault={toggleBossAssaultCommit}
         onOpenAssign={() => {
@@ -2564,11 +3257,27 @@ export default function App() {
           setIsPartyAssignOpen(true);
           sound.playPaperSelect();
         }}
-        onSwapQuest={swapSelectedQuest}
+        onSwapQuest={handleSwapQuestClick}
         onClose={() => {
           setIsQuestDetailOpen(false);
           setDetailModalQuest(null);
         }}
+      />
+
+      {/* QUEST SWAP ATTRIBUTE & DIFFICULTY PICKER MODAL */}
+      <QuestSwapModal
+        quest={swapModalQuest}
+        isOpen={Boolean(swapModalQuest)}
+        gold={gold}
+        townLevel={townLevel}
+        dailySwapCount={dailyQuestSwapCount}
+        swapDiscountRate={swapDiscountRate}
+        onConfirmSwap={(targetCategory, targetDifficulty) => {
+          if (swapModalQuest) {
+            executeQuestSwap(swapModalQuest, targetCategory, targetDifficulty);
+          }
+        }}
+        onClose={() => setSwapModalQuestId(null)}
       />
 
       {/* PARTY ASSIGNMENT MODAL (Fanned Party Deck -> Party Details -> Assign Button) */}
@@ -2577,14 +3286,15 @@ export default function App() {
         quest={isAssignManageMode ? null : (assignModalQuest ?? selectedQuest)}
         parties={parties}
         partyAssignments={partyAssignments}
+        factions={factions}
+        facilities={facilities}
+        surveyAssignments={surveyAssignments}
         reputation={reputation}
         gold={gold}
-        supportCost={SUPPORT_PATIENCE_COST}
         healCost={healInjuryCost}
         onAssignQuest={handQuestToParty}
         onDiscardQuest={discardQuestFromParty}
         onClearAllAssignments={clearAllAssignments}
-        onSupportPatience={supportPartyPatience}
         onHealInjury={healPartyInjury}
         onOpenPartyDetail={(partyId) => {
           setIsPartyAssignOpen(false);
@@ -2603,7 +3313,13 @@ export default function App() {
       <PartyDetailModal
         party={detailParty}
         currentReputation={reputation}
+        townLevel={townLevel}
         gold={gold}
+        facilities={facilities}
+        factions={factions}
+        surveyRegionId={
+          detailParty ? (surveyAssignments[detailParty.id] ?? null) : null
+        }
         canDismiss={
           Boolean(detailParty) &&
           detailParty!.condition !== 'on_mission' &&
@@ -2611,6 +3327,8 @@ export default function App() {
         }
         freeDismissPenalty={FREE_DISMISS_REP_PENALTY}
         onDismiss={dismissParty}
+        onOpenFacilities={openFacilitiesTab}
+        canUpgradeFatigueFacility={canUpgradeFatigueFacility}
         onClose={() => setDetailPartyId(null)}
       />
 
@@ -2623,7 +3341,7 @@ export default function App() {
         freeTickets={freeRecruitTickets}
         partyCount={parties.length}
         partyCap={currentStage.partyCap}
-        rerollCost={REROLL_SCOUT_COST}
+        rerollCost={effectiveRerollScoutCost}
         onSelectCandidate={hireScoutCandidate}
         onRerollCandidates={rerollScoutCandidates}
         onClose={() => setIsScoutOpen(false)}
@@ -2662,7 +3380,7 @@ export default function App() {
               2. 合成による長期遠征の駆け引きと「他の依頼を探す」
             </h3>
             <p className="mt-1 text-xs">
-              2枚以上をまとめて「長期合成（2日以上）」にすると報酬・発展・経験値に上乗せが付く一方、成功率が下がり失敗時の療養日数が+1日増えます。また不在中は他部隊だけで治安を守る判断が必要です。「他の依頼を探す」は同日内では使うたびに費用が段階的に上昇し、翌朝リセットされます。
+              2枚以上をまとめて「長期合成（2週以上）」にすると報酬・発展・経験値に上乗せが付く一方、成功率が下がり失敗時の療養週数が+1週増えます。また不在中は他部隊だけで治安を守る判断が必要です。「他の依頼を探す」を押した後に「難易度★（解放済み）」と「6属性」の両方を指定して差し替えられます（厄介ごと・指名依頼も指定可）。同週内では基本費用が段階的に上昇（翌週リセット）しますが、同属性は今週初回無料、2回目以降も半額で利用できます。
             </p>
           </div>
           <div>
@@ -2678,7 +3396,7 @@ export default function App() {
               4. メインシナリオ枠・全PT総力ボス戦と「防衛崩壊」
             </h3>
             <p className="mt-1 text-xs">
-              前提任務は通常の依頼表へ配られ（他依頼と合成可・差し替え不可）、討伐対象のボスだけが通常の依頼と分かれて上部に表示されます。第1〜2章は街Lv.1〜2で進める共通シナリオです。街Lv.3に到達して単一属性が250以上に達すると、その属性の★4前提任務（第3章・属性試練）が依頼表へ配られ、達成すると属性ボスが上部に出現します。最初の属性ボスを倒すと主軸ルートが確定して第4章（★5前提→ボス）・最終章（★1前提→最終ボス）へ進めるほか、最高属性が250以上で未討伐なら他属性の第3章ボスにも挑戦できます。最終ボスを倒すとエンディングとなり、タイトル画面へ戻ります。ボス戦は街の待機全パーティーで挑む1日総力戦で、放置・敗退すると街発展度へ被害が及びます。
+              前提任務は通常の依頼表へ配られ（他依頼と合成可・差し替え不可）、討伐対象のボスだけが通常の依頼と分かれて上部に表示されます。第1〜2章は街Lv.1〜2で進める共通シナリオです。街Lv.3に到達して単一属性が250以上に達すると、その属性の★4前提任務（第3章・属性試練）が依頼表へ配られ、達成すると属性ボスが上部に出現します。最初の属性ボスを倒すと主軸ルートが確定して第4章（★5前提→ボス）・最終章（★1前提→最終ボス）へ進めるほか、最高属性が250以上で未討伐なら他属性の第3章ボスにも挑戦できます。最終ボスを倒すとエンディングとなりタイトル画面へ戻りますが、セーブデータは保持されるため「つづきから」で他ルートのシナリオをそのまま続けられます。ボス戦は街の待機全パーティーで挑む1週総力戦で、放置・敗退すると街発展度へ被害が及びます。
             </p>
           </div>
           <div>
@@ -2686,7 +3404,7 @@ export default function App() {
               5. 街の投資バランスと「町の厄介ごと」「指名依頼」
             </h3>
             <p className="mt-1 text-xs">
-              投資は分野ごとに回数を重ねると必要資金が少しずつ上がり、街Lvが上がると初期額へ戻ります。発展が遅れた分野ほど「町の厄介ごと（橙枠）」が湧きやすくなります（出現当日は脅威+5%の警告のみで、翌日以降に放置すると事態が悪化します）。「報酬を上乗せして他にまわす」で資金を払って処理することもできます。また「指名依頼（紫枠）」は指定パーティー専用の依頼で、達成すると高報酬・評判+3が得られ、放置による脅威悪化はありません（断る場合のみキャンセル料が必要です）。
+              投資は分野ごとに回数を重ねると必要資金が少しずつ上がり、街Lvが上がると初期額へ戻ります。発展が遅れた分野ほど「町の厄介ごと（橙枠）」が湧きやすくなります（出現週は脅威+5%の警告のみで、翌週以降に放置すると事態が悪化します）。「報酬を上乗せして他にまわす」で資金を払って処理することもできます。また「指名依頼（紫枠）」は指定パーティー専用の依頼で、達成すると高報酬・評判+3が得られ、放置による脅威悪化はありません（断る場合のみキャンセル料が必要です）。
             </p>
           </div>
           <div>
@@ -2719,6 +3437,22 @@ export default function App() {
             </h3>
             <p className="mt-1 text-xs">
               脅威度50%以上では毎晩の評判低下に加え、収益控除や警備負担が発生します。評判が低いと毎晩の信用保証・違約金が徴収され、支払不能になると破産します。評判が高いほど4択募集で高レベルの精鋭部隊が候補に現れます。上昇要因は適正〜格上の依頼達成・街の厄介ごと解決・指名依頼の達成、低下要因は任務失敗・全滅・未派遣・高脅威状態・手切れ金なしの契約解除です。
+            </p>
+          </div>
+          <div>
+            <h3 className="font-semibold text-amber-300">
+              10. メンバー装備・ギルド支給品と「思い出の品」
+            </h3>
+            <p className="mt-1 text-xs">
+              各メンバーには6部位の装備枠（火:武器 / 水:籠手 / 風:足装備 / 土:胴装備 / 光:アクセサリ / 闇:脚装備）があり、パーティー詳細画面からメンバー個別に「ギルド支給品」を配備できます（鍛冶工房や商業組合の信用で割引可能）。通常依頼の約30%には属性に対応した装備報酬が付属し、達成時に性能が高いものを自動で装備（更新不要な場合は換金・解体）します。ただし「思い出の品」を所持している部位は上書きされません。
+            </p>
+          </div>
+          <div>
+            <h3 className="font-semibold text-amber-300">
+              11. ギルド施設・勢力外交・周辺開拓・状態管理（7軸システム）
+            </h3>
+            <p className="mt-1 text-xs">
+              「街」パネルの［施設］タブでは資金と開拓資材を使って7つの施設（鍛冶工房・板金工房・訓練場・取得品市場・救護室・酒場・温泉）を建設・拡張でき、［外交］タブでは4勢力（商業組合・領主衛兵隊・聖堂魔術院・冒険者連盟）との信用を管理できます。武器・防具の購入、有料訓練、資材購入は中立(35)で利用可能になり、友好(60)・親密(75)で上位機能や割引が段階解放されます。また1ルート制覇後もセーブデータは保持され、「つづきから」で別シナリオへ続けて挑戦できます。
             </p>
           </div>
           {gameState !== 'TITLE_MENU' && (
@@ -2757,7 +3491,7 @@ export default function App() {
               <div className="inline-flex items-center gap-2 rounded border border-amber-400/50 bg-amber-500/15 px-2.5 py-1 text-xs font-mono-tabular font-semibold text-amber-200">
                 <ElementSymbol element={activeVictoryRoute} size={13} showLabel={false} />
                 <span>
-                  完全制覇 · {victoryRouteDef.routeTitle}（{day}日目）
+                  完全制覇 · {victoryRouteDef.routeTitle}（第{day}週）
                 </span>
               </div>
 
@@ -2778,8 +3512,8 @@ export default function App() {
 
               <div className="mt-4 grid grid-cols-2 gap-2.5 rounded-lg border border-[#3A2E24] bg-[#19130F] p-3 font-mono-tabular text-xs sm:grid-cols-4">
                 <div>
-                  <p className="text-[#9E8C77]">経過日数</p>
-                  <p className="mt-0.5 text-base font-bold text-white">{day}日</p>
+                  <p className="text-[#9E8C77]">経過週数</p>
+                  <p className="mt-0.5 text-base font-bold text-white">第{day}週</p>
                 </div>
                 <div>
                   <p className="text-[#9E8C77]">最終発展度</p>
@@ -2852,10 +3586,10 @@ export default function App() {
           <div className="w-full max-w-md overflow-hidden rounded-xl border border-rose-800/60 bg-[#211A15] p-5 text-center text-[#F5EFE6] shadow-2xl sm:p-6">
             <p className="text-xs font-mono-tabular text-rose-400">
               {gameOverReason === 'town_collapsed'
-                ? `防衛崩壊 · ${day}日目`
+                ? `防衛崩壊 · 第${day}週`
                 : gameOverReason === 'bankrupt'
-                  ? `資金破綻 · ${day}日目`
-                  : `業務継続不可 · ${day}日目`}
+                  ? `資金破綻 · 第${day}週`
+                  : `業務継続不可 · 第${day}週`}
             </p>
             <h2
               id="gameover-modal-title"
@@ -2872,7 +3606,7 @@ export default function App() {
                 ? '討伐目標の放置や敗退を重ねて街の防衛力を維持できなくなり（発展度枯渇またはLv.1への転落）、ギルド拠点は崩壊しました。'
                 : gameOverReason === 'bankrupt'
                   ? `治安悪化による維持費や評判低下に伴う負担（不足 ${dayReport?.bankruptShortfall ?? 0}G）を賄えず、ギルドの運転資金が底を突きました。`
-                  : '全滅や待機限界による離脱で全てのパーティーを失い、ギルドは閉鎖を余儀なくされました。'}
+                  : '全滅や評判不足による離脱で全てのパーティーを失い、ギルドは閉鎖を余儀なくされました。'}
             </p>
             <div className="mt-5 grid grid-cols-2 gap-3 rounded-lg border border-[#3A2E24] bg-[#19130F] p-3 font-mono-tabular text-xs">
               <div>

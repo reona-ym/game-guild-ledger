@@ -83,9 +83,9 @@ export function TownRankUpModal({
             type="button"
             onClick={onClose}
             aria-label="閉じる"
-            className="absolute top-3 right-3 inline-flex h-9 w-9 items-center justify-center rounded-lg border border-white/20 bg-black/50 text-[#F5EFE6] transition-colors hover:bg-black/75"
+            className="absolute top-3 right-3 inline-flex h-10 w-10 items-center justify-center rounded-lg border border-rose-400/80 bg-rose-700 text-white shadow-md transition-colors hover:bg-rose-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-300"
           >
-            <X size={16} aria-hidden="true" />
+            <X size={18} aria-hidden="true" />
           </button>
 
           <motion.div

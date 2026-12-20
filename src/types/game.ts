@@ -10,6 +10,68 @@ export type ScenarioTrack = 'main' | ScenarioRoute;
 
 export type TownDevelopment = Record<ElementType, number>;
 
+export type EquipmentSlot = ElementType;
+
+export type FacilityId =
+  | 'smithy'
+  | 'armory'
+  | 'training'
+  | 'market'
+  | 'infirmary'
+  | 'tavern'
+  | 'onsen';
+export type GuildFacilities = Record<FacilityId, number>;
+
+export type FactionId = 'merchants' | 'lords' | 'sanctuary' | 'explorers';
+export type FactionStanding = Record<FactionId, number>;
+
+export type SurveyRegionId =
+  | 'old_highway'
+  | 'mist_woods'
+  | 'iron_quarry'
+  | 'sunken_ruins'
+  | 'ashen_ridge';
+
+export interface SurveyRegionState {
+  id: SurveyRegionId;
+  progress: number; // 0..100
+  dangerAlert: number; // 0..100
+  completedCount: number;
+}
+
+export interface EquipmentItem {
+  id: string;
+  name: string;
+  slot: EquipmentSlot;
+  power: number;
+  tier: 1 | 2 | 3 | 4 | 5;
+  isKeepsake?: boolean;
+  source: 'initial' | 'keepsake' | 'quest' | 'guild';
+  flavor?: string;
+}
+
+export interface PartyMember {
+  id: string;
+  name: string;
+  roleTitle: string;
+  basePower: number;
+  specialtySlot: EquipmentSlot;
+  equipment: Partial<Record<EquipmentSlot, EquipmentItem>>;
+}
+
+export interface EquipmentGainEvent {
+  questTitle: string;
+  item: EquipmentItem;
+  equipped: boolean;
+  partyId?: string;
+  partyName?: string;
+  memberId?: string;
+  memberName?: string;
+  replacedItemName?: string;
+  blockedByKeepsake?: boolean;
+  salvageGold?: number;
+}
+
 export type PersistenceKind = 'patron' | 'recurring' | 'escalating';
 
 export type GameState =
@@ -47,6 +109,9 @@ export interface Quest {
   rewardGold: number;
   rewardProsperity: number;
   rewardExp: number;
+  rewardMaterials?: number;
+  factionId?: FactionId;
+  fatigueCost?: number;
   isPersistent?: boolean;
   persistenceKind?: PersistenceKind;
   persistenceSector?: DevelopmentSector;
@@ -67,6 +132,7 @@ export interface Quest {
   isFinalBoss?: boolean;
   bossTargetLevel?: number;
   bossTownDamage?: number;
+  rewardEquipment?: EquipmentItem;
   successLogs: [string, string, string];
   failureLogs: [string, string, string];
   ongoingLogs: [string, string, string];
@@ -114,10 +180,13 @@ export interface AdventurerParty {
   condition: PartyCondition;
   recoveryDays: number;
   activeMission: ActiveMission | null;
-  patienceDays: number;
-  maxPatienceDays: number;
+  fatigue: number; // 0..100
+  morale: number; // 0..100
+  bondLevel: number; // 0..100
+  satisfaction: number; // 0..100
   completedQuests: number;
   isHeroParty?: boolean;
+  members: PartyMember[];
 }
 
 export interface ScoutCandidate {
@@ -145,12 +214,34 @@ export interface QuestResolution {
   successRateUsed: number;
   goldEarned: number;
   prosperityEarned: number;
+  materialsEarned?: number;
   reputationDelta: number;
   threatDelta: number;
   expEarned: number;
   injuryDaysInflicted: number;
-  patienceRecovered: boolean;
+  fatigueDelta?: number;
+  moraleDelta?: number;
+  bondDelta?: number;
+  satisfactionDelta?: number;
   detailLines: string[];
+  equipmentGains?: EquipmentGainEvent[];
+}
+
+export interface SurveyResolution {
+  partyId: string;
+  partyName: string;
+  partyElement: ElementType;
+  regionId: SurveyRegionId;
+  regionName: string;
+  progressBefore: number;
+  progressAfter: number;
+  materialsEarned: number;
+  goldEarned: number;
+  expEarned: number;
+  milestoneCompleted: boolean;
+  satisfactionDelta?: number;
+  equipmentGained?: EquipmentGainEvent | null;
+  detailLine: string;
 }
 
 export interface OngoingMissionUpdate {
@@ -166,9 +257,14 @@ export interface OngoingMissionUpdate {
 export interface PartyIdleUpdate {
   partyId: string;
   partyName: string;
-  patienceBefore: number;
-  patienceAfter: number;
-  departed: boolean;
+  fatigueBefore: number;
+  fatigueAfter: number;
+  moraleBefore: number;
+  moraleAfter: number;
+  bondGain: number;
+  trainingExpGained: number;
+  leveledUp?: boolean;
+  partyLevelAfter?: number;
 }
 
 export interface ReputationDepartureUpdate {
@@ -176,6 +272,14 @@ export interface ReputationDepartureUpdate {
   partyName: string;
   partyLevel: number;
   requiredReputation: number;
+}
+
+export interface SatisfactionDepartureUpdate {
+  partyId: string;
+  partyName: string;
+  partyLevel: number;
+  satisfaction: number;
+  departureChancePct: number;
 }
 
 export interface EnemyRaidEvent {
@@ -209,10 +313,12 @@ export interface BossAssaultReport {
   expectedFullCount: number;
   goldEarned: number;
   prosperityEarned: number;
+  materialsEarned?: number;
   reputationDelta: number;
   threatDelta: number;
   participants: BossAssaultParticipant[];
   detailLines: string[];
+  equipmentGains?: EquipmentGainEvent[];
 }
 
 export interface BossAssaultAssessment {
@@ -230,16 +336,19 @@ export interface BossAssaultAssessment {
   riskTag: 'safe' | 'moderate' | 'risky' | 'lethal';
   tierLabel: string;
   adviceText: string;
+  surveyIntelBonusPct?: number;
 }
 
 export interface DayReport {
   day: number;
   receptionistNote: string;
   resolutions: QuestResolution[];
+  surveyResolutions?: SurveyResolution[];
   bossAssault?: BossAssaultReport | null;
   ongoingMissions: OngoingMissionUpdate[];
   idleUpdates: PartyIdleUpdate[];
   reputationDepartures: ReputationDepartureUpdate[];
+  satisfactionDepartures?: SatisfactionDepartureUpdate[];
   discardedDeskCount: number;
   carriedPersistentCount: number;
   returnedPersistentQuests: Quest[];
@@ -268,6 +377,16 @@ export interface DayReport {
   threatNotes: string[];
   totalGoldDelta: number;
   totalProsperityDelta: number;
+  materialsBefore?: number;
+  materialsAfter?: number;
+  materialsDelta?: number;
+  factionDeltas?: Partial<Record<FactionId, number>>;
+  facilitySummaryLines?: string[];
+  overworkedPartyAlerts?: {
+    partyId: string;
+    partyName: string;
+    fatigue: number;
+  }[];
   developmentDeltas: TownDevelopment;
   enemyRaidEvents?: EnemyRaidEvent[];
   bossApproachingEvents?: {
@@ -317,4 +436,11 @@ export interface RiskAssessment {
   longSynthRewardPct?: number;
   longSynthRatePenalty?: number;
   longSynthExtraInjuryDays?: number;
+  equipmentBonusPct?: number;
+  conditionBonusPct?: number;
+  fatiguePenaltyPct?: number;
+  bondBonusPct?: number;
+  estimatedFatigueGain?: number;
+  estimatedSatisfactionDelta?: number;
+  satisfactionBondMitigationPct?: number;
 }

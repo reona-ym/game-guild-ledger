@@ -5,6 +5,7 @@ import {
   NORMAL_PARTY_MAX_LEVEL,
 } from './balance';
 import { EXTRA_QUEST_POOL } from './extraQuests';
+import { createMembersForParty } from './equipmentData';
 import { AdventurerParty, DevelopmentSector, ElementType, QuestCategory } from '../types/game';
 
 export interface TownStageInfo {
@@ -23,7 +24,8 @@ export interface TownStageInfo {
 export const DESK_TEXTURE_PATH =
   '/src/assets/images/guild_desk_surface_1796436749584.jpg';
 
-export const MAX_QUESTS_PER_PARTY = 3;
+// Temporarily capped at 2 for balance tuning (planned to return to 3)
+export const MAX_QUESTS_PER_PARTY = 2;
 
 export function getMaxPatienceForMembers(memberCount: number): number {
   return Math.max(2, 7 - memberCount);
@@ -1956,30 +1958,36 @@ export function createStarterParties(): AdventurerParty[] {
     { tpl: partner, isHeroParty: false },
   ];
 
-  return starters.map(({ tpl, isHeroParty }, idx) => {
-    const maxPatience = getMaxPatienceForMembers(tpl.memberCount);
-    return {
-      id: isHeroParty ? 'party-starter-hero' : `party-starter-${idx + 1}`,
-      name: tpl.name,
-      classTitle: tpl.classTitle,
-      originTag: tpl.originTag,
-      membersNote: tpl.membersNote,
-      backstory: tpl.backstory,
-      memberCount: tpl.memberCount,
-      level: 1,
-      exp: 0,
-      nextExp: getExpForNextLevel(1, isHeroParty),
-      requiredReputation: getRequiredReputationForLevel(1),
-      element: tpl.element,
-      emblemId: tpl.emblemId,
-      trait: tpl.trait,
-      condition: 'ready',
-      recoveryDays: 0,
-      activeMission: null,
-      patienceDays: maxPatience,
-      maxPatienceDays: maxPatience,
-      completedQuests: 0,
-      isHeroParty,
-    };
-  });
+  return starters.map(({ tpl, isHeroParty }, idx) => ({
+    id: isHeroParty ? 'party-starter-hero' : `party-starter-${idx + 1}`,
+    name: tpl.name,
+    classTitle: tpl.classTitle,
+    originTag: tpl.originTag,
+    membersNote: tpl.membersNote,
+    backstory: tpl.backstory,
+    memberCount: tpl.memberCount,
+    level: 1,
+    exp: 0,
+    nextExp: getExpForNextLevel(1, isHeroParty),
+    requiredReputation: getRequiredReputationForLevel(1),
+    element: tpl.element,
+    emblemId: tpl.emblemId,
+    trait: tpl.trait,
+    condition: 'ready',
+    recoveryDays: 0,
+    activeMission: null,
+    fatigue: 0,
+    morale: isHeroParty ? 72 : 65,
+    bondLevel: isHeroParty ? 22 : 15,
+    satisfaction: isHeroParty ? 75 : 70,
+    completedQuests: 0,
+    isHeroParty,
+    members: createMembersForParty(
+      tpl.membersNote,
+      tpl.memberCount,
+      tpl.element,
+      1,
+      isHeroParty
+    ),
+  }));
 }

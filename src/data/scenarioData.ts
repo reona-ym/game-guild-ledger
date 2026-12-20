@@ -1898,16 +1898,23 @@ export function getDefeatedAttributeRoutes(completedKeys: string[]): ScenarioRou
   );
 }
 
+export function isRouteFinalBossCleared(
+  completedKeys: string[],
+  scenarioRoute: ScenarioRoute
+): boolean {
+  const routeDef = SCENARIO_ROUTES[scenarioRoute];
+  const finalChapter = routeDef.chapters[routeDef.chapters.length - 1];
+  return Boolean(
+    finalChapter && completedKeys.includes(finalChapter.bossQuest.scenarioKey)
+  );
+}
+
 export function isFinalBossCleared(
   completedKeys: string[],
   scenarioRoute: ScenarioRoute | null = null
 ): boolean {
   if (scenarioRoute) {
-    const routeDef = SCENARIO_ROUTES[scenarioRoute];
-    const finalChapter = routeDef.chapters[routeDef.chapters.length - 1];
-    if (finalChapter && completedKeys.includes(finalChapter.bossQuest.scenarioKey)) {
-      return true;
-    }
+    return isRouteFinalBossCleared(completedKeys, scenarioRoute);
   }
   return completedKeys.some(
     (key) => key === 'ch5_final_boss' || key.endsWith('_ch5_final_boss')
@@ -2208,10 +2215,16 @@ export function getScenarioProgress(
   }
 
   // Sub-case B: >= 1 Chapter 3 boss defeated -> Chapter 4 (★5 -> Boss) / Chapter 5 (★1 -> Final Boss) unlocked
+  // If player switched to a fresh un-cleared route after beating another route, start from that route's Chapter 3.
   const resolvedRouteDef = SCENARIO_ROUTES[effectiveMainRoute];
+  const ch3Main = resolvedRouteDef.chapters[0];
   const ch4 = resolvedRouteDef.chapters[1];
   const ch5 = resolvedRouteDef.chapters[2];
-  const mainChapter = !completedSet.has(ch4.bossQuest.scenarioKey) ? ch4 : ch5;
+  const mainChapter = !completedSet.has(ch3Main.bossQuest.scenarioKey)
+    ? ch3Main
+    : !completedSet.has(ch4.bossQuest.scenarioKey)
+      ? ch4
+      : ch5;
   const mainPrereqDoneCount = mainChapter.prerequisites.filter((p) =>
     completedSet.has(p.scenarioKey)
   ).length;
@@ -2309,15 +2322,15 @@ export function getTutorialTip(
       };
     }
     return {
-      title: `${day}日目 · 待機余裕と生活援助`,
-      body: '仕事がない日が続くと待機日数が減ります。割り振れないときはパーティー画面から「生活援助」で日数を回復できます。',
+      title: `${day}日目 · 満足度と離脱リスク`,
+      body: '格下の簡単な依頼ばかり任せると部隊の満足度が下がります。適正以上の依頼や装備支給で満足度を保ちましょう（40未満で離脱の恐れ・0で確実に離脱）。',
     };
   }
   if (day <= 6 || hasAnyLv2Plus) {
     if (day <= 6) {
       return {
         title: '合成のコツ（複数枚まとめ受注）',
-        body: 'パーティーがLv.2以上に育ったら、1部隊に最大3枚まで依頼を合成できます。所要日数は増えず、報酬が+20%〜+45%増えます！',
+        body: 'パーティーがLv.2以上に育ったら、1部隊に最大2枚まで依頼を合成できます（調整中）。所要日数は増えず、報酬が+20%増えます！',
       };
     }
   }

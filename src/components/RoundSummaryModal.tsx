@@ -5,10 +5,13 @@ import {
   BookOpen,
   Building2,
   CheckCircle2,
-  Clock,
   Compass,
   Flag,
   Flame,
+  Hammer,
+  Handshake,
+  MapPinned,
+  Shield,
   ShieldAlert,
   Skull,
   Sparkles,
@@ -18,8 +21,14 @@ import {
   UserMinus,
 } from 'lucide-react';
 import { motion, useReducedMotion } from 'motion/react';
+import { EQUIPMENT_SLOT_META } from '../data/equipmentData';
 import { DEVELOPMENT_SECTOR_META } from '../data/guildData';
 import { SCENARIO_ROUTES } from '../data/scenarioData';
+import {
+  FACTION_META,
+  FACTION_ORDER,
+  OVERWORK_FATIGUE_THRESHOLD,
+} from '../data/sevenAxesData';
 import { DayReport, DevelopmentSector, DispatchOutcome } from '../types/game';
 import { getThreatStage, getTownStage } from '../utils/gameLogic';
 import { ElementSymbol, PartyEmblem } from './AttributeIcon';
@@ -27,6 +36,8 @@ import { ElementSymbol, PartyEmblem } from './AttributeIcon';
 interface RoundSummaryModalProps {
   report: DayReport | null;
   onProceed: () => void;
+  onOpenFacilities?: () => void;
+  canUpgradeFatigueFacility?: boolean;
 }
 
 const OUTCOME_LABEL: Record<
@@ -39,7 +50,12 @@ const OUTCOME_LABEL: Record<
   wiped_out: { text: '全滅', colorClass: 'text-rose-400' },
 };
 
-export function RoundSummaryModal({ report, onProceed }: RoundSummaryModalProps) {
+export function RoundSummaryModal({
+  report,
+  onProceed,
+  onOpenFacilities,
+  canUpgradeFatigueFacility = false,
+}: RoundSummaryModalProps) {
   const reduceMotion = useReducedMotion();
 
   if (!report) return null;
@@ -55,6 +71,7 @@ export function RoundSummaryModal({ report, onProceed }: RoundSummaryModalProps)
     report.totalProsperityDelta - (report.totalProsperityLost ?? 0);
   const nothingHappened =
     report.resolutions.length === 0 &&
+    (report.surveyResolutions?.length ?? 0) === 0 &&
     !report.bossAssault &&
     report.ongoingMissions.length === 0 &&
     (report.enemyRaidEvents?.length ?? 0) === 0 &&
@@ -76,10 +93,10 @@ export function RoundSummaryModal({ report, onProceed }: RoundSummaryModalProps)
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-2.5 border-b border-[#3A2E24] px-4 py-3.5 sm:gap-4 sm:px-6 sm:py-4">
           <div>
             <p className="text-xs font-mono-tabular text-amber-300">
-              {report.day}日目 · 夕方の帰還・経過報告
+              第{report.day}週 · 帰還・経過報告
             </p>
             <h2 id="round-summary-title" className="font-display text-lg font-bold sm:text-xl">
-              本日の明細と受付日誌
+              今週の明細と受付日誌
             </h2>
           </div>
           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs sm:gap-3 sm:text-sm font-mono-tabular">
@@ -120,6 +137,17 @@ export function RoundSummaryModal({ report, onProceed }: RoundSummaryModalProps)
                 %）
               </strong>
             </span>
+            <span className="text-[#695645]">·</span>
+            <span>
+              開拓資材:{' '}
+              <strong className="text-emerald-300">
+                {report.materialsAfter ?? 0}（
+                {(report.materialsDelta ?? 0) >= 0
+                  ? `+${report.materialsDelta ?? 0}`
+                  : report.materialsDelta}
+                ）
+              </strong>
+            </span>
           </div>
         </div>
 
@@ -128,7 +156,7 @@ export function RoundSummaryModal({ report, onProceed }: RoundSummaryModalProps)
           <div className="parchment-sheet rounded-lg border border-[#C6B193] p-4">
             <div className="mb-1.5 flex items-center gap-2 text-xs font-bold text-[#4A3828]">
               <BookOpen size={14} aria-hidden="true" />
-              <span>本日の受付日誌（{report.day}日目）</span>
+              <span>今週の受付日誌（第{report.day}週）</span>
             </div>
             <p className="text-sm leading-relaxed text-[#2B1F16]">
               {report.receptionistNote}
@@ -180,7 +208,7 @@ export function RoundSummaryModal({ report, onProceed }: RoundSummaryModalProps)
                       「{ev.enemyTitle}」が街へ迫っています！ 脅威度{' '}
                       <strong className="font-mono-tabular text-orange-300">+{ev.threatAdded}%</strong>・評判{' '}
                       <strong className="font-mono-tabular text-rose-300">-{ev.repPenalty}</strong>
-                      （明日も放置すると発展{' '}
+                      （翌週も放置すると発展{' '}
                       <strong className="font-mono-tabular text-red-300">-{ev.raidDamageTomorrow}</strong>{' '}
                       の襲撃が始まります）
                     </p>
@@ -202,7 +230,7 @@ export function RoundSummaryModal({ report, onProceed }: RoundSummaryModalProps)
                     <p key={idx} className="text-xs text-red-100/90">
                       「{ev.enemyTitle}」を{ev.reason === 'ignored' ? '迎撃せず放置した' : '討伐しきれなかった'}
                       {(ev.consecutiveDays ?? 1) >= 2
-                        ? `（連日${ev.consecutiveDays}日目・被害${ev.multiplier ?? 1}倍）`
+                        ? `（連週${ev.consecutiveDays}週目・被害${ev.multiplier ?? 1}倍）`
                         : ''}
                       ため、街の発展度が <strong className="font-mono-tabular text-red-300">-{ev.prosperityLost}</strong> 失われました。
                     </p>
@@ -309,7 +337,7 @@ export function RoundSummaryModal({ report, onProceed }: RoundSummaryModalProps)
                     内訳: {report.reputationNotes.join(' / ')}
                   </p>
                 ) : (
-                  <p className="text-[#8E7D6A]">本日の評判変動はありません。</p>
+                  <p className="text-[#8E7D6A]">今週の評判変動はありません。</p>
                 )}
                 {(report.reputationPenaltyGold ?? 0) > 0 && (
                   <p className="text-rose-300">
@@ -333,7 +361,7 @@ export function RoundSummaryModal({ report, onProceed }: RoundSummaryModalProps)
                     内訳: {report.threatNotes.join(' / ')}
                   </p>
                 ) : (
-                  <p className="text-[#8E7D6A]">本日の脅威度変動はありません。</p>
+                  <p className="text-[#8E7D6A]">今週の脅威度変動はありません。</p>
                 )}
                 {(report.securityDeductionGold > 0 || (report.securityUpkeepGold ?? 0) > 0) && (
                   <p className="text-orange-300">
@@ -368,7 +396,7 @@ export function RoundSummaryModal({ report, onProceed }: RoundSummaryModalProps)
               </div>
               {report.escalatedQuests!.map((eq, idx) => (
                 <p key={idx} className="text-xs text-rose-100/90">
-                  「{eq.title}」（{DEVELOPMENT_SECTOR_META[eq.sector].label}・滞留{eq.boardDaysStayed}日目）が放置され、脅威度 <strong className="font-mono-tabular text-orange-300">+{eq.threatAdded}%</strong>・分野発展 <strong className="font-mono-tabular text-rose-300">-2</strong>
+                  「{eq.title}」（{DEVELOPMENT_SECTOR_META[eq.sector].label}・滞留{eq.boardDaysStayed}週目）が放置され、脅威度 <strong className="font-mono-tabular text-orange-300">+{eq.threatAdded}%</strong>・分野発展 <strong className="font-mono-tabular text-rose-300">-2</strong>
                   {eq.difficultyIncreased ? '（難易度も上昇）' : ''} となりました。
                 </p>
               ))}
@@ -412,7 +440,7 @@ export function RoundSummaryModal({ report, onProceed }: RoundSummaryModalProps)
 
           {nothingHappened && (
             <div className="rounded-lg border border-[#3A2E24] bg-[#19130F] p-4 text-center text-sm text-[#CBBAA5]">
-              <p>本日は新規の派遣および帰還報告はありませんでした。</p>
+              <p>今週は新規の派遣および帰還報告はありませんでした。</p>
               {report.unrestReputationPenalty > 0 && (
                 <p className="mt-1.5 text-xs text-rose-400">
                   待機可能な冒険者を遊ばせたため、ギルドの評判が低下しました（評判 -{report.unrestReputationPenalty}）。
@@ -448,7 +476,7 @@ export function RoundSummaryModal({ report, onProceed }: RoundSummaryModalProps)
                     <div className="flex flex-wrap items-center gap-2 text-xs text-[#cbb9a4]">
                       <span className="inline-flex items-center gap-1 font-semibold text-red-300">
                         <Swords size={13} aria-hidden="true" />
-                        <span>全待機PT 総力決戦（1日）</span>
+                        <span>全待機PT 総力決戦（1週）</span>
                       </span>
                       <span>·</span>
                       <span className="font-mono-tabular">
@@ -502,7 +530,7 @@ export function RoundSummaryModal({ report, onProceed }: RoundSummaryModalProps)
                             )}
                             {pt.injuryDaysInflicted > 0 && (
                               <span className="ml-1 text-orange-300">
-                                負傷{pt.injuryDaysInflicted}日
+                                負傷{pt.injuryDaysInflicted}週
                               </span>
                             )}
                           </>
@@ -516,6 +544,12 @@ export function RoundSummaryModal({ report, onProceed }: RoundSummaryModalProps)
                   <span>取り分 +{ba.goldEarned} G</span>
                   <span>·</span>
                   <span>発展度 +{ba.prosperityEarned}</span>
+                  {(ba.materialsEarned ?? 0) > 0 && (
+                    <>
+                      <span>·</span>
+                      <span className="text-emerald-300">資材 +{ba.materialsEarned}</span>
+                    </>
+                  )}
                   <span>·</span>
                   <span className={ba.reputationDelta >= 0 ? 'text-emerald-300' : 'text-rose-400'}>
                     評判 {ba.reputationDelta >= 0 ? `+${ba.reputationDelta}` : ba.reputationDelta}
@@ -560,7 +594,7 @@ export function RoundSummaryModal({ report, onProceed }: RoundSummaryModalProps)
                           </span>
                           <span>·</span>
                           <span className="font-mono-tabular">
-                            {res.quests.length}件（所要 {res.totalDays}日 · 性格一致 {res.matchedElementsCount}/{res.quests.length}）
+                            {res.quests.length}件（所要 {res.totalDays}週 · 性格一致 {res.matchedElementsCount}/{res.quests.length}）
                           </span>
                           <span>·</span>
                           <span className="font-mono-tabular">
@@ -586,21 +620,53 @@ export function RoundSummaryModal({ report, onProceed }: RoundSummaryModalProps)
                       ))}
                       {res.outcome === 'failure' && (
                         <p className="text-xs font-medium text-orange-300">
-                          負傷のため {res.injuryDaysInflicted}日間の療養に入ります（取り分なし）。
+                          負傷のため {res.injuryDaysInflicted}週間の療養に入ります（取り分なし）。
                         </p>
                       )}
                       {(res.outcome === 'failure' || res.outcome === 'wiped_out') &&
                         res.quests.some((q) => q.isPersistent) && (
                           <p className="text-xs font-semibold text-rose-300">
-                            ※ 残留依頼・重要任務が含まれていたため、翌日の依頼束に再び残ります。
+                            ※ 残留依頼・重要任務が含まれていたため、翌週の依頼束に再び残ります。
                           </p>
                         )}
                     </div>
+
+                    {(res.equipmentGains?.length ?? 0) > 0 && (
+                      <div className="mt-2.5 space-y-1 rounded-md border border-emerald-700/40 bg-emerald-950/20 px-3 py-2 text-xs">
+                        {res.equipmentGains!.map((eg, idx) => (
+                          <div
+                            key={`${eg.item.id}-${idx}`}
+                            className="flex flex-wrap items-center justify-between gap-2 text-emerald-200"
+                          >
+                            <span className="inline-flex items-center gap-1.5 font-semibold">
+                              <Shield size={12} className="text-emerald-300" aria-hidden="true" />
+                              <span>
+                                {eg.item.name}（{EQUIPMENT_SLOT_META[eg.item.slot].slotLabel} · +
+                                {eg.item.power}）
+                              </span>
+                            </span>
+                            <span className="text-[11px] text-emerald-100/90">
+                              {eg.equipped
+                                ? `${eg.memberName}が装備${eg.replacedItemName ? `（旧:${eg.replacedItemName}）` : ''}`
+                                : `売却換金 +${eg.salvageGold ?? 0}G`}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
 
                     <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-[#2E241C] pt-2.5 text-xs font-mono-tabular text-[#BBA993]">
                       <span>取り分 +{res.goldEarned} G</span>
                       <span>·</span>
                       <span>発展度 +{res.prosperityEarned}</span>
+                      {(res.materialsEarned ?? 0) > 0 && (
+                        <>
+                          <span>·</span>
+                          <span className="text-emerald-300">
+                            資材 +{res.materialsEarned}
+                          </span>
+                        </>
+                      )}
                       <span>·</span>
                       <span
                         className={
@@ -623,12 +689,38 @@ export function RoundSummaryModal({ report, onProceed }: RoundSummaryModalProps)
                       )}
                       <span>·</span>
                       <span>経験値 +{res.expEarned} EXP</span>
-                      {res.patienceRecovered && (
+                      {(res.fatigueDelta ?? 0) > 0 && (
                         <>
                           <span>·</span>
-                          <span className="text-emerald-300">生活余裕全快</span>
+                          <span className="text-orange-300">
+                            疲労 +{res.fatigueDelta}%
+                          </span>
                         </>
                       )}
+                      {(res.bondDelta ?? 0) > 0 && (
+                        <>
+                          <span>·</span>
+                          <span className="text-sky-300">絆 +{res.bondDelta}</span>
+                        </>
+                      )}
+                      {typeof res.satisfactionDelta === 'number' &&
+                        res.satisfactionDelta !== 0 && (
+                          <>
+                            <span>·</span>
+                            <span
+                              className={
+                                res.satisfactionDelta > 0
+                                  ? 'text-emerald-300'
+                                  : 'font-semibold text-orange-300'
+                              }
+                            >
+                              満足{' '}
+                              {res.satisfactionDelta > 0
+                                ? `+${res.satisfactionDelta}`
+                                : res.satisfactionDelta}
+                            </span>
+                          </>
+                        )}
                       {res.leveledUp && (
                         <>
                           <span>·</span>
@@ -644,12 +736,80 @@ export function RoundSummaryModal({ report, onProceed }: RoundSummaryModalProps)
             </div>
           )}
 
+          {/* Surrounding Survey Dispatches */}
+          {(report.surveyResolutions?.length ?? 0) > 0 && (
+            <div className="space-y-2.5 rounded-lg border border-emerald-700/45 bg-emerald-950/20 p-4">
+              <div className="flex items-center gap-2 text-xs font-semibold text-emerald-300">
+                <MapPinned size={14} aria-hidden="true" />
+                <span>周辺地域の調査・開拓報告</span>
+              </div>
+              <div className="space-y-2">
+                {report.surveyResolutions!.map((sr) => (
+                  <div
+                    key={`${sr.partyId}-${sr.regionId}`}
+                    className="rounded-md border border-emerald-800/35 bg-[#141a16] p-3 text-xs space-y-1.5"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <PartyEmblem element={sr.partyElement} size={20} />
+                        <span className="font-semibold text-[#F5EFE6]">
+                          {sr.partyName}
+                        </span>
+                        <span className="text-[#bba993]">→ {sr.regionName}</span>
+                      </div>
+                      <span className="font-mono-tabular font-semibold text-emerald-300">
+                        進捗 {sr.progressBefore}% → {sr.progressAfter}%
+                        {sr.milestoneCompleted ? '（開拓完了！）' : ''}
+                      </span>
+                    </div>
+                    <p className="text-[#D7E5DA]">{sr.detailLine}</p>
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono-tabular text-[11px] text-[#bba993]">
+                      <span className="text-emerald-300">資材 +{sr.materialsEarned}</span>
+                      <span>·</span>
+                      <span className="text-amber-300">+{sr.goldEarned}G</span>
+                      <span>·</span>
+                      <span>+{sr.expEarned} EXP</span>
+                      {typeof sr.satisfactionDelta === 'number' &&
+                        sr.satisfactionDelta !== 0 && (
+                          <>
+                            <span>·</span>
+                            <span
+                              className={
+                                sr.satisfactionDelta > 0
+                                  ? 'text-emerald-300'
+                                  : 'text-orange-300'
+                              }
+                            >
+                              満足{' '}
+                              {sr.satisfactionDelta > 0
+                                ? `+${sr.satisfactionDelta}`
+                                : sr.satisfactionDelta}
+                            </span>
+                          </>
+                        )}
+                      {sr.equipmentGained && (
+                        <>
+                          <span>·</span>
+                          <span className="text-emerald-200">
+                            {sr.equipmentGained.equipped
+                              ? `装備獲得: ${sr.equipmentGained.item.name}`
+                              : `発見品換金 +${sr.equipmentGained.salvageGold ?? 0}G`}
+                          </span>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* Ongoing Multi-Day Missions */}
           {report.ongoingMissions.length > 0 && (
             <div className="space-y-2.5">
               <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-sky-300">
                 <Compass size={14} aria-hidden="true" />
-                <span>遠征継続中のパーティー（翌日以降に帰還）</span>
+                <span>遠征継続中のパーティー（翌週以降に帰還）</span>
               </p>
               {report.ongoingMissions.map((m) => (
                 <div
@@ -658,10 +818,10 @@ export function RoundSummaryModal({ report, onProceed }: RoundSummaryModalProps)
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                     <span className="font-semibold text-[#F5EFE6]">
-                      {m.partyName}（全{m.totalDays}日行程）
+                      {m.partyName}（全{m.totalDays}週行程）
                     </span>
                     <span className="font-mono-tabular font-semibold text-sky-300">
-                      帰還まであと {m.daysRemaining}日
+                      帰還まであと {m.daysRemaining}週
                     </span>
                   </div>
                   <p className="text-xs leading-relaxed text-[#D7E3EE]">
@@ -689,12 +849,114 @@ export function RoundSummaryModal({ report, onProceed }: RoundSummaryModalProps)
             </div>
           )}
 
-          {/* Idle party patience updates */}
+          {/* Satisfaction departures */}
+          {(report.satisfactionDepartures?.length ?? 0) > 0 && (
+            <div className="rounded-lg border border-rose-600/60 bg-rose-950/35 p-4 space-y-2">
+              <div className="flex items-center gap-2 text-xs font-semibold text-rose-300">
+                <UserMinus size={14} aria-hidden="true" />
+                <span>満足度低下による離脱</span>
+              </div>
+              <div className="space-y-1.5">
+                {report.satisfactionDepartures!.map((d) => (
+                  <p key={d.partyId} className="text-xs text-rose-200">
+                    {d.partyName}（Lv.{d.partyLevel}）は格下依頼への不満などにより満足度が{' '}
+                    <strong className="font-mono-tabular text-rose-300">
+                      {d.satisfaction}
+                    </strong>{' '}
+                    （離脱率 {d.departureChancePct}%）まで低下し、ギルドから離脱しました（評判 -4）。
+                  </p>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Factions & Facilities summary */}
+          {((report.factionDeltas &&
+            FACTION_ORDER.some((f) => (report.factionDeltas?.[f] ?? 0) !== 0)) ||
+            (report.facilitySummaryLines?.length ?? 0) > 0) && (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {report.factionDeltas &&
+                FACTION_ORDER.some(
+                  (f) => (report.factionDeltas?.[f] ?? 0) !== 0
+                ) && (
+                  <div className="rounded-lg border border-[#3B2F25] bg-[#19130F] p-3.5 text-xs space-y-1.5">
+                    <div className="flex items-center gap-1.5 font-semibold text-[#E8DBC9]">
+                      <Handshake size={14} className="text-amber-300" aria-hidden="true" />
+                      <span>勢力信用の変動</span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono-tabular">
+                      {FACTION_ORDER.map((fId) => {
+                        const delta = report.factionDeltas?.[fId] ?? 0;
+                        if (delta === 0) return null;
+                        return (
+                          <span key={fId} className="text-[#DDD0BF]">
+                            {FACTION_META[fId].name}{' '}
+                            <strong
+                              className={
+                                delta > 0 ? 'text-emerald-300' : 'text-rose-300'
+                              }
+                            >
+                              {delta > 0 ? `+${delta}` : delta}
+                            </strong>
+                          </span>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+              {(report.facilitySummaryLines?.length ?? 0) > 0 && (
+                <div className="rounded-lg border border-[#3B2F25] bg-[#19130F] p-3.5 text-xs space-y-1.5">
+                  <div className="flex items-center gap-1.5 font-semibold text-[#E8DBC9]">
+                    <Hammer size={14} className="text-amber-300" aria-hidden="true" />
+                    <span>ギルド施設効果</span>
+                  </div>
+                  <ul className="space-y-1 text-[#BBA993]">
+                    {report.facilitySummaryLines!.map((line, idx) => (
+                      <li key={idx}>{line}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          )}
+
+          {(report.overworkedPartyAlerts?.length ?? 0) > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-lg border border-rose-500/60 bg-rose-950/35 p-3.5 text-xs">
+              <div className="min-w-0 space-y-1">
+                <div className="flex items-center gap-1.5 font-bold text-rose-200">
+                  <AlertTriangle size={14} className="text-rose-400" aria-hidden="true" />
+                  <span>過労状態の部隊（疲労{OVERWORK_FATIGUE_THRESHOLD}%+）</span>
+                </div>
+                <p className="text-rose-100/90">
+                  {report.overworkedPartyAlerts!
+                    .map((a) => `${a.partyName}（${a.fatigue}%）`)
+                    .join('・')}
+                  ：成功率-24%・負傷時+1週。
+                  {canUpgradeFatigueFacility && onOpenFacilities
+                    ? '翌週へ進む前に救護室・酒場・温泉を拡張できます。'
+                    : ''}
+                </p>
+              </div>
+              {canUpgradeFatigueFacility && onOpenFacilities && (
+                <button
+                  type="button"
+                  onClick={onOpenFacilities}
+                  className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-md border border-amber-400/70 bg-amber-600/25 px-3 text-xs font-bold text-amber-100 hover:bg-amber-600/40"
+                >
+                  <Hammer size={13} aria-hidden="true" />
+                  <span>施設を強化してから翌週へ →</span>
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* Idle party rest & training updates */}
           {report.idleUpdates.length > 0 && (
             <div className="rounded-lg border border-[#3B2F25] bg-[#19130F] p-4 space-y-2">
               <div className="flex items-center gap-2 text-xs font-semibold text-[#D8CBB9]">
-                <Clock size={14} className="text-amber-300" aria-hidden="true" />
-                <span>未派遣パーティーの暮らし状況</span>
+                <Sparkles size={14} className="text-amber-300" aria-hidden="true" />
+                <span>ギルド休養・訓練報告（待機部隊）</span>
               </div>
               <div className="space-y-1.5">
                 {report.idleUpdates.map((u) => (
@@ -702,21 +964,25 @@ export function RoundSummaryModal({ report, onProceed }: RoundSummaryModalProps)
                     key={u.partyId}
                     className="flex flex-wrap items-center justify-between gap-2 text-xs"
                   >
-                    <span className="font-medium text-[#F5EFE6]">{u.partyName}</span>
-                    {u.departed ? (
-                      <span className="inline-flex items-center gap-1 font-semibold text-rose-400">
-                        <UserMinus size={13} aria-hidden="true" />
-                        <span>仕事がなく暮らしが立ち行かず、街を去りました（評判 -6）</span>
-                      </span>
-                    ) : (
-                      <span
-                        className={`font-mono-tabular ${
-                          u.patienceAfter <= 1 ? 'font-semibold text-orange-300' : 'text-[#BBA993]'
-                        }`}
-                      >
-                        仕事なしでも暮らせる日数: {u.patienceBefore}日 → 残り {u.patienceAfter}日
-                      </span>
-                    )}
+                    <span className="font-medium text-[#F5EFE6]">
+                      {u.partyName}
+                      {u.leveledUp && u.partyLevelAfter && (
+                        <span className="ml-1.5 font-mono-tabular font-bold text-amber-300">
+                          Lv.{u.partyLevelAfter}昇格!
+                        </span>
+                      )}
+                    </span>
+                    <span className="font-mono-tabular text-[#BBA993]">
+                      疲労 {u.fatigueBefore}% →{' '}
+                      <strong className="text-emerald-300">{u.fatigueAfter}%</strong>
+                      {' · '}士気 {u.moraleBefore} →{' '}
+                      <strong className="text-amber-300">{u.moraleAfter}</strong>
+                      {' · '}絆 <strong className="text-sky-300">+{u.bondGain}</strong>
+                      {' · '}訓練{' '}
+                      <strong className="text-[#E8DBC9]">
+                        +{u.trainingExpGained}EXP
+                      </strong>
+                    </span>
                   </div>
                 ))}
               </div>
@@ -727,21 +993,21 @@ export function RoundSummaryModal({ report, onProceed }: RoundSummaryModalProps)
         <div className="flex shrink-0 flex-col gap-2.5 border-t border-[#3A2E24] bg-[#1B1511] px-4 pt-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:flex-row sm:items-center sm:justify-between sm:px-6 sm:py-4">
           <p className="text-[11px] sm:text-xs text-[#A89681]">
             {report.carriedPersistentCount > 0
-              ? `残留依頼・重要任務 ${report.carriedPersistentCount}枚は翌朝も残り、他 ${report.discardedDeskCount}枚は整理されます${
+              ? `残留依頼・重要任務 ${report.carriedPersistentCount}枚は翌週も残り、他 ${report.discardedDeskCount}枚は整理されます${
                   report.expiredRecurringCount
                     ? `（掲載期限切れ ${report.expiredRecurringCount}枚を回収）`
                     : ''
                 }`
               : report.discardedDeskCount === 0
-                ? '手元の残り依頼表はなく、翌朝新しい依頼が届きます'
-                : `机上の残り依頼表 ${report.discardedDeskCount}枚は整理され、翌朝新しい依頼が届きます`}
+                ? '手元の残り依頼表はなく、翌週新しい依頼が届きます'
+                : `机上の残り依頼表 ${report.discardedDeskCount}枚は整理され、翌週新しい依頼が届きます`}
           </p>
           <button
             type="button"
             onClick={onProceed}
             className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg bg-amber-600 px-5 text-sm font-semibold text-white transition-colors hover:bg-amber-500 sm:h-11 sm:min-h-0 sm:w-auto whitespace-nowrap shrink-0"
           >
-            <span>次の日へ進む</span>
+            <span>次の週へ進む</span>
             <ArrowRight size={16} aria-hidden="true" />
           </button>
         </div>

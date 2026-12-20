@@ -24,8 +24,8 @@ export function PartyInjuryNotice({
     ? `${injuredParties[0].name}が療養中です`
     : `負傷した部隊が${count}組療養中です`;
   const recoveryLabel = isSingle
-    ? `あと${minRecoveryDays}日で復帰`
-    : `最短あと${minRecoveryDays}日で復帰`;
+    ? `あと${minRecoveryDays}週で復帰`
+    : `最短あと${minRecoveryDays}週で復帰`;
 
   return (
     <button
@@ -57,7 +57,7 @@ export function PartyInjuryNotice({
           <span className="font-mono-tabular">{recoveryLabel}</span>
           <span className="font-mono-tabular">
             {' '}
-            · 治療薬 -1日（{healCost}G）
+            · 治療薬 -1週（{healCost}G）
           </span>
         </span>
       </span>

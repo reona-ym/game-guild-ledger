@@ -1,4 +1,4 @@
-import { Award, Coins, ShieldAlert, Ticket, TrendingUp, Users } from 'lucide-react';
+import { Award, Coins, Package, ShieldAlert, Ticket, TrendingUp, Users } from 'lucide-react';
 import { StatMeter } from './StatMeter';
 
 type Tone = 'brass' | 'positive' | 'warning' | 'danger' | 'muted';
@@ -20,6 +20,7 @@ function threatTone(threat: number): Tone {
 interface GameHudProps {
   day: number;
   gold: number;
+  materials: number;
   townLevel: number;
   currentStageTitle: string;
   prosperity: number;
@@ -42,6 +43,7 @@ interface GameHudProps {
 export function DesktopHud({
   day,
   gold,
+  materials,
   townLevel,
   currentStageTitle,
   prosperity,
@@ -68,7 +70,7 @@ export function DesktopHud({
     <div className="relative z-20 hidden shrink-0 items-center gap-4 border-b border-[#342820] bg-[#19130f]/95 px-4 py-2 lg:flex">
       <div className="flex shrink-0 flex-col">
         <span className="font-mono-tabular text-[13px] font-bold text-amber-300">
-          {day}日目 · 朝の受付
+          第{day}週 · 受付
         </span>
         <span className="text-[10px] text-[#9c8b78]">
           Lv.{townLevel} {currentStageTitle}
@@ -104,7 +106,7 @@ export function DesktopHud({
               </span>
               {repPenaltyGold > 0 && (
                 <span className="text-[10px] font-normal text-[#9c8b78]">
-                  -{repPenaltyGold}G/日
+                  -{repPenaltyGold}G/週
                 </span>
               )}
             </>
@@ -138,6 +140,13 @@ export function DesktopHud({
           <Coins size={13} aria-hidden="true" />
           {gold} G
         </span>
+        <span
+          className="inline-flex items-center gap-1 font-semibold text-sky-300"
+          title="開拓資材（ギルド施設の建設・強化に使用）"
+        >
+          <Package size={12} aria-hidden="true" />
+          {materials} 資材
+        </span>
         {freeRecruitTickets > 0 && (
           <span className="inline-flex items-center gap-1 font-semibold text-emerald-300">
             <Ticket size={12} aria-hidden="true" />
@@ -166,6 +175,7 @@ export function DesktopHud({
 export function MobileHud({
   day,
   gold,
+  materials,
   prosperity,
   prosperityGoal,
   reputation,
@@ -188,10 +198,13 @@ export function MobileHud({
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-baseline gap-2">
           <span className="font-mono-tabular text-xs font-bold text-amber-300 whitespace-nowrap">
-            {day}日目 · 朝
+            第{day}週
           </span>
           <span className="font-mono-tabular text-sm font-bold text-amber-200 whitespace-nowrap">
             {gold} G
+          </span>
+          <span className="font-mono-tabular text-[11px] font-semibold text-sky-300 whitespace-nowrap">
+            資材{materials}
           </span>
           {freeRecruitTickets > 0 && (
             <span className="inline-flex items-center gap-0.5 font-mono-tabular text-[10px] font-semibold text-emerald-300 whitespace-nowrap">

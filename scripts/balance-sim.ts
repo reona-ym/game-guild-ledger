@@ -569,7 +569,8 @@ function simulateRun(
       state.scenarioRoute,
       activeCooldownSet,
       hasActiveBoss,
-      'main'
+      'main',
+      state.reputation
     );
 
     let bossAssaultCommitted = false;

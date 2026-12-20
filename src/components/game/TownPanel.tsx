@@ -4,8 +4,11 @@ import {
   ChevronRight,
   Coins,
   Flag,
+  Hammer,
+  Handshake,
   ListOrdered,
   MapPinned,
+  Package,
   Star,
 } from 'lucide-react';
 import {
@@ -18,7 +21,24 @@ import {
   SCENARIO_ROUTES,
 } from '../../data/scenarioData';
 import {
+  FACILITY_FACTION_LINK,
+  FACILITY_META,
+  FACILITY_ORDER,
+  FACTION_META,
+  FACTION_ORDER,
+  FATIGUE_FACILITY_IDS,
+  MAX_FACILITY_LEVEL,
+  getFacilityUpgradeCost,
+  getFactionAidCost,
+  getFactionTierLabel,
+} from '../../data/sevenAxesData';
+import type { ServiceFacilityId } from './FacilityServiceModal';
+import {
   DevelopmentSector,
+  FacilityId,
+  FactionId,
+  FactionStanding,
+  GuildFacilities,
   ScenarioRoute,
   TownDevelopment,
 } from '../../types/game';
@@ -35,6 +55,282 @@ import { Panel } from './Panel';
 import { StageListSheet } from './StageListSheet';
 import { SECTOR_ORDER, TownInvestSheet } from './TownInvestSheet';
 
+type TownPanelTab = 'town' | 'facilities' | 'diplomacy';
+
+export interface FacilitiesListProps {
+  gold: number;
+  materials: number;
+  facilities: GuildFacilities;
+  factions?: FactionStanding;
+  onUpgradeFacility: (facilityId: FacilityId) => void;
+  onOpenService?: (facilityId: ServiceFacilityId) => void;
+  highlightFatigueFacilities?: boolean;
+}
+
+const SERVICE_BUTTON_LABEL: Record<ServiceFacilityId, string> = {
+  smithy: '武器・装飾を購入',
+  armory: '防具を購入',
+  training: '有料訓練へ',
+  market: '資材を購入',
+};
+
+export function FacilitiesList({
+  gold,
+  materials,
+  facilities,
+  factions,
+  onUpgradeFacility,
+  onOpenService,
+  highlightFatigueFacilities = false,
+}: FacilitiesListProps) {
+  return (
+    <div className="space-y-2.5 p-3">
+      <div className="flex items-center justify-between gap-2 border-b border-[#2d231b] pb-2 text-[11px]">
+        <span className="text-[#9e8c77]">保有リソース</span>
+        <span className="inline-flex items-center gap-2 font-mono-tabular">
+          <span className="inline-flex items-center gap-1 font-semibold text-amber-300">
+            <Coins size={11} aria-hidden="true" />
+            {gold}G
+          </span>
+          <span className="inline-flex items-center gap-1 font-semibold text-sky-300">
+            <Package size={11} aria-hidden="true" />
+            {materials} 資材
+          </span>
+        </span>
+      </div>
+
+      <div className="space-y-2">
+        {FACILITY_ORDER.map((id) => {
+          const meta = FACILITY_META[id];
+          const lv = facilities[id] ?? 0;
+          const cost = getFacilityUpgradeCost(id, lv);
+          const canAfford =
+            cost !== null && gold >= cost.gold && materials >= cost.materials;
+          const isFatigueHighlight =
+            highlightFatigueFacilities &&
+            FATIGUE_FACILITY_IDS.includes(id) &&
+            canAfford;
+          const linkedFactionId = FACILITY_FACTION_LINK[id];
+          const linkedFactionStanding = linkedFactionId
+            ? Math.round(factions?.[linkedFactionId] ?? 50)
+            : null;
+          const linkedTier =
+            linkedFactionStanding !== null
+              ? getFactionTierLabel(linkedFactionStanding)
+              : null;
+          const isService =
+            id === 'smithy' ||
+            id === 'armory' ||
+            id === 'training' ||
+            id === 'market';
+          const canUseService =
+            isService &&
+            lv >= 1 &&
+            (linkedFactionStanding === null || linkedFactionStanding >= 35);
+
+          return (
+            <div
+              key={id}
+              className={`rounded-md border p-2.5 ${
+                isFatigueHighlight
+                  ? 'border-amber-400/65 bg-[#231910]'
+                  : 'border-[#352920] bg-[#1b140f]'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-xs font-bold text-ink">{meta.name}</span>
+                  {isFatigueHighlight && (
+                    <span className="rounded border border-amber-400/50 bg-amber-500/15 px-1.5 py-px text-[9px] font-bold text-amber-200">
+                      疲労対策可
+                    </span>
+                  )}
+                </div>
+                <span className="font-mono-tabular text-[11px] font-semibold text-amber-300">
+                  Lv.{lv}/{MAX_FACILITY_LEVEL}
+                </span>
+              </div>
+              <p className="mt-0.5 text-[10px] leading-snug text-[#9e8c77]">
+                {meta.shortDesc}
+              </p>
+              {linkedFactionId && linkedTier && (
+                <p className="mt-0.5 font-mono-tabular text-[10px] text-[#c8b9a6]">
+                  担当：{FACTION_META[linkedFactionId].name}（
+                  <span
+                    className={
+                      linkedTier.tone === 'high'
+                        ? 'text-emerald-300'
+                        : linkedTier.tone === 'low'
+                          ? 'text-rose-300'
+                          : 'text-amber-300'
+                    }
+                  >
+                    {linkedTier.label} {linkedFactionStanding}
+                  </span>
+                  ）
+                </p>
+              )}
+              <p className="mt-1 text-[10px] font-medium text-emerald-300">
+                現在：{meta.effectByLevel[lv]}
+              </p>
+
+              {isService && onOpenService && (
+                <div className="mt-1.5">
+                  <GameButton
+                    size="sm"
+                    variant={canUseService ? 'secondary' : 'ghost'}
+                    disabled={lv <= 0}
+                    onClick={() => onOpenService(id as ServiceFacilityId)}
+                    className={`w-full justify-between ${
+                      canUseService
+                        ? '!border-amber-500/55 !bg-amber-950/30 !text-amber-100 hover:!bg-amber-900/45'
+                        : ''
+                    }`}
+                  >
+                    <span>
+                      {lv <= 0
+                        ? '建設すると利用可能'
+                        : !canUseService
+                          ? '信用35(中立)で解放'
+                          : SERVICE_BUTTON_LABEL[id as ServiceFacilityId]}
+                    </span>
+                    {lv >= 1 && <ChevronRight size={12} aria-hidden="true" />}
+                  </GameButton>
+                </div>
+              )}
+
+              {cost ? (
+                <div className="mt-2 space-y-1.5 border-t border-[#2d231b] pt-1.5">
+                  <p className="text-[10px] text-[#cbb89e]">
+                    次Lv.{lv + 1}：{meta.effectByLevel[lv + 1]}
+                  </p>
+                  <GameButton
+                    size="sm"
+                    variant={canAfford ? 'primary' : 'secondary'}
+                    disabled={!canAfford}
+                    onClick={() => onUpgradeFacility(id)}
+                    className="w-full justify-between"
+                  >
+                    <span>{lv === 0 ? '建設する' : `Lv.${lv + 1}へ拡張`}</span>
+                    <span className="font-mono-tabular text-[10px]">
+                      {cost.gold}G · 資材{cost.materials}
+                    </span>
+                  </GameButton>
+                </div>
+              ) : (
+                <p className="mt-1.5 text-[10px] font-semibold text-amber-300">
+                  最大Lv到達
+                </p>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+export interface DiplomacyListProps {
+  gold: number;
+  factions: FactionStanding;
+  onAidFaction: (factionId: FactionId) => void;
+}
+
+export function DiplomacyList({
+  gold,
+  factions,
+  onAidFaction,
+}: DiplomacyListProps) {
+  return (
+    <div className="space-y-2.5 p-3">
+      <div className="flex items-center justify-between gap-2 border-b border-[#2d231b] pb-2 text-[10px] text-[#9e8c77]">
+        <span>依頼成功で信用UP（対立勢力は微減）</span>
+        <span className="font-mono-tabular font-semibold text-amber-300">
+          {gold}G
+        </span>
+      </div>
+
+      <div className="space-y-2">
+        {FACTION_ORDER.map((id) => {
+          const meta = FACTION_META[id];
+          const standing = Math.round(factions[id] ?? 50);
+          const tier = getFactionTierLabel(standing);
+          const rivalMeta = FACTION_META[meta.rivalId];
+          const aidCost = getFactionAidCost(standing);
+          const canAid = gold >= aidCost && standing < 100;
+          const barColor =
+            tier.tone === 'high'
+              ? 'bg-emerald-500'
+              : tier.tone === 'low'
+                ? 'bg-rose-500'
+                : 'bg-amber-500';
+
+          return (
+            <div
+              key={id}
+              className="rounded-md border border-[#352920] bg-[#1b140f] p-2.5"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-ink">{meta.name}</span>
+                <span
+                  className={`font-mono-tabular text-[11px] font-semibold ${
+                    tier.tone === 'high'
+                      ? 'text-emerald-300'
+                      : tier.tone === 'low'
+                        ? 'text-rose-300'
+                        : 'text-amber-300'
+                  }`}
+                >
+                  {standing} · {tier.label}
+                </span>
+              </div>
+
+              <div className="gauge-track mt-1.5 h-1.5 w-full">
+                <div
+                  className={`h-full transition-[width] duration-200 ${barColor}`}
+                  style={{ width: `${Math.max(4, Math.min(100, standing))}%` }}
+                />
+              </div>
+
+              <p
+                className={`mt-1.5 text-[10px] leading-snug ${
+                  standing >= 60 ? 'text-emerald-300' : 'text-[#b7a58e]'
+                }`}
+              >
+                {meta.perkSummary}
+              </p>
+              <p
+                className={`mt-0.5 text-[10px] leading-snug ${
+                  standing < 30 ? 'font-semibold text-rose-300' : 'text-[#8e7d6a]'
+                }`}
+              >
+                {meta.lowPenaltySummary}
+              </p>
+
+              <div className="mt-2 flex items-center justify-between gap-2 border-t border-[#2d231b] pt-1.5">
+                <span className="text-[10px] text-[#9e8c77]">
+                  対立：{rivalMeta.name}
+                </span>
+                <GameButton
+                  size="sm"
+                  variant={standing < 35 && canAid ? 'primary' : 'secondary'}
+                  disabled={!canAid}
+                  onClick={() => onAidFaction(id)}
+                >
+                  <span>支援 +12</span>
+                  <span className="font-mono-tabular text-[10px]">
+                    {aidCost}G
+                  </span>
+                </GameButton>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 interface TownPanelProps {
   townLevel: number;
   prosperity: number;
@@ -44,10 +340,17 @@ interface TownPanelProps {
   recommendedRoute?: ScenarioRoute;
   day: number;
   gold: number;
+  materials: number;
+  facilities: GuildFacilities;
+  factions: FactionStanding;
   investProsperityGain: number;
   onInvestSector: (sector: DevelopmentSector) => void;
+  onUpgradeFacility: (facilityId: FacilityId) => void;
+  onOpenFacilityService?: (facilityId: ServiceFacilityId) => void;
+  onAidFaction: (factionId: FactionId) => void;
   onOpenHelp: () => void;
   onModalOpenChange?: (open: boolean) => void;
+  tabRequest?: { tab: TownPanelTab; seq: number } | null;
 }
 
 export function TownPanel({
@@ -59,14 +362,28 @@ export function TownPanel({
   recommendedRoute = 'fire',
   day,
   gold,
+  materials,
+  facilities,
+  factions,
   investProsperityGain,
   onInvestSector,
+  onUpgradeFacility,
+  onOpenFacilityService,
+  onAidFaction,
   onOpenHelp,
   onModalOpenChange,
+  tabRequest = null,
 }: TownPanelProps) {
+  const [activeTab, setActiveTab] = useState<TownPanelTab>('town');
   const [imgError, setImgError] = useState(false);
   const [isInvestOpen, setIsInvestOpen] = useState(false);
   const [isStagesOpen, setIsStagesOpen] = useState(false);
+
+  useEffect(() => {
+    if (tabRequest) {
+      setActiveTab(tabRequest.tab);
+    }
+  }, [tabRequest]);
 
   useEffect(() => {
     onModalOpenChange?.(isInvestOpen || isStagesOpen);
@@ -100,183 +417,289 @@ export function TownPanel({
   const affordableSectorCount = SECTOR_ORDER.filter(
     (sector) => gold >= getSectorInvestCost(sectorInvestCounts[sector] ?? 0, townLevel)
   ).length;
+  const upgradeableFacilityCount = FACILITY_ORDER.filter((id) => {
+    const cost = getFacilityUpgradeCost(id, facilities[id] ?? 0);
+    return cost !== null && gold >= cost.gold && materials >= cost.materials;
+  }).length;
+  const alertFactionCount = FACTION_ORDER.filter(
+    (id) => (factions[id] ?? 50) < 35
+  ).length;
+
   const activeRouteDef = scenarioRoute ? SCENARIO_ROUTES[scenarioRoute] : null;
   const forecastRouteDef = SCENARIO_ROUTES[recommendedRoute];
+
+  const panelTitle =
+    activeTab === 'town'
+      ? `${getTownSettlementLabel(townLevel)}の様子`
+      : activeTab === 'facilities'
+        ? 'ギルド施設拡張'
+        : '勢力との外交信用';
+
+  const panelIcon =
+    activeTab === 'town' ? (
+      <Building2 size={15} className="text-amber-400" aria-hidden="true" />
+    ) : activeTab === 'facilities' ? (
+      <Hammer size={15} className="text-amber-400" aria-hidden="true" />
+    ) : (
+      <Handshake size={15} className="text-amber-400" aria-hidden="true" />
+    );
 
   return (
     <>
       <Panel
         className="overflow-hidden"
         bodyClassName="p-0"
-        title={`${getTownSettlementLabel(townLevel)}の様子`}
-        icon={<Building2 size={15} className="text-amber-400" aria-hidden="true" />}
+        title={panelTitle}
+        icon={panelIcon}
         actions={
           <span className="font-mono-tabular text-[11px] font-semibold text-amber-300">
             Lv.{townLevel}
           </span>
         }
       >
-        <div className="relative h-24 w-full overflow-hidden border-b border-[#33271e] bg-frame sm:h-32 lg:h-24">
-          {!imgError ? (
-            <img
-              src={currentStage.imagePath}
-              alt={currentStage.title}
-              referrerPolicy="no-referrer"
-              onError={() => setImgError(true)}
-              className="h-full w-full object-cover"
-            />
-          ) : (
-            <div className="flex h-full w-full flex-col items-center justify-center bg-gradient-to-br from-[#2b2118] to-[#18120d] p-3 text-center">
-              <Building2 size={22} className="mb-0.5 text-amber-400" />
-              <p className="font-display text-sm font-bold">{currentStage.title}</p>
-            </div>
-          )}
-          <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/55 to-transparent px-3 py-1.5">
-            <p className="font-display text-sm font-bold leading-snug text-white">
-              {currentStage.title}
-            </p>
-            <p className="truncate text-[11px] text-[#ddd0bf]">
-              {currentStage.subtitle} · {day}日目
-            </p>
-          </div>
+        <div
+          className="grid grid-cols-3 border-b border-[#33271e] bg-[#16100c]"
+          role="tablist"
+          aria-label="街・施設・外交の切り替え"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'town'}
+            onClick={() => setActiveTab('town')}
+            className={`flex min-h-[36px] items-center justify-center gap-1 border-b-2 px-1.5 text-[11px] font-semibold transition-colors ${
+              activeTab === 'town'
+                ? 'border-amber-400 bg-panel text-amber-200'
+                : 'border-transparent text-[#9e8c77] hover:text-ink'
+            }`}
+          >
+            <Building2 size={12} aria-hidden="true" />
+            <span>街</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'facilities'}
+            onClick={() => setActiveTab('facilities')}
+            className={`flex min-h-[36px] items-center justify-center gap-1 border-b-2 px-1.5 text-[11px] font-semibold transition-colors ${
+              activeTab === 'facilities'
+                ? 'border-amber-400 bg-panel text-amber-200'
+                : 'border-transparent text-[#9e8c77] hover:text-ink'
+            }`}
+          >
+            <Hammer size={12} aria-hidden="true" />
+            <span>施設</span>
+            {upgradeableFacilityCount > 0 && (
+              <span className="font-mono-tabular text-[10px] text-emerald-300">
+                +{upgradeableFacilityCount}
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'diplomacy'}
+            onClick={() => setActiveTab('diplomacy')}
+            className={`flex min-h-[36px] items-center justify-center gap-1 border-b-2 px-1.5 text-[11px] font-semibold transition-colors ${
+              activeTab === 'diplomacy'
+                ? 'border-amber-400 bg-panel text-amber-200'
+                : 'border-transparent text-[#9e8c77] hover:text-ink'
+            }`}
+          >
+            <Handshake size={12} aria-hidden="true" />
+            <span>外交</span>
+            {alertFactionCount > 0 && (
+              <span className="font-mono-tabular text-[10px] text-rose-300">
+                !{alertFactionCount}
+              </span>
+            )}
+          </button>
         </div>
 
-        <div className="space-y-2.5 p-3">
-          <div>
-            <div className="flex items-start justify-between gap-2">
-              <div className="min-w-0">
-                <p className="text-[10px] text-[#9e8c77]">
-                  {getTownSettlementLabel(townLevel)}の総合発展度
+        {activeTab === 'town' && (
+          <>
+            <div className="relative h-24 w-full overflow-hidden border-b border-[#33271e] bg-frame sm:h-32 lg:h-24">
+              {!imgError ? (
+                <img
+                  src={currentStage.imagePath}
+                  alt={currentStage.title}
+                  referrerPolicy="no-referrer"
+                  onError={() => setImgError(true)}
+                  className="h-full w-full object-cover"
+                />
+              ) : (
+                <div className="flex h-full w-full flex-col items-center justify-center bg-gradient-to-br from-[#2b2118] to-[#18120d] p-3 text-center">
+                  <Building2 size={22} className="mb-0.5 text-amber-400" />
+                  <p className="font-display text-sm font-bold">{currentStage.title}</p>
+                </div>
+              )}
+              <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/55 to-transparent px-3 py-1.5">
+                <p className="font-display text-sm font-bold leading-snug text-white">
+                  {currentStage.title}
                 </p>
-                <p className="font-mono-tabular text-xs font-bold text-amber-300">
-                  {nextStage
-                    ? `${prosperity} / ${stageTarget}（あと${Math.max(0, stageTarget - prosperity)}）`
-                    : `${prosperity} · 最高発展段階`}
+                <p className="truncate text-[11px] text-[#ddd0bf]">
+                  {currentStage.subtitle} · 第{day}週
                 </p>
               </div>
-              <span className="shrink-0 rounded border border-line-strong bg-panel-raised px-1.5 py-0.5 font-mono-tabular text-[10px] font-semibold text-[#d8cbb9]">
-                {progressPct}%
-              </span>
             </div>
-            <div className="gauge-track mt-1.5 h-2 w-full">
-              <div
-                className="h-full bg-amber-500 transition-[width] duration-200"
-                style={{ width: `${progressPct}%` }}
-              />
-            </div>
-            <p className="mt-1 line-clamp-2 text-[10px] leading-snug text-ink-muted">
-              {currentStage.unlockNote}
-            </p>
-          </div>
 
-          <div className="space-y-1.5 border-t border-[#2d231b] pt-2" aria-label="分野別発展度グラフ">
-            {SECTOR_ORDER.map((sector) => {
-              const meta = DEVELOPMENT_SECTOR_META[sector];
-              const elemInfo = ELEMENT_INFO[sector];
-              const value = development[sector];
-              const questShare = sharesPct[meta.targetCategory];
-              const barPct = Math.max(
-                3,
-                Math.min(100, Math.round((value / maxSectorValue) * 100))
-              );
-              const isEligibleTrial =
-                value >= ATTRIBUTE_TRIAL_THRESHOLD && scenarioRoute !== sector;
-              const isLockedRoute = scenarioRoute === sector;
-              return (
-                <div
-                  key={sector}
-                  className="flex items-center gap-2"
-                  title={`${meta.label}: ${value}（平均 ${avgSectorValue} · 依頼率 ${questShare}%）`}
-                >
-                  <span className="relative inline-flex shrink-0 items-center">
-                    <ElementSymbol element={sector} size={13} showLabel={false} />
-                  </span>
-                  <div
-                    className={`gauge-track relative h-2.5 flex-1 ${
-                      isLockedRoute || (townLevel >= 3 && isEligibleTrial)
-                        ? 'ring-1 ring-amber-400/45'
-                        : ''
-                    }`}
-                    role="progressbar"
-                    aria-label={`${meta.label}の発展度 ${value}`}
-                    aria-valuenow={value}
-                    aria-valuemin={0}
-                    aria-valuemax={maxSectorValue}
-                  >
-                    <div
-                      className="h-full transition-[width] duration-200"
-                      style={{
-                        width: `${barPct}%`,
-                        backgroundColor: elemInfo.colorHex,
-                      }}
-                    />
-                    <div
-                      className="pointer-events-none absolute inset-y-0 w-px bg-amber-200/75"
-                      style={{ left: `${avgMarkerPct}%` }}
-                    />
+            <div className="space-y-2.5 p-3">
+              <div>
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-[10px] text-[#9e8c77]">
+                      {getTownSettlementLabel(townLevel)}の総合発展度
+                    </p>
+                    <p className="font-mono-tabular text-xs font-bold text-amber-300">
+                      {nextStage
+                        ? `${prosperity} / ${stageTarget}（あと${Math.max(0, stageTarget - prosperity)}）`
+                        : `${prosperity} · 最高発展段階`}
+                    </p>
                   </div>
-                  {(isLockedRoute || (townLevel >= 3 && isEligibleTrial)) && (
-                    <Star
-                      size={10}
-                      className="shrink-0 fill-amber-300 text-amber-300"
-                      aria-hidden="true"
-                    />
-                  )}
-                  <span className="w-7 shrink-0 text-right font-mono-tabular text-[10px] text-ink-muted">
-                    {value}
+                  <span className="shrink-0 rounded border border-line-strong bg-panel-raised px-1.5 py-0.5 font-mono-tabular text-[10px] font-semibold text-[#d8cbb9]">
+                    {progressPct}%
                   </span>
                 </div>
-              );
-            })}
-            <p className="flex items-center gap-1.5 pt-0.5 text-[10px] text-[#cbb89e]">
-              <Flag size={10} className="shrink-0 text-amber-300" aria-hidden="true" />
-              <span className="truncate">
-                {activeRouteDef
-                  ? `主軸ルート：${activeRouteDef.routeTitle}`
-                  : townLevel >= 3
-                    ? development[recommendedRoute] >= ATTRIBUTE_TRIAL_THRESHOLD
-                      ? `第3章試練解放：${DEVELOPMENT_SECTOR_META[recommendedRoute].label} → ${forecastRouteDef.routeTitle}`
-                      : `第3章解放まで：現最高 ${DEVELOPMENT_SECTOR_META[recommendedRoute].label} ${development[recommendedRoute]}/${ATTRIBUTE_TRIAL_THRESHOLD}`
-                    : `街Lv.3＆属性${ATTRIBUTE_TRIAL_THRESHOLD}以上で属性試練（現最高：${DEVELOPMENT_SECTOR_META[recommendedRoute].label} ${development[recommendedRoute]}）`}
-              </span>
-            </p>
-          </div>
+                <div className="gauge-track mt-1.5 h-2 w-full">
+                  <div
+                    className="h-full bg-amber-500 transition-[width] duration-200"
+                    style={{ width: `${progressPct}%` }}
+                  />
+                </div>
+                <p className="mt-1 line-clamp-2 text-[10px] leading-snug text-ink-muted">
+                  {currentStage.unlockNote}
+                </p>
+              </div>
 
-          <div className="flex items-center justify-between gap-2 border-t border-[#2d231b] pt-2 text-[10px] text-[#9e8c77]">
-            <span className="inline-flex items-center gap-1">
-              <Coins size={11} aria-hidden="true" />
-              <span className="font-mono-tabular font-semibold text-amber-300">
-                {gold} G
-              </span>
-              <span>· 投資 +{investProsperityGain}</span>
-            </span>
-            <span className="font-mono-tabular">投資可 {affordableSectorCount}/6分野</span>
-          </div>
+              <div className="space-y-1.5 border-t border-[#2d231b] pt-2" aria-label="分野別発展度グラフ">
+                {SECTOR_ORDER.map((sector) => {
+                  const meta = DEVELOPMENT_SECTOR_META[sector];
+                  const elemInfo = ELEMENT_INFO[sector];
+                  const value = development[sector];
+                  const questShare = sharesPct[meta.targetCategory];
+                  const barPct = Math.max(
+                    3,
+                    Math.min(100, Math.round((value / maxSectorValue) * 100))
+                  );
+                  const isEligibleTrial =
+                    value >= ATTRIBUTE_TRIAL_THRESHOLD && scenarioRoute !== sector;
+                  const isLockedRoute = scenarioRoute === sector;
+                  return (
+                    <div
+                      key={sector}
+                      className="flex items-center gap-2"
+                      title={`${meta.label}: ${value}（平均 ${avgSectorValue} · 依頼率 ${questShare}%）`}
+                    >
+                      <span className="relative inline-flex shrink-0 items-center">
+                        <ElementSymbol element={sector} size={13} showLabel={false} />
+                      </span>
+                      <div
+                        className={`gauge-track relative h-2.5 flex-1 ${
+                          isLockedRoute || (townLevel >= 3 && isEligibleTrial)
+                            ? 'ring-1 ring-amber-400/45'
+                            : ''
+                        }`}
+                        role="progressbar"
+                        aria-label={`${meta.label}の発展度 ${value}`}
+                        aria-valuenow={value}
+                        aria-valuemin={0}
+                        aria-valuemax={maxSectorValue}
+                      >
+                        <div
+                          className="h-full transition-[width] duration-200"
+                          style={{
+                            width: `${barPct}%`,
+                            backgroundColor: elemInfo.colorHex,
+                          }}
+                        />
+                        <div
+                          className="pointer-events-none absolute inset-y-0 w-px bg-amber-200/75"
+                          style={{ left: `${avgMarkerPct}%` }}
+                        />
+                      </div>
+                      {(isLockedRoute || (townLevel >= 3 && isEligibleTrial)) && (
+                        <Star
+                          size={10}
+                          className="shrink-0 fill-amber-300 text-amber-300"
+                          aria-hidden="true"
+                        />
+                      )}
+                      <span className="w-7 shrink-0 text-right font-mono-tabular text-[10px] text-ink-muted">
+                        {value}
+                      </span>
+                    </div>
+                  );
+                })}
+                <p className="flex items-center gap-1.5 pt-0.5 text-[10px] text-[#cbb89e]">
+                  <Flag size={10} className="shrink-0 text-amber-300" aria-hidden="true" />
+                  <span className="truncate">
+                    {activeRouteDef
+                      ? `主軸ルート：${activeRouteDef.routeTitle}`
+                      : townLevel >= 3
+                        ? development[recommendedRoute] >= ATTRIBUTE_TRIAL_THRESHOLD
+                          ? `第3章試練解放：${DEVELOPMENT_SECTOR_META[recommendedRoute].label} → ${forecastRouteDef.routeTitle}`
+                          : `第3章解放まで：現最高 ${DEVELOPMENT_SECTOR_META[recommendedRoute].label} ${development[recommendedRoute]}/${ATTRIBUTE_TRIAL_THRESHOLD}`
+                        : `街Lv.3＆属性${ATTRIBUTE_TRIAL_THRESHOLD}以上で属性試練（現最高：${DEVELOPMENT_SECTOR_META[recommendedRoute].label} ${development[recommendedRoute]}）`}
+                  </span>
+                </p>
+              </div>
 
-          <div className="grid grid-cols-2 gap-1.5">
-            <GameButton
-              size="md"
-              variant={affordableSectorCount > 0 ? 'primary' : 'secondary'}
-              onClick={() => setIsInvestOpen(true)}
-            >
-              <MapPinned size={12} aria-hidden="true" />
-              <span>分野別投資</span>
-            </GameButton>
-            <GameButton
-              size="md"
-              variant="secondary"
-              onClick={() => setIsStagesOpen(true)}
-            >
-              <ListOrdered size={12} aria-hidden="true" />
-              <span>発展段階</span>
-              <ChevronRight size={11} aria-hidden="true" />
-            </GameButton>
-          </div>
+              <div className="flex items-center justify-between gap-2 border-t border-[#2d231b] pt-2 text-[10px] text-[#9e8c77]">
+                <span className="inline-flex items-center gap-1">
+                  <Coins size={11} aria-hidden="true" />
+                  <span className="font-mono-tabular font-semibold text-amber-300">
+                    {gold} G
+                  </span>
+                  <span>· 投資 +{investProsperityGain}</span>
+                </span>
+                <span className="font-mono-tabular">投資可 {affordableSectorCount}/6分野</span>
+              </div>
 
-          <p className="text-[10px] leading-snug text-[#8e7d6a]">
-            投資額は分野ごとに上昇（現在Lv.{townLevel}は{currentBaseCost}G起点）。
-          </p>
-        </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                <GameButton
+                  size="md"
+                  variant={affordableSectorCount > 0 ? 'primary' : 'secondary'}
+                  onClick={() => setIsInvestOpen(true)}
+                >
+                  <MapPinned size={12} aria-hidden="true" />
+                  <span>分野別投資</span>
+                </GameButton>
+                <GameButton
+                  size="md"
+                  variant="secondary"
+                  onClick={() => setIsStagesOpen(true)}
+                >
+                  <ListOrdered size={12} aria-hidden="true" />
+                  <span>発展段階</span>
+                  <ChevronRight size={11} aria-hidden="true" />
+                </GameButton>
+              </div>
+
+              <p className="text-[10px] leading-snug text-[#8e7d6a]">
+                投資額は分野ごとに上昇（現在Lv.{townLevel}は{currentBaseCost}G起点）。
+              </p>
+            </div>
+          </>
+        )}
+
+        {activeTab === 'facilities' && (
+          <FacilitiesList
+            gold={gold}
+            materials={materials}
+            facilities={facilities}
+            factions={factions}
+            onUpgradeFacility={onUpgradeFacility}
+            onOpenService={onOpenFacilityService}
+          />
+        )}
+
+        {activeTab === 'diplomacy' && (
+          <DiplomacyList
+            gold={gold}
+            factions={factions}
+            onAidFaction={onAidFaction}
+          />
+        )}
       </Panel>
 
       <TownInvestSheet

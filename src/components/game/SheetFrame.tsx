@@ -83,9 +83,9 @@ export function SheetFrame({
           <button
             type="button"
             onClick={onClose}
-            className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-lg border border-line-strong px-3 text-xs font-medium text-[#e5d7c6] transition-colors hover:bg-[#31261e] sm:h-10 sm:min-h-0 sm:text-sm"
+            className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-lg border border-rose-400/80 bg-rose-700 px-3.5 text-xs font-bold text-white shadow-sm transition-colors hover:bg-rose-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-300 sm:h-10 sm:min-h-0 sm:text-sm"
           >
-            <X size={15} aria-hidden="true" />
+            <X size={16} aria-hidden="true" />
             <span>閉じる</span>
           </button>
         </div>

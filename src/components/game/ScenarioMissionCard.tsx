@@ -10,8 +10,20 @@ import {
   X,
 } from 'lucide-react';
 import { DEVELOPMENT_SECTOR_META } from '../../data/guildData';
-import type { getScenarioProgress } from '../../data/scenarioData';
-import { AdventurerParty, Quest, ScenarioTrack } from '../../types/game';
+import {
+  ROUTE_ORDER,
+  SCENARIO_ROUTES,
+  type getScenarioProgress,
+} from '../../data/scenarioData';
+import {
+  AdventurerParty,
+  FactionStanding,
+  GuildFacilities,
+  Quest,
+  ScenarioRoute,
+  ScenarioTrack,
+  SurveyRegionState,
+} from '../../types/game';
 import {
   evaluateBossAssault,
   getBossRaidDamageForQuest,
@@ -27,10 +39,15 @@ interface ScenarioMissionCardProps {
   partyAssignments: Record<string, Quest[]>;
   townLevel: number;
   bossAssaultCommitted: boolean;
+  facilities?: GuildFacilities;
+  factions?: FactionStanding;
+  surveyRegions?: SurveyRegionState[];
   onOpenDetail: (quest: Quest) => void;
   onToggleBossAssault: () => void;
   onLaunchBossAssaultNow: () => void;
   onSwitchScenarioTrack?: (track: ScenarioTrack) => void;
+  clearedRoutes?: Partial<Record<ScenarioRoute, unknown>>;
+  onStartNextScenarioRoute?: (route: ScenarioRoute) => void;
 }
 
 export function ScenarioMissionCard({
@@ -40,27 +57,72 @@ export function ScenarioMissionCard({
   partyAssignments,
   townLevel,
   bossAssaultCommitted,
+  facilities,
+  factions,
+  surveyRegions,
   onOpenDetail,
   onToggleBossAssault,
   onLaunchBossAssaultNow,
   onSwitchScenarioTrack,
+  clearedRoutes = {},
+  onStartNextScenarioRoute,
 }: ScenarioMissionCardProps) {
   if (scenarioProgress.isCampaignCompleted) {
+    const remainingRoutes = ROUTE_ORDER.filter((r) => !clearedRoutes[r]);
     return (
       <section
         aria-label="メインシナリオ"
-        className="rounded-xl border border-amber-500/45 bg-gradient-to-r from-[#241b12]/95 to-[#1b140f]/95 px-3.5 py-2.5 shadow-md"
+        className="space-y-2.5 rounded-xl border border-amber-500/45 bg-gradient-to-r from-[#241b12]/95 to-[#1b140f]/95 px-3.5 py-3 shadow-md"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-xs font-bold text-amber-200">
             <Crown size={15} className="shrink-0 text-amber-300" aria-hidden="true" />
             <span>
-              メインシナリオ完全制覇 ·{' '}
+              シナリオ制覇 ·{' '}
               {scenarioProgress.routeDef?.routeTitle ?? '全5章'}
             </span>
           </div>
-          <Badge tone="brass">全章クリア済み</Badge>
+          <Badge tone="brass">
+            制覇 {ROUTE_ORDER.length - remainingRoutes.length}/{ROUTE_ORDER.length}
+          </Badge>
         </div>
+
+        {remainingRoutes.length > 0 && onStartNextScenarioRoute ? (
+          <div className="space-y-1.5 border-t border-amber-900/45 pt-2">
+            <p className="text-[11px] text-[#d8cbb9]">
+              現在のギルド・部隊・施設・外交を引き継いで、別のシナリオルートを開始できます：
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {ROUTE_ORDER.map((route) => {
+                const isCleared = Boolean(clearedRoutes[route]);
+                const def = SCENARIO_ROUTES[route];
+                return (
+                  <button
+                    key={route}
+                    type="button"
+                    disabled={isCleared}
+                    onClick={() => onStartNextScenarioRoute(route)}
+                    className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-md border px-2.5 text-[11px] font-semibold transition-colors disabled:cursor-default disabled:opacity-50 ${
+                      isCleared
+                        ? 'border-emerald-700/45 bg-emerald-950/25 text-emerald-300'
+                        : 'border-amber-400/55 bg-amber-600/20 text-amber-100 hover:bg-amber-600/35'
+                    }`}
+                  >
+                    <ElementSymbol element={route} size={12} showLabel={false} />
+                    <span>{def.routeTitle}</span>
+                    {isCleared && (
+                      <span className="text-[10px] text-emerald-300">済</span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ) : (
+          <p className="text-[11px] text-emerald-300">
+            全6ルートのシナリオを制覇しました！引き続きギルド運営を楽しめます。
+          </p>
+        )}
       </section>
     );
   }
@@ -81,7 +143,11 @@ export function ScenarioMissionCard({
   );
 
   if (scenarioQuest?.isBoss) {
-    const assessment = evaluateBossAssault(parties, scenarioQuest, townLevel);
+    const assessment = evaluateBossAssault(parties, scenarioQuest, townLevel, {
+      facilities,
+      factions,
+      surveyRegions,
+    });
     const raid = getBossRaidDamageForQuest(scenarioQuest);
     const rateColor =
       assessment.successRate >= 85
@@ -105,8 +171,8 @@ export function ScenarioMissionCard({
               <Swords size={16} className="shrink-0 text-red-400" aria-hidden="true" />
               <span>
                 {scenarioProgress.isShowingAttributeChallenge
-                  ? '属性試練 · 討伐決戦（1日総力戦）'
-                  : 'メインシナリオ · 討伐決戦（1日総力戦）'}
+                  ? '属性試練 · 討伐決戦（1週総力戦）'
+                  : 'メインシナリオ · 討伐決戦（1週総力戦）'}
               </span>
             </span>
             <Badge tone="danger">
@@ -123,7 +189,7 @@ export function ScenarioMissionCard({
             <DifficultyStars difficulty={scenarioQuest.difficulty} variant="dark" size={11} />
             <span>推奨Lv.{scenarioQuest.bossTargetLevel ?? 2}</span>
             <span>·</span>
-            <span>所要 1日</span>
+            <span>所要 1週</span>
           </div>
         </div>
 
@@ -178,8 +244,8 @@ export function ScenarioMissionCard({
                       {isReady
                         ? `Lv.${p.level}${matched ? '★' : ''}`
                         : p.condition === 'on_mission'
-                          ? `遠征(${p.activeMission?.daysRemaining ?? 1}日)`
-                          : `療養(${p.recoveryDays}日)`}
+                          ? `遠征(${p.activeMission?.daysRemaining ?? 1}週)`
+                          : `療養(${p.recoveryDays}週)`}
                     </span>
                   </span>
                 );
@@ -188,6 +254,11 @@ export function ScenarioMissionCard({
 
             <p className="mt-1.5 text-[10px] leading-snug text-[#d6c2bc]">
               {assessment.adviceText}
+              {(assessment.surveyIntelBonusPct ?? 0) > 0 && (
+                <span className="ml-1 font-mono-tabular font-semibold text-sky-300">
+                  （開拓・情報解析 +{assessment.surveyIntelBonusPct}%）
+                </span>
+              )}
               {assessment.wipeoutRiskPercent > 0 && (
                 <span className="ml-1 font-semibold text-rose-300">
                   （敗退時 全滅危険 {assessment.wipeoutRiskPercent}%）
@@ -212,8 +283,8 @@ export function ScenarioMissionCard({
             )}
             <span>
               {raid.isApproaching
-                ? `接近警告（1日目）: 本日挑まないと脅威+${raid.threatAdded}%・評判-${raid.repPenalty}（翌日から発展-${raid.tomorrowDamage}の襲撃）`
-                : `襲撃中（${raid.raidDays}日目 · ${raid.multiplier}倍）: 放置・敗退で街発展-${raid.damage}＆脅威+${raid.threatAdded}%＆評判-${raid.repPenalty}`}
+                ? `接近警告（第1週）: 今週挑まないと脅威+${raid.threatAdded}%・評判-${raid.repPenalty}（翌週から発展-${raid.tomorrowDamage}の襲撃）`
+                : `襲撃中（${raid.raidDays}週目 · ${raid.multiplier}倍）: 放置・敗退で街発展-${raid.damage}＆脅威+${raid.threatAdded}%＆評判-${raid.repPenalty}`}
             </span>
           </span>
         </div>
@@ -259,7 +330,7 @@ export function ScenarioMissionCard({
               <span>
                 {assessment.readyCount === 0
                   ? '待機部隊なし（帰還・回復待ち）'
-                  : `全待機PTで討伐へセット（${assessment.readyCount}/${assessment.expectedFullCount}組 · 1日）`}
+                  : `全待機PTで討伐へセット（${assessment.readyCount}/${assessment.expectedFullCount}組 · 1週）`}
               </span>
             </GameButton>
           )}
