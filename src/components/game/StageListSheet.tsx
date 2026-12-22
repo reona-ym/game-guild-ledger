@@ -1,7 +1,6 @@
 import { CheckCircle2, ListOrdered } from 'lucide-react';
 import { TOWN_STAGES } from '../../data/guildData';
 import { getTownSettlementLabel, getTownStage } from '../../utils/gameLogic';
-import { InfoHint } from './Panel';
 import { SheetFrame } from './SheetFrame';
 
 interface StageListSheetProps {
@@ -9,7 +8,6 @@ interface StageListSheetProps {
   onClose: () => void;
   townLevel: number;
   prosperity: number;
-  onOpenHelp: () => void;
 }
 
 export function StageListSheet({
@@ -17,7 +15,6 @@ export function StageListSheet({
   onClose,
   townLevel,
   prosperity,
-  onOpenHelp,
 }: StageListSheetProps) {
   const currentStage = getTownStage(townLevel);
 
@@ -38,9 +35,6 @@ export function StageListSheet({
             Lv.{townLevel} {currentStage.title}
           </strong>
           （総合発展度 {prosperity}）
-          <div className="mt-1.5">
-            <InfoHint onOpenHelp={onOpenHelp} label="ランクアップと低下の条件" />
-          </div>
         </div>
 
         <div className="space-y-2">

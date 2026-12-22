@@ -1,4 +1,3 @@
-import { HelpCircle } from 'lucide-react';
 import type { ReactNode } from 'react';
 
 interface PanelProps {
@@ -57,29 +56,5 @@ export function Badge({
     >
       {children}
     </span>
-  );
-}
-
-export function InfoHint({
-  onOpenHelp,
-  label = '詳細',
-  ariaLabel = '受付業務の手引きで詳細を開く',
-  className = '',
-}: {
-  onOpenHelp: () => void;
-  label?: string;
-  ariaLabel?: string;
-  className?: string;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onOpenHelp}
-      aria-label={ariaLabel}
-      className={`inline-flex items-center gap-0.5 text-[10px] font-semibold text-amber-300/90 underline-offset-2 hover:text-amber-200 hover:underline ${className}`}
-    >
-      <HelpCircle size={11} aria-hidden="true" />
-      <span>{label}</span>
-    </button>
   );
 }

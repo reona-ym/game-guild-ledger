@@ -186,11 +186,6 @@ export function QuestParchment({
                     : '今週放置で脅威 +5%（翌週から悪化）'}
                 </span>
               </div>
-              <p className="text-[11px] leading-snug opacity-90">
-                {isEscalated
-                  ? '放置されて事態が悪化しています。早急に部隊を向かわせるか、下のボタンで報酬を上乗せして他へまわしてください。'
-                  : '手が回らない時は、下のボタンで報酬を上乗せして別ギルド等へまわすこともできます。'}
-              </p>
             </div>
           );
         })()}
@@ -312,19 +307,6 @@ export function QuestParchment({
       </div>
 
       <div className="mt-4 space-y-2.5 border-t border-[#d3c2a8] pt-3">
-        <p className="text-xs text-[#5e4d3e]">
-          {quest.isBoss
-            ? '討伐目標は街にいる全待機部隊で挑む1週総力戦です（上部のメインシナリオ枠から出撃できます）'
-            : quest.isScenario
-              ? 'シナリオの連続任務は差し替えできません。達成して次の目標を解放しましょう'
-              : quest.isTrouble
-                ? '契約パーティーへ割り振るか、資金で「報酬を上乗せして他にまわす」ことで解決を委ねられます'
-                : quest.designatedPartyId
-                  ? `「${quest.designatedPartyName}」専用の指名依頼です。断る場合はキャンセル料で別件へ入れ替えられます`
-                  : quest.isPersistent
-                    ? 'この依頼は翌週へ残ります。契約パーティーへ任せるか、「他の依頼を探す」（属性×★指定可・同属性は初回無料＆半額）で差し替えられます'
-                    : '契約パーティーへ依頼するか、「他の依頼を探す」で属性と難易度★を選んで入れ替えられます（同属性は初回無料＆半額・基本費用は同週内で値上がり）'}
-        </p>
         <div className="flex flex-col gap-2">
           <button
             type="button"

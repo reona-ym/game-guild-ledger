@@ -79,7 +79,7 @@ export const CHAPTER_ONE: ScenarioChapterDef = {
   chapter: 1,
   requiredTownLevel: 1,
   title: '第1章 · 開拓村の窓口を軌道に乗せよ',
-  goalSummary: '街道を荒らす大猪を退け、開拓村を宿場町へ発展させる。',
+  goalSummary: '村の問題を解決し、宿場町へ発展させる。',
   enemyName: '暴れ大猪・牙王',
   enemySubtitle: '開拓村の畑と街道を荒らし回る巨大な獣の群れの長',
   prerequisites: [
@@ -160,7 +160,7 @@ export const CHAPTER_TWO: ScenarioChapterDef = {
   chapter: 2,
   requiredTownLevel: 2,
   title: '第2章 · 宿場町を脅かす赤爪盗賊団',
-  goalSummary: '街道を荒らす盗賊団の拠点と連絡網を絶ち、頭目バルドを討つ。',
+  goalSummary: '街道を荒らす盗賊団の拠点と連絡網を絶ち、宿場町に平穏を取り戻す。',
   enemyName: '赤爪盗賊団の頭目・バルド',
   enemySubtitle: '宿場町の商隊を狙い、街の治安と発展を蝕む武装賊',
   prerequisites: [
@@ -475,7 +475,7 @@ export const SCENARIO_ROUTES: Record<ScenarioRoute, ScenarioRouteDef> = {
         requiredTownLevel: 3,
         title: '最終章 · 終焉の古龍とギルドの証明',
         goalSummary:
-          '決戦前夜の号令を届け、全戦力を結集して最終ボス「災厄の古龍・イグニヴァル」を討伐する。',
+          '決戦前夜の号令を届け、全戦力を結集して「災厄の古龍・イグニヴァル」を討伐する。',
         enemyName: '災厄の古龍・イグニヴァル',
         enemySubtitle: '王都さえ灰燼に帰す伝説の古龍',
         prerequisites: [
@@ -1260,7 +1260,7 @@ export const SCENARIO_ROUTES: Record<ScenarioRoute, ScenarioRouteDef> = {
         requiredTownLevel: 3,
         title: '最終章 · 大地の巨獣と開拓者の誇り',
         goalSummary:
-          '開拓者たちの要塞杭を打ち込み、目覚めた最終ボス「大地の巨獣・ベヒモスキング」を討伐する。',
+          '開拓者たちの要塞杭を打ち込み、目覚めた「大地の巨獣・ベヒモスキング」を討伐する。',
         enemyName: '大地の巨獣・ベヒモスキング',
         enemySubtitle: '歩くたびに山野を割り、都市さえ呑み込もうとする太古の巨獣王',
         prerequisites: [
@@ -1521,7 +1521,7 @@ export const SCENARIO_ROUTES: Record<ScenarioRoute, ScenarioRouteDef> = {
         requiredTownLevel: 3,
         title: '最終章 · 蘇りし邪神と聖域の祈り',
         goalSummary:
-          '聖灯を灯して街の祈りを束ね、最終ボス「闇の邪神・マルドゥーク」を討滅する。',
+          '聖灯を灯して街の祈りを束ね、「闇の邪神・マルドゥーク」を討滅する。',
         enemyName: '蘇りし闇の邪神・マルドゥーク',
         enemySubtitle: '永き封印から目覚め、世界に終焉の闇をもたらさんとする太古の邪神',
         prerequisites: [
@@ -2449,39 +2449,39 @@ export function getTutorialTip(
   if (isBossActive) {
     return {
       title: '討伐目標が出現中（全待機PT総力戦）',
-      body: '出現1日目は接近警告ですが、翌日以降に放置すると街の発展度が損なわれます。街にいる全待機部隊を揃えて1日の総力決戦を仕掛けましょう（部隊が揃うほど討伐率が大きく上がります）。',
+      body: '出現した週は接近警告です。翌週以降に放置すると街が損なわれるため、待機中の部隊を揃えて討伐に当たりましょう。',
     };
   }
   if (day === 1) {
     return {
-      title: '1日目 · 相性を見て依頼を渡そう',
-      body: '手元のカードから依頼を選び、「割り振る」で得意気質が合う部隊に渡しましょう。第2章までは共通シナリオで進み、街Lv.3＆単一属性250以上で属性試練（第3章）が解放されます。',
+      title: '1週目 · 相性を見て依頼を渡そう',
+      body: '手元のカードから依頼を選び、得意気質が合う部隊へ割り振りましょう。',
     };
   }
   if (day === 2 && hasTroubleInHand) {
     return {
-      title: '2日目 · 町の厄介ごとに注意',
-      body: '「町の厄介ごと」は発見日に脅威+5%、放置して翌日に悪化すると大きく脅威が膨らみます。部隊に任せるか「報酬を上乗せして他にまわす」で対処しましょう。',
+      title: '2週目 · 町の厄介ごとに注意',
+      body: '「町の厄介ごと」は放置すると翌週から悪化します。部隊に任せるか、報酬を上乗せして他へまわしましょう。',
     };
   }
   if (day === 3 || day === 4) {
     const anyOnMission = parties.some((p) => p.condition === 'on_mission');
     if (anyOnMission) {
       return {
-        title: `${day}日目 · 遠征と日送り`,
-        body: '複数日かかる依頼ではパーティーが遠征中になります。待機部隊がいなければ「次の日へ」で翌日へ進めましょう。',
+        title: `${day}週目 · 遠征と週送り`,
+        body: '複数週かかる依頼では部隊が遠征中になります。待機中の部隊がいなければ「次の週へ」で進めましょう。',
       };
     }
     return {
-      title: `${day}日目 · 満足度と離脱リスク`,
-      body: '格下の簡単な依頼ばかり任せると部隊の満足度が下がります。適正以上の依頼や装備支給で満足度を保ちましょう（40未満で離脱の恐れ・0で確実に離脱）。',
+      title: `${day}週目 · 満足度と離脱リスク`,
+      body: '格下の依頼ばかり任せると部隊の満足度が下がります。適正以上の依頼や装備支給で満足度を保ちましょう。',
     };
   }
   if (day <= 6 || hasAnyLv2Plus) {
     if (day <= 6) {
       return {
-        title: '合成のコツ（複数枚まとめ受注）',
-        body: 'パーティーがLv.2以上に育ったら、1部隊に最大2枚まで依頼を合成できます（調整中）。所要日数は増えず、報酬が+20%増えます！',
+        title: '依頼の合成',
+        body: '1部隊に複数の依頼をまとめられます。所要週数はそのままで、報酬が増えます。',
       };
     }
   }

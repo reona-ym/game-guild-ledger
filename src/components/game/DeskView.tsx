@@ -212,7 +212,7 @@ export function DeskView({
               {overworkedParties.map((p) => `${p.name}(${p.fatigue ?? 0}%)`).join('・')}
             </p>
             <p className="text-[11px] text-rose-100/85">
-              成功率-24%・負傷時+1週。「施設」タブの救護室・酒場・温泉を拡張して対策できます。
+              疲労が高いと成功率が下がり、負傷期間も延びます。救護室・酒場・温泉で対策できます。
             </p>
           </div>
           <button
@@ -363,7 +363,7 @@ export function DeskView({
           <>
             {bossAssaultCommitted && (
               <div className="mb-2.5 rounded-lg border border-red-800/55 bg-red-950/30 px-3 py-1.5 text-[11px] text-red-200">
-                ※ ボス総力戦の予定中です。通常依頼への割り振りは停止中ですが、厄介ごとの処理や依頼の差し替えは実行できます。
+                ボス総力戦の予定中（通常依頼の割り振りは停止）
               </div>
             )}
 

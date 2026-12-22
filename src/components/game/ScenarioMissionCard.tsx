@@ -90,7 +90,7 @@ export function ScenarioMissionCard({
         {remainingRoutes.length > 0 && onStartNextScenarioRoute ? (
           <div className="space-y-1.5 border-t border-amber-900/45 pt-2">
             <p className="text-[11px] text-[#d8cbb9]">
-              現在のギルド・部隊・施設・人脈を引き継いで、別のシナリオルートを開始できます：
+              別ルートを開始（ギルド・部隊・施設・人脈を引き継ぎ）：
             </p>
             <div className="flex flex-wrap gap-1.5">
               {ROUTE_ORDER.map((route) => {
@@ -120,7 +120,7 @@ export function ScenarioMissionCard({
           </div>
         ) : (
           <p className="text-[11px] text-emerald-300">
-            全6ルートのシナリオを制覇しました！引き続きギルド運営を楽しめます。
+            全6ルート制覇 · 引き続きギルドを運営できます
           </p>
         )}
       </section>
@@ -449,9 +449,6 @@ export function ScenarioMissionCard({
               街Lv.{scenarioProgress.waitingForTownLevel} 到達で解放
             </span>
           </div>
-          <span className="text-[11px] text-[#bba993]">
-            通常の依頼達成や街への投資で発展度を高めましょう
-          </span>
         </div>
       </section>
     );
@@ -470,14 +467,11 @@ export function ScenarioMissionCard({
           <div className="flex flex-wrap items-center gap-2 font-semibold text-amber-200">
             <ElementSymbol element={topSector} size={14} showLabel={false} />
             <span>
-              第3章（属性試練）解放条件：いずれかの属性を{' '}
-              <span className="font-mono-tabular">{requiredValue}</span> 以上に育成（現在最高：{topLabel}{' '}
+              属性試練まで：いずれかの属性を{' '}
+              <span className="font-mono-tabular">{requiredValue}</span> 以上（現在最高：{topLabel}{' '}
               <span className="font-mono-tabular">{currentValue}/{requiredValue}</span>）
             </span>
           </div>
-          <span className="text-[11px] text-[#bba993]">
-            街への投資や対象分野の依頼達成で★4前提任務が届きます
-          </span>
         </div>
       </section>
     );

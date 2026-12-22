@@ -118,8 +118,8 @@ export function ChapterObjectiveCard({
               : scenarioProgress.waitingForAttributeThreshold
                 ? `Lv.3達成 · 現最高 ${DEVELOPMENT_SECTOR_META[recommendedRoute].label} ${scenarioProgress.waitingForAttributeThreshold.currentValue}/${ATTRIBUTE_TRIAL_THRESHOLD}`
                 : compact
-                  ? `第2章まで共通 · 街Lv.3＆属性${ATTRIBUTE_TRIAL_THRESHOLD}で試練へ`
-                  : `第2章まで共通 · 街Lv.3＆属性${ATTRIBUTE_TRIAL_THRESHOLD}以上で属性試練（現最高：${DEVELOPMENT_SECTOR_META[recommendedRoute].label}${development ? ` ${topSectorValue}` : ''}）`}
+                  ? `街Lv.3＆属性${ATTRIBUTE_TRIAL_THRESHOLD}で第3章へ`
+                  : `街Lv.3＆属性${ATTRIBUTE_TRIAL_THRESHOLD}以上で属性試練（現最高：${DEVELOPMENT_SECTOR_META[recommendedRoute].label}${development ? ` ${topSectorValue}` : ''}）`}
           </span>
         </div>
       )}
@@ -150,7 +150,7 @@ export function ChapterObjectiveCard({
           </span>
         ) : scenarioProgress.waitingForAttributeThreshold ? (
           <span className="font-semibold text-amber-300">
-            第3章解放：いずれかの属性を {scenarioProgress.waitingForAttributeThreshold.requiredValue} 以上にする
+            第3章へ：いずれかの属性を {scenarioProgress.waitingForAttributeThreshold.requiredValue} 以上にする
           </span>
         ) : scenarioProgress.waitingForPrereqPower ? (
           <div className="space-y-1">

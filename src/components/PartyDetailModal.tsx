@@ -524,7 +524,7 @@ export function PartyDetailModal({
               装備の購入・更新は「施設」タブから行います
             </p>
             <p className="text-[11px] text-[#9e8c77]">
-              武器・装飾は「鍛冶工房」、防具は「板金工房」で商業組合の信用に応じて解放されます。
+              装備は「施設」タブの鍛冶工房・板金工房で購入できます。
             </p>
           </div>
           {onOpenFacilities && (

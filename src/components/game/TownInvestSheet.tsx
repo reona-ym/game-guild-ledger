@@ -15,7 +15,6 @@ import {
   getSectorInvestCost,
 } from '../../utils/gameLogic';
 import { ElementSymbol } from '../AttributeIcon';
-import { InfoHint } from './Panel';
 import { SheetFrame } from './SheetFrame';
 
 interface TownInvestSheetProps {
@@ -29,7 +28,6 @@ interface TownInvestSheetProps {
   recommendedRoute?: ScenarioRoute;
   investProsperityGain: number;
   onInvestSector: (sector: DevelopmentSector) => void;
-  onOpenHelp: () => void;
 }
 
 export const SECTOR_ORDER: DevelopmentSector[] = [
@@ -52,7 +50,6 @@ export function TownInvestSheet({
   recommendedRoute = 'fire',
   investProsperityGain,
   onInvestSector,
-  onOpenHelp,
 }: TownInvestSheetProps) {
   const { sharesPct } = getQuestCategoryWeights(development);
   const baseCost = getBaseInvestCost(townLevel);
@@ -70,11 +67,10 @@ export function TownInvestSheet({
       subtitle={`各分野 +${investProsperityGain} · 所持 ${gold} G`}
     >
       <div className="space-y-3 p-4 sm:p-6">
-        <div className="flex items-center justify-between gap-2 text-[11px]">
+        <div className="text-[11px]">
           <span className="text-ink-muted">
             投資ごとに必要資金が上昇（Lv.{townLevel}の起点 {baseCost}G）
           </span>
-          <InfoHint onOpenHelp={onOpenHelp} />
         </div>
 
         <div className="flex items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-950/20 px-3 py-2 text-[11px] text-[#e8dbc9]">
@@ -85,11 +81,11 @@ export function TownInvestSheet({
               <strong className="ml-1 text-amber-200">
                 {activeRouteDef.routeTitle}
               </strong>
-              （{DEVELOPMENT_SECTOR_META[activeRouteDef.route].label} · 未討伐の最高属性が{ATTRIBUTE_TRIAL_THRESHOLD}以上なら追加の属性試練にも挑戦可）
+              （{DEVELOPMENT_SECTOR_META[activeRouteDef.route].label}）
             </span>
           ) : townLevel >= 3 ? (
             <span>
-              街Lv.3達成！ 単一属性を{ATTRIBUTE_TRIAL_THRESHOLD}以上にすると第3章（★4前提→属性ボス）が解放（現在最上位：
+              属性試練まで：いずれかの属性を{ATTRIBUTE_TRIAL_THRESHOLD}以上に（現在最上位：
               <strong className="text-amber-200">
                 {DEVELOPMENT_SECTOR_META[recommendedRoute].label}{' '}
                 {development[recommendedRoute]}/{ATTRIBUTE_TRIAL_THRESHOLD}
@@ -98,10 +94,10 @@ export function TownInvestSheet({
             </span>
           ) : (
             <span>
-              第2章まで共通シナリオ。街Lv.3＆単一属性{ATTRIBUTE_TRIAL_THRESHOLD}以上で属性試練へ（現在最上位：
+              属性試練まで：街Lv.3＆いずれかの属性{ATTRIBUTE_TRIAL_THRESHOLD}以上（現在最上位：
               <strong className="text-amber-200">
-                {DEVELOPMENT_SECTOR_META[recommendedRoute].label} →{' '}
-                {forecastRouteDef.routeTitle}
+                {DEVELOPMENT_SECTOR_META[recommendedRoute].label} {development[recommendedRoute]}{' '}
+                → {forecastRouteDef.routeTitle}
               </strong>
               ）
             </span>
@@ -138,7 +134,7 @@ export function TownInvestSheet({
                       {(isLocked || isTrialReady || isLeading) && (
                         <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-black/25 px-1.5 py-0.5 text-[9px] font-semibold text-amber-200">
                           <Star size={9} className="fill-amber-200" aria-hidden="true" />
-                          {isLocked ? '主軸' : isTrialReady ? '250達成' : '現最上位'}
+                          {isLocked ? '主軸' : isTrialReady ? `${ATTRIBUTE_TRIAL_THRESHOLD}達成` : '現最上位'}
                         </span>
                       )}
                     </span>
@@ -158,10 +154,6 @@ export function TownInvestSheet({
             );
           })}
         </div>
-
-        <p className="rounded-lg border border-[#3a2e24] bg-[#19130f] p-3 text-[11px] leading-relaxed text-ink-muted">
-          伸ばした分野ほど正規依頼と報酬が増え、平均未満の分野ほど厄介ごとが湧きやすくなります。詳細は手引きを参照してください。
-        </p>
       </div>
     </SheetFrame>
   );

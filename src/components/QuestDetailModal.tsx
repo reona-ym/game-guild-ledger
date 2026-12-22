@@ -258,11 +258,6 @@ export function QuestDetailModal({
                           : '今週放置で脅威 +5%（翌週から悪化）'}
                       </span>
                     </div>
-                    <p className="text-[11px] leading-snug opacity-90">
-                      {isEscalated
-                        ? '放置されて事態が悪化しています。早急に部隊を向かわせるか、下のボタンで報酬を上乗せして他へまわしてください。'
-                        : '手が回らない時は、下のボタンで報酬を上乗せして他へまわすこともできます。'}
-                    </p>
                   </div>
                 );
               })()}

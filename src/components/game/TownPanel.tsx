@@ -418,7 +418,6 @@ interface TownPanelProps {
   factionFavorUsedWeek?: Partial<Record<FactionId, number>>;
   sanctuaryWardUsedWeek?: number;
   onTriggerFactionFavor?: (factionId: FactionId) => void;
-  onOpenHelp: () => void;
   onModalOpenChange?: (open: boolean) => void;
   tabRequest?: { tab: TownPanelTab; seq: number } | null;
 }
@@ -443,7 +442,6 @@ export function TownPanel({
   factionFavorUsedWeek,
   sanctuaryWardUsedWeek,
   onTriggerFactionFavor,
-  onOpenHelp,
   onModalOpenChange,
   tabRequest = null,
 }: TownPanelProps) {
@@ -709,10 +707,8 @@ export function TownPanel({
                     {activeRouteDef
                       ? `主軸ルート：${activeRouteDef.routeTitle}`
                       : townLevel >= 3
-                        ? development[recommendedRoute] >= ATTRIBUTE_TRIAL_THRESHOLD
-                          ? `第3章試練解放：${DEVELOPMENT_SECTOR_META[recommendedRoute].label} → ${forecastRouteDef.routeTitle}`
-                          : `第3章解放まで：現最高 ${DEVELOPMENT_SECTOR_META[recommendedRoute].label} ${development[recommendedRoute]}/${ATTRIBUTE_TRIAL_THRESHOLD}`
-                        : `街Lv.3＆属性${ATTRIBUTE_TRIAL_THRESHOLD}以上で属性試練（現最高：${DEVELOPMENT_SECTOR_META[recommendedRoute].label} ${development[recommendedRoute]}）`}
+                        ? `属性試練まで：現最高 ${DEVELOPMENT_SECTOR_META[recommendedRoute].label} ${development[recommendedRoute]}/${ATTRIBUTE_TRIAL_THRESHOLD}`
+                        : `属性試練まで：街Lv.3＆いずれかの属性${ATTRIBUTE_TRIAL_THRESHOLD}以上（現在最上位：${DEVELOPMENT_SECTOR_META[recommendedRoute].label} ${development[recommendedRoute]} → ${forecastRouteDef.routeTitle}）`}
                   </span>
                 </p>
               </div>
@@ -790,7 +786,6 @@ export function TownPanel({
         recommendedRoute={recommendedRoute}
         investProsperityGain={investProsperityGain}
         onInvestSector={onInvestSector}
-        onOpenHelp={onOpenHelp}
       />
 
       <StageListSheet
@@ -798,7 +793,6 @@ export function TownPanel({
         onClose={() => setIsStagesOpen(false)}
         townLevel={townLevel}
         prosperity={prosperity}
-        onOpenHelp={onOpenHelp}
       />
     </>
   );

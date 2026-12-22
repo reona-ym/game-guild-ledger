@@ -1,7 +1,6 @@
 import {
   AlertTriangle,
   Award,
-  BookOpen,
   ChevronRight,
   Compass,
   ScrollText,
@@ -19,7 +18,7 @@ import {
   getThreatStage,
 } from '../../utils/gameLogic';
 import { GameButton } from './GameButton';
-import { InfoHint, Panel } from './Panel';
+import { Panel } from './Panel';
 
 interface RecordsViewProps {
   day: number;
@@ -33,7 +32,6 @@ interface RecordsViewProps {
   freeTickets: number;
   onOpenPartyDetail: (partyId: string) => void;
   onOpenScout: () => void;
-  onOpenHelp: () => void;
   className?: string;
 }
 
@@ -49,7 +47,6 @@ export function RecordsView({
   freeTickets,
   onOpenPartyDetail,
   onOpenScout,
-  onOpenHelp,
   className = '',
 }: RecordsViewProps) {
   const effectivePenaltyLevel = Math.max(townLevel, highestTownLevel);
@@ -67,7 +64,6 @@ export function RecordsView({
       <Panel
         title={`評判と治安 · 第${day}週`}
         icon={<Award size={15} className="text-amber-400" aria-hidden="true" />}
-        actions={<InfoHint onOpenHelp={onOpenHelp} label="詳細" />}
       >
         <div className="grid grid-cols-2 divide-x divide-[#2e241c]">
           <div className="pr-3">
@@ -116,11 +112,6 @@ export function RecordsView({
                   ※ 維持負担は最高到達 Lv.{effectivePenaltyLevel} 基準
                 </p>
               )}
-              <InfoHint
-                onOpenHelp={onOpenHelp}
-                label="罰則の詳細"
-                className="mt-0.5"
-              />
             </div>
           </div>
         )}
@@ -247,10 +238,6 @@ export function RecordsView({
           )}
           <span>評判に応じた候補を見る（4択募集）</span>
           <ChevronRight size={13} className="ml-auto" aria-hidden="true" />
-        </GameButton>
-        <GameButton variant="secondary" fullWidth onClick={onOpenHelp}>
-          <BookOpen size={14} aria-hidden="true" />
-          <span>受付業務の手引き</span>
         </GameButton>
       </div>
     </div>

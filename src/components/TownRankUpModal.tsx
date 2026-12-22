@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { motion, useReducedMotion } from 'motion/react';
 import { DEVELOPMENT_SECTOR_META } from '../data/guildData';
-import { SCENARIO_ROUTES } from '../data/scenarioData';
+import { ATTRIBUTE_TRIAL_THRESHOLD, SCENARIO_ROUTES } from '../data/scenarioData';
 import { ScenarioRoute } from '../types/game';
 import { getBaseInvestCost, getTownStage } from '../utils/gameLogic';
 import { ElementSymbol } from './AttributeIcon';
@@ -163,7 +163,7 @@ export function TownRankUpModal({
               <p className="flex items-center gap-1.5 font-semibold text-amber-200">
                 <Flag size={13} className="shrink-0" aria-hidden="true" />
                 <span>
-                  街Lv.3到達！ いずれかの属性を250以上に育てると、属性別の第3章（★4前提任務→属性ボス）が解放されます。
+                  いずれかの属性を{ATTRIBUTE_TRIAL_THRESHOLD}以上に育てると、属性試練へ進めます。
                 </span>
               </p>
             )}

@@ -1,13 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
-  BookOpen,
   Building2,
   CheckCircle2,
   Crown,
   Hammer,
   Handshake,
-  HelpCircle,
   RotateCcw,
   ScrollText,
   Volume2,
@@ -258,7 +256,6 @@ export default function App() {
   const [isTownSheetOpen, setIsTownSheetOpen] = useState<boolean>(false);
   const [townRankUpEvent, setTownRankUpEvent] =
     useState<TownRankUpEvent | null>(null);
-  const [isHelpOpen, setIsHelpOpen] = useState<boolean>(false);
   const [isScoutOpen, setIsScoutOpen] = useState<boolean>(false);
   const [isQuestDetailOpen, setIsQuestDetailOpen] = useState<boolean>(false);
   const [isPartyAssignOpen, setIsPartyAssignOpen] = useState<boolean>(false);
@@ -279,7 +276,6 @@ export default function App() {
     isPartyDrawerOpen ||
     isTownSheetOpen ||
     Boolean(townRankUpEvent) ||
-    isHelpOpen ||
     isScoutOpen ||
     (isQuestDetailOpen && Boolean(detailModalQuest || deskQuests.length > 0)) ||
     Boolean(swapModalQuestId) ||
@@ -722,7 +718,6 @@ export default function App() {
     setIsSummaryFacilitiesOpen(false);
     setSummaryFacilitiesTab('facilities');
     setTownRankUpEvent(null);
-    setIsHelpOpen(false);
     setIsScoutOpen(false);
     setIsQuestDetailOpen(false);
     setIsPartyAssignOpen(false);
@@ -859,7 +854,6 @@ export default function App() {
     setIsPartyDrawerOpen(false);
     setIsTownSheetOpen(false);
     setTownRankUpEvent(null);
-    setIsHelpOpen(false);
     setIsScoutOpen(false);
     setIsQuestDetailOpen(false);
     setIsPartyAssignOpen(false);
@@ -888,7 +882,6 @@ export default function App() {
     setIsPartyDrawerOpen(false);
     setIsTownSheetOpen(false);
     setTownRankUpEvent(null);
-    setIsHelpOpen(false);
     setIsScoutOpen(false);
     setIsQuestDetailOpen(false);
     setIsPartyAssignOpen(false);
@@ -2660,32 +2653,14 @@ export default function App() {
             </button>
 
             {gameState !== 'TITLE_MENU' && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => setIsHelpOpen(true)}
-                  className="inline-flex min-h-[40px] items-center gap-1 rounded-lg border border-[#4A3B2F] bg-[#221A14] px-2.5 text-xs font-medium text-[#E5D7C6] transition-colors hover:bg-[#2E231B] lg:hidden whitespace-nowrap shrink-0"
-                >
-                  <HelpCircle size={14} aria-hidden="true" />
-                  <span>遊び方</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setIsHelpOpen(true)}
-                  className="hidden min-h-[38px] items-center gap-1.5 rounded-lg border border-[#4A3B2F] bg-[#221A14] px-3 text-xs font-medium text-[#E5D7C6] transition-colors hover:bg-[#2E231B] lg:inline-flex whitespace-nowrap shrink-0"
-                >
-                  <HelpCircle size={14} aria-hidden="true" />
-                  <span>手引き</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={openRecords}
-                  className="hidden min-h-[38px] items-center gap-1.5 rounded-lg border border-[#4A3B2F] bg-[#221A14] px-3 text-xs font-medium text-[#E5D7C6] transition-colors hover:bg-[#2E231B] lg:inline-flex whitespace-nowrap shrink-0"
-                >
-                  <ScrollText size={14} className="text-amber-400" aria-hidden="true" />
-                  <span>記録</span>
-                </button>
-              </>
+              <button
+                type="button"
+                onClick={openRecords}
+                className="hidden min-h-[38px] items-center gap-1.5 rounded-lg border border-[#4A3B2F] bg-[#221A14] px-3 text-xs font-medium text-[#E5D7C6] transition-colors hover:bg-[#2E231B] lg:inline-flex whitespace-nowrap shrink-0"
+              >
+                <ScrollText size={14} className="text-amber-400" aria-hidden="true" />
+                <span>記録</span>
+              </button>
             )}
           </div>
         </div>
@@ -2701,10 +2676,10 @@ export default function App() {
                   ギルド運営・依頼合成シミュレーション
                 </p>
                 <h1 className="font-display text-2xl font-bold leading-tight text-[#FBF6EE] sm:text-4xl [text-wrap:balance]">
-                  ギルドの受付として依頼を割り振り、街の運命を導きましょう。
+                  辺境ギルド受付日誌
                 </h1>
                 <p className="text-sm leading-relaxed text-[#CFC0AE] sm:text-base">
-                  辺境の開拓村に赴任した受付係として、冒険者へ依頼を渡しながら街を育てましょう。第2章までは共通シナリオで進み、街Lv.3＆単一属性250以上で属性試練（第3章）が解放され、第4・最終章へと繋がります。
+                  辺境の開拓村に赴任した受付係として、冒険者へ依頼を配り問題を解決していきましょう
                 </p>
               </div>
 
@@ -2735,14 +2710,6 @@ export default function App() {
                       <RotateCcw size={15} aria-hidden="true" />
                       <span>はじめから</span>
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => setIsHelpOpen(true)}
-                      className="inline-flex min-h-[48px] w-full items-center justify-center gap-1.5 rounded-lg border border-[#4A3B2F] px-3 text-xs font-medium text-[#E5D7C6] transition-colors hover:bg-[#241C16] sm:h-12 sm:w-auto sm:px-5 sm:text-sm whitespace-nowrap shrink-0"
-                    >
-                      <BookOpen size={15} aria-hidden="true" />
-                      <span>ルール詳細を見る</span>
-                    </button>
                   </div>
                 </div>
               ) : (
@@ -2754,14 +2721,6 @@ export default function App() {
                   >
                     <span>はじめから</span>
                     <ArrowRight size={18} aria-hidden="true" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setIsHelpOpen(true)}
-                    className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg border border-[#4A3B2F] px-5 text-sm font-medium text-[#E5D7C6] transition-colors hover:bg-[#241C16] sm:h-12 sm:w-auto whitespace-nowrap shrink-0"
-                  >
-                    <BookOpen size={16} aria-hidden="true" />
-                    <span>ルール詳細を見る</span>
                   </button>
                 </div>
               )}
@@ -2829,7 +2788,7 @@ export default function App() {
                 )}
                 <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/45 to-transparent p-5">
                   <p className="text-xs font-mono-tabular text-amber-300">
-                    初期状態 · 登録パーティー 2組（上限3組） · 手元カード 6〜8枚
+                    {TOWN_STAGES[0].subtitle}
                   </p>
                   <p className="font-display text-lg font-bold text-white">
                     {TOWN_STAGES[0].title}
@@ -2983,7 +2942,6 @@ export default function App() {
                     factionFavorUsedWeek={factionFavorUsedWeek}
                     sanctuaryWardUsedWeek={sanctuaryWardUsedWeek}
                     onTriggerFactionFavor={triggerFactionFavor}
-                    onOpenHelp={() => setIsHelpOpen(true)}
                     onModalOpenChange={setIsTownSheetOpen}
                     tabRequest={townTabRequest}
                   />
@@ -3028,7 +2986,6 @@ export default function App() {
                     freeTickets={freeRecruitTickets}
                     onOpenPartyDetail={(partyId) => setDetailPartyId(partyId)}
                     onOpenScout={openScoutModal}
-                    onOpenHelp={() => setIsHelpOpen(true)}
                   />
                 </div>
               )}
@@ -3059,7 +3016,6 @@ export default function App() {
                   factionFavorUsedWeek={factionFavorUsedWeek}
                   sanctuaryWardUsedWeek={sanctuaryWardUsedWeek}
                   onTriggerFactionFavor={triggerFactionFavor}
-                  onOpenHelp={() => setIsHelpOpen(true)}
                   onModalOpenChange={setIsTownSheetOpen}
                   tabRequest={townTabRequest}
                 />
@@ -3263,7 +3219,6 @@ export default function App() {
                     freeTickets={freeRecruitTickets}
                     onOpenPartyDetail={(partyId) => setDetailPartyId(partyId)}
                     onOpenScout={openScoutModal}
-                    onOpenHelp={() => setIsHelpOpen(true)}
                   />
                 </div>
               </aside>
@@ -3708,119 +3663,6 @@ export default function App() {
         }}
         onClose={() => setTownRankUpEvent(null)}
       />
-
-      {/* HELP / RULES MODAL */}
-      <SheetFrame
-        open={isHelpOpen}
-        onClose={() => setIsHelpOpen(false)}
-        size="lg"
-        title="受付業務の手引き"
-        titleId="help-modal-title"
-        icon={<BookOpen size={18} className="shrink-0 text-amber-400" aria-hidden="true" />}
-      >
-        <div className="space-y-4 p-4 text-sm leading-relaxed text-[#DDD0BF] sm:p-6">
-          <div>
-            <h3 className="font-semibold text-amber-300">
-              1. 契約パーティー上限（最大3組）と「勇者パーティー」
-            </h3>
-            <p className="mt-1 text-xs">
-              契約できるパーティーは初期2組・街Lv.2以降は最大3組まで（手元カードは最大8枚）です。通常の募集パーティーの上限はLv.7ですが、初期所属の「暁光の勇者一行」だけは大器晩成型として最高Lv.8へ到達できます。勇者パーティーも契約解除は可能ですが、一度手放すと再募集には登場しません。
-            </p>
-          </div>
-          <div>
-            <h3 className="font-semibold text-amber-300">
-              2. 合成による長期遠征の駆け引きと「他の依頼を探す」
-            </h3>
-            <p className="mt-1 text-xs">
-              2枚以上をまとめて「長期合成（2週以上）」にすると報酬・発展・経験値に上乗せが付く一方、成功率が下がり失敗時の療養週数が+1週増えます。また不在中は他部隊だけで治安を守る判断が必要です。「他の依頼を探す」を押した後に「難易度★（解放済み）」と「6属性」の両方を指定して差し替えられます（厄介ごと・指名依頼も指定可）。同週内では基本費用が段階的に上昇（翌週リセット）しますが、同属性は今週初回無料、2回目以降も半額で利用できます。
-            </p>
-          </div>
-          <div>
-            <h3 className="font-semibold text-amber-300">
-              3. 街Lv.3以降の治安維持費・評判ペナルティと資金破綻
-            </h3>
-            <p className="mt-1 text-xs">
-              街の発展度が増すLv.3以降では、脅威度の上昇（25%〜）や評判の低迷（25未満）に対して毎日の治安維持費・手数料が重く課されます（一度到達した最高街Lv基準で維持費が継続算定されます）。払えずに資金が底を突くと「資金破綻」でギルド閉鎖（ゲームオーバー）となります。
-            </p>
-          </div>
-          <div>
-            <h3 className="font-semibold text-amber-300">
-              4. メインシナリオ枠・全PT総力ボス戦と「防衛崩壊」
-            </h3>
-            <p className="mt-1 text-xs">
-              前提任務は通常の依頼表へ配られ（他依頼と合成可・差し替え不可）、討伐対象のボスだけが通常の依頼と分かれて上部に表示されます。第1〜2章は街Lv.1〜2で進める共通シナリオです。街Lv.3に到達して単一属性が250以上に達すると、その属性の★4前提任務（第3章・属性試練）が依頼表へ配られ、達成すると属性ボスが上部に出現します。最初の属性ボスを倒すと主軸ルートが確定して第4章（★5前提→ボス）・最終章（★1前提→最終ボス）へ進めるほか、最高属性が250以上で未討伐なら他属性の第3章ボスにも挑戦できます。最終ボスを倒すとエンディングとなりタイトル画面へ戻りますが、セーブデータは保持されるため「つづきから」で他ルートのシナリオをそのまま続けられます。ボス戦は街の待機全パーティーで挑む1週総力戦で、放置・敗退すると街発展度へ被害が及びます。
-            </p>
-          </div>
-          <div>
-            <h3 className="font-semibold text-amber-300">
-              5. 街の投資バランスと「町の厄介ごと」「指名依頼」
-            </h3>
-            <p className="mt-1 text-xs">
-              投資は分野ごとに回数を重ねると必要資金が少しずつ上がり、街Lvが上がると初期額へ戻ります。発展が遅れた分野ほど「町の厄介ごと（橙枠）」が湧きやすくなります（出現週は脅威+5%の警告のみで、翌週以降に放置すると事態が悪化します）。「報酬を上乗せして他にまわす」で資金を払って処理することもできます。また「指名依頼（紫枠）」は指定パーティー専用の依頼で、達成すると高報酬・評判+3が得られ、放置による脅威悪化はありません（断る場合のみキャンセル料が必要です）。
-            </p>
-          </div>
-          <div>
-            <h3 className="font-semibold text-amber-300">
-              6. HUD（発展度・評判・脅威度）の読み方
-            </h3>
-            <p className="mt-1 text-xs">
-              発展度は街の成長度で、目標値に達すると街Lvが上がります。ただしボス敵の襲撃放置や討伐失敗で発展度や街Lvが低下することがあります。評判は任務成功で上昇し、失敗・未派遣・治安悪化で低下します。脅威度は厄介ごとやボスを放置すると上昇し、Lv.3以降は最高到達街Lv基準の治安維持費が発生します。評判・脅威の数値をタップすると「記録」が開きます。
-            </p>
-          </div>
-          <div>
-            <h3 className="font-semibold text-amber-300">
-              7. 依頼表の並びと派遣の進め方
-            </h3>
-            <p className="mt-1 text-xs">
-              通常依頼・厄介ごと・指名依頼のカードは重要度の高いものほど左から順に並びます。カードをタップして選択し、もう一度タップすると明細が開きます。「割り振る」から部隊へ渡し、キャンセルしたい時は画面下の「割当 n件 / m組」を押すと確認・戻し画面を開けます。
-            </p>
-          </div>
-          <div>
-            <h3 className="font-semibold text-amber-300">
-              8. 街の投資と発展段階
-            </h3>
-            <p className="mt-1 text-xs">
-              各分野へ投資するたびに、その分野の必要資金が上昇します（街のランクアップ時に段階別の初期額へリセット）。縦線は6分野の平均で、伸ばした分野ほど正規依頼・報酬が増え、平均未満の分野ほど「町の厄介ごと」が湧きやすくなります。6分野の合計発展度が節目に達すると街ランクが上がりますが、強敵の襲撃・失敗で低下することがあります。
-            </p>
-          </div>
-          <div>
-            <h3 className="font-semibold text-amber-300">
-              9. 評判・脅威の罰則詳細
-            </h3>
-            <p className="mt-1 text-xs">
-              脅威度50%以上では毎晩の評判低下に加え、収益控除や警備負担が発生します。評判が低いと毎晩の信用保証・違約金が徴収され、支払不能になると破産します。評判が高いほど4択募集で高レベルの精鋭部隊が候補に現れます。上昇要因は適正〜格上の依頼達成・街の厄介ごと解決・指名依頼の達成、低下要因は任務失敗・全滅・未派遣・高脅威状態・手切れ金なしの契約解除です。
-            </p>
-          </div>
-          <div>
-            <h3 className="font-semibold text-amber-300">
-              10. メンバー装備・ギルド支給品と「思い出の品」
-            </h3>
-            <p className="mt-1 text-xs">
-              各メンバーには6部位の装備枠（火:武器 / 水:籠手 / 風:足装備 / 土:胴装備 / 光:アクセサリ / 闇:脚装備）があり、パーティー詳細画面からメンバー個別に「ギルド支給品」を配備できます（鍛冶工房や商業組合の信用で割引可能）。通常依頼の約30%には属性に対応した装備報酬が付属し、達成時に性能が高いものを自動で装備（更新不要な場合は換金・解体）します。ただし「思い出の品」を所持している部位は上書きされません。
-            </p>
-          </div>
-          <div>
-            <h3 className="font-semibold text-amber-300">
-              11. ギルド施設・各勢力の人脈・周辺開拓・状態管理（7軸システム）
-            </h3>
-            <p className="mt-1 text-xs">
-              「街」パネルの［施設］タブでは資金と開拓資材を使って7つの施設（鍛冶工房・板金工房・訓練場・取得品市場・救護室・酒場・温泉）を建設・拡張でき、［人脈］タブでは4勢力（商業組合・領主衛兵隊・聖堂魔術院・冒険者連盟）との信用を管理できます。武器・防具の購入、有料訓練、資材購入は中立(35)で利用可能になり、友好(60)・親密(75)で上位機能や割引が段階解放されます。また1ルート制覇後もセーブデータは保持され、「つづきから」で別シナリオへ続けて挑戦できます。
-            </p>
-          </div>
-          {gameState !== 'TITLE_MENU' && (
-            <div className="border-t border-[#3A2E24] pt-4">
-              <button
-                type="button"
-                onClick={() => returnToTitleMenu(false)}
-                className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-[#4A3B2F] bg-[#19130F] px-4 text-xs font-semibold text-[#E5D7C6] transition-colors hover:border-amber-500/60 hover:bg-[#2A2018] hover:text-amber-200 whitespace-nowrap"
-              >
-                <RotateCcw size={14} aria-hidden="true" />
-                <span>トップ画面に戻る</span>
-              </button>
-            </div>
-          )}
-        </div>
-      </SheetFrame>
 
       {/* VICTORY MODAL */}
       {gameState === 'VICTORY' && (() => {

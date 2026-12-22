@@ -963,7 +963,7 @@ export function RoundSummaryModal({
                   {report.overworkedPartyAlerts!
                     .map((a) => `${a.partyName}（${a.fatigue}%）`)
                     .join('・')}
-                  ：成功率-24%・負傷時+1週。
+                  ：疲労が高いと成功率が下がり、負傷期間も延びます。
                   {canUpgradeFatigueFacility && onOpenFacilities
                     ? '翌週へ進む前に救護室・酒場・温泉を拡張できます。'
                     : ''}
