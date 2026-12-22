@@ -389,7 +389,7 @@ function tryHealingAndInvesting(
     const targetSector =
       !state.scenarioRoute && forcedFocusSector
         ? forcedFocusSector
-        : !state.scenarioRoute && maxVal < 250
+        : !state.scenarioRoute && maxVal < 350
           ? sortedDesc[0]
           : sortedAsc[0];
     const investCost = getSectorInvestCost(
@@ -397,7 +397,7 @@ function tryHealingAndInvesting(
       state.townLevel
     );
     const minGoldReserve =
-      !state.scenarioRoute && (forcedFocusSector || maxVal < 250)
+      !state.scenarioRoute && (forcedFocusSector || maxVal < 350)
         ? investCost + 25
         : Math.max(400, investCost * 2);
     if (state.gold >= minGoldReserve) {

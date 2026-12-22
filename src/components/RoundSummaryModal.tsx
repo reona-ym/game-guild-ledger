@@ -344,6 +344,11 @@ export function RoundSummaryModal({
                     ※ 低評判による信用保証・違約金として {report.reputationPenaltyGold} G が徴収されました。
                   </p>
                 )}
+                {report.scandalEvent && (
+                  <p className="text-rose-300">
+                    ※ 【不祥事】{report.scandalEvent.title}：{report.scandalEvent.description}（評判 -{report.scandalEvent.reputationLoss}）
+                  </p>
+                )}
               </div>
 
               <div className="rounded-lg border border-[#3B2F25] bg-[#19130F] p-3.5 text-xs space-y-1.5">

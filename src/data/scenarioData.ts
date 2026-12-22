@@ -63,7 +63,7 @@ export interface ScenarioRouteDef {
   ending: ScenarioRouteEnding;
 }
 
-export const ATTRIBUTE_TRIAL_THRESHOLD = 250;
+export const ATTRIBUTE_TRIAL_THRESHOLD = 350;
 export const ATTRIBUTE_TRIAL_UNLOCK_TOWN_LEVEL = 3;
 
 export const ROUTE_ORDER: ScenarioRoute[] = [
@@ -1927,7 +1927,8 @@ export function isFinalBossCleared(
 
 export function buildScenarioQuest(
   tpl: ScenarioQuestTemplate,
-  day: number
+  day: number,
+  options?: { isPersistent?: boolean }
 ): Quest {
   return {
     title: tpl.title,
@@ -1942,7 +1943,7 @@ export function buildScenarioQuest(
     rewardGold: tpl.rewardGold,
     rewardProsperity: tpl.rewardProsperity,
     rewardExp: tpl.rewardExp,
-    isPersistent: true,
+    isPersistent: options?.isPersistent ?? true,
     boardDaysStayed: 1,
     isTrouble: false,
     isScenario: true,
@@ -2027,7 +2028,8 @@ export function getScenarioProgress(
   parties?: AdventurerParty[],
   currentWeek?: number,
   nextPrereqEligibleWeek?: number,
-  nextBossEligibleWeek?: number
+  nextBossEligibleWeek?: number,
+  preferredTrialRoute?: ScenarioRoute | null
 ): ChapterProgressState {
   const completedSet = new Set(completedKeys);
   const defeatedAttributeRoutes = getDefeatedAttributeRoutes(completedKeys);
@@ -2240,7 +2242,7 @@ export function getScenarioProgress(
     };
   }
 
-  // Town Lv.3+: Identify in-progress or highest eligible attribute trial (>= 250)
+  // Town Lv.3+: Identify in-progress or eligible attribute trials (>= threshold)
   const inProgressTrialRoute =
     ROUTE_ORDER.find(
       (r) =>
@@ -2251,13 +2253,20 @@ export function getScenarioProgress(
   const topSector = getRecommendedRouteFromDevelopment(development);
   const topSectorValue = development[topSector] ?? 0;
 
+  const eligibleTrialRoutes = ROUTE_ORDER.filter(
+    (r) =>
+      (development[r] ?? 0) >= ATTRIBUTE_TRIAL_THRESHOLD &&
+      !completedSet.has(ATTRIBUTE_CH3_BOSS_KEYS[r])
+  );
+
   let highestUndefeatedAttributeOffer: AttributeTrialOffer | null = null;
   const offerRoute =
     inProgressTrialRoute ??
-    (topSectorValue >= ATTRIBUTE_TRIAL_THRESHOLD &&
-    !completedSet.has(ATTRIBUTE_CH3_BOSS_KEYS[topSector])
-      ? topSector
-      : null);
+    (preferredTrialRoute && eligibleTrialRoutes.includes(preferredTrialRoute)
+      ? preferredTrialRoute
+      : eligibleTrialRoutes.includes(topSector)
+        ? topSector
+        : (eligibleTrialRoutes[0] ?? null));
 
   if (offerRoute) {
     const routeDef = SCENARIO_ROUTES[offerRoute];

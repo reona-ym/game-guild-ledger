@@ -24,8 +24,12 @@ import {
 } from '../data/balance';
 import {
   ATTRIBUTE_CH3_BOSS_KEYS,
+  ATTRIBUTE_CH3_PREREQ_KEYS,
+  ATTRIBUTE_TRIAL_THRESHOLD,
+  ATTRIBUTE_TRIAL_UNLOCK_TOWN_LEVEL,
   buildScenarioQuest,
   getScenarioProgress,
+  ROUTE_ORDER,
 } from '../data/scenarioData';
 import {
   buildExplorerRelicItem,
@@ -804,6 +808,31 @@ export function generateDailyQuestHand(
     (q) => q.difficulty < effectiveStandard
   );
 
+  let randomTrialRoute: ScenarioRoute | null = null;
+  if (
+    completedScenarioKeys &&
+    !scenarioRoute &&
+    townLevel >= ATTRIBUTE_TRIAL_UNLOCK_TOWN_LEVEL
+  ) {
+    const completedSet = new Set(completedScenarioKeys);
+    const hasInProgressTrial = ROUTE_ORDER.some(
+      (r) =>
+        completedSet.has(ATTRIBUTE_CH3_PREREQ_KEYS[r]) &&
+        !completedSet.has(ATTRIBUTE_CH3_BOSS_KEYS[r])
+    );
+    if (!hasInProgressTrial) {
+      const eligibleTrials = ROUTE_ORDER.filter(
+        (r) =>
+          (development[r] ?? 0) >= ATTRIBUTE_TRIAL_THRESHOLD &&
+          !completedSet.has(ATTRIBUTE_CH3_BOSS_KEYS[r])
+      );
+      if (eligibleTrials.length > 0) {
+        randomTrialRoute =
+          eligibleTrials[Math.floor(Math.random() * eligibleTrials.length)];
+      }
+    }
+  }
+
   const progress = completedScenarioKeys
     ? getScenarioProgress(
         completedScenarioKeys,
@@ -814,7 +843,8 @@ export function generateDailyQuestHand(
         activeParties,
         day,
         nextPrereqEligibleWeek,
-        nextBossEligibleWeek
+        nextBossEligibleWeek,
+        randomTrialRoute
       )
     : null;
   const expectedPrereq =
@@ -856,9 +886,18 @@ export function generateDailyQuestHand(
         (q) => q.isScenario && q.scenarioKey === expectedPrereq.scenarioKey
       )
   );
+  const isCh3EntryPrereq = Boolean(
+    expectedPrereq &&
+      !scenarioRoute &&
+      Object.values(ATTRIBUTE_CH3_PREREQ_KEYS).includes(
+        expectedPrereq.scenarioKey
+      )
+  );
   const drawnPrereq: Quest | null =
     expectedPrereq && !prereqAlreadyOnMission && !hasCarriedPrereq
-      ? buildScenarioQuest(expectedPrereq, day)
+      ? buildScenarioQuest(expectedPrereq, day, {
+          isPersistent: !isCh3EntryPrereq,
+        })
       : null;
 
   const handSize = getDailyHandSize(activeParties.length);
@@ -896,15 +935,18 @@ export function generateDailyQuestHand(
   let targetNewTroubles = 0;
   if (day >= 2 && slotsNeeded > 0 && keptTroublesCount < troubleCap) {
     if (keptTroublesCount === 0) {
-      targetNewTroubles = 1;
-      if (
-        troubleCap >= 2 &&
-        slotsNeeded >= 2 &&
-        Math.random() < Math.min(0.4, baseTroubleChance + 0.08)
-      ) {
-        targetNewTroubles = 2;
+      const firstTroubleChance = Math.min(0.6, 0.35 + baseTroubleChance * 0.8);
+      if (Math.random() < firstTroubleChance) {
+        targetNewTroubles = 1;
+        if (
+          troubleCap >= 2 &&
+          slotsNeeded >= 2 &&
+          Math.random() < Math.min(0.2, (baseTroubleChance + 0.08) * 0.5)
+        ) {
+          targetNewTroubles = 2;
+        }
       }
-    } else if (Math.random() < Math.min(0.35, baseTroubleChance)) {
+    } else if (Math.random() < Math.min(0.18, baseTroubleChance * 0.5)) {
       targetNewTroubles = 1;
     }
   }
@@ -1050,7 +1092,7 @@ export function generateDailyQuestHand(
     keptPatronCount < MAX_PATRON_ON_DESK &&
     selectedTemplates.length >= 2 &&
     activeParties.length > 0 &&
-    Math.random() < (hasActiveBoss ? 0.16 : 0.28)
+    Math.random() < (hasActiveBoss ? 0.08 : 0.14)
   ) {
     const candidateIdx = selectedTemplates.length - 1;
     patronTargetParty = pickDesignatedPartyForQuest(
@@ -3082,10 +3124,9 @@ export function resolveDayDispatches(
         const nextRewardProsperity = Math.round(q.rewardProsperity * 1.08);
         totalThreatDelta += threatAdded;
         threatNotes.push(`「${q.title}」放置悪化 +${threatAdded}%`);
-        if (currentTownLevel >= 3) {
-          totalReputationDelta -= 1;
-          reputationNotes.push(`「${q.title}」放置悪化 -1`);
-        }
+        const troubleRepLoss = 3 + Math.min(3, currentStay - 2);
+        totalReputationDelta -= troubleRepLoss;
+        reputationNotes.push(`「${q.title}」放置悪化 -${troubleRepLoss}`);
         developmentDeltas[sector] -= 2;
         escalatedQuests.push({
           title: q.title,
@@ -3193,6 +3234,26 @@ export function resolveDayDispatches(
     );
   }
 
+  if (injuredCount > 0) {
+    const injuryNeglectPenalty = Math.min(6, injuredCount * 2);
+    totalReputationDelta -= injuryNeglectPenalty;
+    reputationNotes.push(
+      `負傷部隊の治療見送り（${injuredCount}部隊） -${injuryNeglectPenalty}`
+    );
+  }
+
+  for (const fId of [
+    'merchants',
+    'lords',
+    'sanctuary',
+    'explorers',
+  ] as FactionId[]) {
+    if ((workingFactions[fId] ?? 50) < 30) {
+      totalReputationDelta -= 3;
+      reputationNotes.push(`${FACTION_META[fId].name}の不信による悪評 -3`);
+    }
+  }
+
   const securityDeductionGold =
     grossGoldEarned > 0 && threatStageAfter.goldDeductionRate > 0
       ? Math.round(grossGoldEarned * threatStageAfter.goldDeductionRate)
@@ -3201,6 +3262,51 @@ export function resolveDayDispatches(
     ((workingFactions.lords ?? 50) < 30 ? 20 : 0) +
     ((workingFactions.merchants ?? 50) < 30 ? 15 : 0);
   const securityUpkeepGold = threatStageAfter.dailyUpkeepGold + factionUpkeepPenalty;
+
+  let scandalEvent: DayReport['scandalEvent'] = null;
+  const hasMissionFailureOrWipeout = resolutions.some(
+    (r) => r.outcome === 'failure' || r.outcome === 'wiped_out'
+  );
+  if (
+    day >= 3 &&
+    (nextThreat >= 35 || hasMissionFailureOrWipeout || troubleIgnoredCount > 0)
+  ) {
+    const scandalChance =
+      nextThreat >= 50 || hasMissionFailureOrWipeout ? 0.3 : 0.18;
+    if (Math.random() < scandalChance) {
+      const SCANDAL_POOL = [
+        {
+          title: '依頼主からの損害賠償クレーム',
+          description:
+            '処理の遅れや任務失敗に対する不満が噴出し、ギルドの信用に傷がついた。',
+          reputationLoss: 10,
+        },
+        {
+          title: '酒場での悪評流布',
+          description:
+            '冒険者たちの間で「扱いが見合っていない」との噂が広まり、ギルドの評判が落ちた。',
+          reputationLoss: 8,
+        },
+        {
+          title: '冒険者連盟の監査指摘',
+          description:
+            '治安悪化への対応不備を連盟の監察官に問題視され、公式に警告を受けた。',
+          reputationLoss: 12,
+        },
+        {
+          title: '街の自警団からの苦情',
+          description:
+            '放置された厄介ごとや不穏な空気に対し、自警団からギルドの管理責任を問われた。',
+          reputationLoss: 9,
+        },
+      ];
+      const picked =
+        SCANDAL_POOL[Math.floor(Math.random() * SCANDAL_POOL.length)];
+      scandalEvent = picked;
+      totalReputationDelta -= picked.reputationLoss;
+      reputationNotes.push(`${picked.title} -${picked.reputationLoss}`);
+    }
+  }
 
   const nextReputation = Math.max(
     0,
@@ -3240,6 +3346,8 @@ export function resolveDayDispatches(
           partyLevel: party.level,
           requiredReputation: party.requiredReputation,
         });
+        totalReputationDelta -= 15;
+        reputationNotes.push(`評判不足による「${party.name}」の離脱 -15`);
         continue;
       }
     }
@@ -3257,15 +3365,17 @@ export function resolveDayDispatches(
         satisfaction: Math.round(sat),
         departureChancePct: Math.round(satDepartChance * 100),
       });
-      totalReputationDelta -= 4;
-      reputationNotes.push(`満足度低下による「${party.name}」の離脱 -4`);
+      const isShortTenure =
+        party.hiredDay !== undefined && day - party.hiredDay <= 4;
+      const satRepLoss = isShortTenure ? 50 : 40;
+      totalReputationDelta -= satRepLoss;
+      reputationNotes.push(
+        isShortTenure
+          ? `満足度低下による「${party.name}」の短期離脱 -${satRepLoss}`
+          : `満足度低下による「${party.name}」の離脱 -${satRepLoss}`
+      );
     }
   }
-
-  const adjustedNextReputation = Math.max(
-    0,
-    Math.min(100, currentReputation + totalReputationDelta)
-  );
 
   const updatedParties = survivingAfterMissions.filter(
     (p) => !reputationDepartedIds.has(p.id) && !satisfactionDepartedIds.has(p.id)
@@ -3311,6 +3421,17 @@ export function resolveDayDispatches(
       multiplier: raid.multiplier,
     });
   }
+
+  if (enemyRaidEvents.length > 0) {
+    const raidRepLoss = Math.min(15, 10 + (enemyRaidEvents.length - 1) * 3);
+    totalReputationDelta -= raidRepLoss;
+    reputationNotes.push(`敵襲による街被害の責任 -${raidRepLoss}`);
+  }
+
+  const adjustedNextReputation = Math.max(
+    0,
+    Math.min(100, currentReputation + totalReputationDelta)
+  );
 
   const nextProsperity = getTotalProsperity(nextDevelopment);
   const computedTownLevel = getTownLevelFromProsperity(nextProsperity);
@@ -3617,6 +3738,7 @@ export function resolveDayDispatches(
       reputationAfter: adjustedNextReputation,
       reputationDelta: adjustedNextReputation - currentReputation,
       reputationNotes,
+      scandalEvent,
       threatBefore: currentThreat,
       threatAfter: nextThreat,
       threatDelta: nextThreat - currentThreat,

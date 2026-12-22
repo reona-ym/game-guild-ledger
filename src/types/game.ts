@@ -198,6 +198,7 @@ export interface AdventurerParty {
   bondLevel: number; // 0..100
   satisfaction: number; // 0..100
   completedQuests: number;
+  hiredDay?: number;
   isHeroParty?: boolean;
   members: PartyMember[];
 }
@@ -395,6 +396,11 @@ export interface DayReport {
   reputationAfter: number;
   reputationDelta: number;
   reputationNotes: string[];
+  scandalEvent?: {
+    title: string;
+    description: string;
+    reputationLoss: number;
+  } | null;
   threatBefore: number;
   threatAfter: number;
   threatDelta: number;

@@ -54,6 +54,7 @@ import {
 } from './data/guildData';
 import { getDailyHandSize } from './data/balance';
 import {
+  ATTRIBUTE_CH3_PREREQ_KEYS,
   buildScenarioQuest,
   getRecommendedRouteFromDevelopment,
   getScenarioProgress,
@@ -536,6 +537,21 @@ export default function App() {
     [development]
   );
 
+  const activeDeskTrialRoute = useMemo<ScenarioRoute | null>(() => {
+    const scenarioQuests = [
+      ...deskQuests,
+      ...Object.values(partyAssignments).flat(),
+      ...parties.flatMap((p) => p.activeMission?.quests ?? []),
+    ];
+    for (const r of ROUTE_ORDER) {
+      const key = ATTRIBUTE_CH3_PREREQ_KEYS[r];
+      if (scenarioQuests.some((q) => q.scenarioKey === key)) {
+        return r;
+      }
+    }
+    return null;
+  }, [deskQuests, partyAssignments, parties]);
+
   const scenarioProgress = useMemo(
     () =>
       getScenarioProgress(
@@ -547,7 +563,8 @@ export default function App() {
         parties,
         day,
         nextPrereqEligibleWeek,
-        nextBossEligibleWeek
+        nextBossEligibleWeek,
+        activeDeskTrialRoute
       ),
     [
       completedScenarioKeys,
@@ -559,6 +576,7 @@ export default function App() {
       day,
       nextPrereqEligibleWeek,
       nextBossEligibleWeek,
+      activeDeskTrialRoute,
     ]
   );
 
@@ -1169,7 +1187,7 @@ export default function App() {
       setGold((g) => g - cost);
     }
 
-    setParties((prev) => [...prev, candidate.party]);
+    setParties((prev) => [...prev, { ...candidate.party, hiredDay: day }]);
     setScoutCandidates([]);
     setIsScoutOpen(false);
     setChronicle((prev) => [
@@ -1250,12 +1268,19 @@ export default function App() {
         ...prev,
       ]);
     } else {
+      const isShortDismiss =
+        target.hiredDay !== undefined && day - target.hiredDay <= 3;
       setGold((g) => g - severanceCost);
+      if (isShortDismiss) {
+        setReputation((r) => Math.max(0, r - 8));
+      }
       setChronicle((prev) => [
         {
           day,
-          message: `手切れ金 ${severanceCost}G を支払い、「${target.name}（Lv.${target.level}）」との契約を円満解消した。`,
-          kind: 'info',
+          message: isShortDismiss
+            ? `手切れ金 ${severanceCost}G を支払い、「${target.name}（Lv.${target.level}）」との契約を短期解除した（悪評により評判 -8）。`
+            : `手切れ金 ${severanceCost}G を支払い、「${target.name}（Lv.${target.level}）」との契約を円満解消した。`,
+          kind: isShortDismiss ? 'warning' : 'info',
         },
         ...prev,
       ]);
@@ -1727,22 +1752,25 @@ export default function App() {
 
     if (targetQuest.isTrouble) {
       const threatDrop = (targetQuest.boardDaysStayed ?? 1) >= 2 ? 8 : 5;
+      const hushRepPenalty = (targetQuest.boardDaysStayed ?? 1) >= 2 ? 5 : 3;
       setThreat((t) => Math.max(0, t - threatDrop));
+      setReputation((r) => Math.max(0, r - hushRepPenalty));
       setChronicle((prev) => [
         {
           day,
-          message: `資金 ${swapCost}G を上乗せし、厄介ごと「${targetQuest.title}」を他へまわした（脅威度 -${threatDrop}%）。`,
-          kind: 'info',
+          message: `資金 ${swapCost}G を上乗せし、厄介ごと「${targetQuest.title}」を他へまわした（脅威度 -${threatDrop}%／評判 -${hushRepPenalty}）。`,
+          kind: 'warning',
         },
         ...prev,
       ]);
       sound.playSuccess();
     } else if (targetQuest.designatedPartyId) {
+      setReputation((r) => Math.max(0, r - 4));
       setChronicle((prev) => [
         {
           day,
-          message: `キャンセル料 ${swapCost}G を支払い、「${targetQuest.designatedPartyName ?? '指定部隊'}」への指名依頼「${targetQuest.title}」を断った。`,
-          kind: 'info',
+          message: `キャンセル料 ${swapCost}G を支払い、「${targetQuest.designatedPartyName ?? '指定部隊'}」への指名依頼「${targetQuest.title}」を断った（評判 -4）。`,
+          kind: 'warning',
         },
         ...prev,
       ]);
@@ -1809,6 +1837,7 @@ export default function App() {
     }
 
     const hasScenarioInProgress =
+      deskQuests.some((q) => q.isScenario) ||
       Object.values(partyAssignments).flat().some((q) => q.isScenario) ||
       parties.some((p) => p.activeMission?.quests.some((q) => q.isScenario));
     if (!hasScenarioInProgress && !scenarioQuest?.isBoss) {
@@ -1821,7 +1850,8 @@ export default function App() {
         parties,
         day,
         nextPrereqEligibleWeek,
-        effectiveNextBossWeek
+        effectiveNextBossWeek,
+        activeDeskTrialRoute
       );
       const nextTemplate =
         !updatedProgress.waitingForTownLevel &&
@@ -1852,7 +1882,14 @@ export default function App() {
           (q) => q.scenarioKey === nextTemplate.scenarioKey
         );
         if (!alreadyInHand) {
-          const newPrereq = buildScenarioQuest(nextTemplate, day);
+          const isCh3Entry =
+            !scenarioRoute &&
+            Object.values(ATTRIBUTE_CH3_PREREQ_KEYS).includes(
+              nextTemplate.scenarioKey
+            );
+          const newPrereq = buildScenarioQuest(nextTemplate, day, {
+            isPersistent: !isCh3Entry,
+          });
           setDeskQuests((prev) => {
             const withoutOldScenario = prev.filter((q) => !q.isScenario);
             const next = [newPrereq, ...withoutOldScenario];
@@ -2143,14 +2180,21 @@ export default function App() {
     for (const d of report.reputationDepartures) {
       newLogs.push({
         day,
-        message: `${d.partyName}（Lv.${d.partyLevel}）がギルド評判不足（要求${d.requiredReputation}）のため街を去った。`,
+        message: `${d.partyName}（Lv.${d.partyLevel}）がギルド評判不足（要求${d.requiredReputation}）のため街を去った（評判-15）。`,
         kind: 'warning',
       });
     }
     for (const sd of report.satisfactionDepartures ?? []) {
       newLogs.push({
         day,
-        message: `${sd.partyName}（Lv.${sd.partyLevel}）が満足度低下（${sd.satisfaction}）のため街を去った（評判-4）。`,
+        message: `${sd.partyName}（Lv.${sd.partyLevel}）が満足度低下（${sd.satisfaction}）のため街を去った。`,
+        kind: 'warning',
+      });
+    }
+    if (report.scandalEvent) {
+      newLogs.push({
+        day,
+        message: `【不祥事】${report.scandalEvent.title}：${report.scandalEvent.description}（評判-${report.scandalEvent.reputationLoss}）`,
         kind: 'warning',
       });
     }

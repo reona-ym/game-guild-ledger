@@ -71,6 +71,7 @@ export function QuestSwapModal({
       ? (quest.cancelFee ?? 40)
       : 0;
   const troubleThreatDrop = (quest.boardDaysStayed ?? 1) >= 2 ? 8 : 5;
+  const troubleRepPenalty = (quest.boardDaysStayed ?? 1) >= 2 ? 5 : 3;
 
   const usingFreeVoucher = !isSpecialSwap && freeSwapBonus > 0;
   const baseCost = isSpecialSwap
@@ -90,7 +91,9 @@ export function QuestSwapModal({
           selectedCategory === quest.category
             ? ('same' as const)
             : ('other' as const),
-        discountLabel: isTrouble ? `脅威-${troubleThreatDrop}%` : '一律料金',
+        discountLabel: isTrouble
+          ? `脅威-${troubleThreatDrop}% / 評判-${troubleRepPenalty}`
+          : '一律料金 / 評判-4',
       }
     : usingFreeVoucher
       ? {
