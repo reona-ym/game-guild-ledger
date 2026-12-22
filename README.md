@@ -30,7 +30,6 @@ Cloudflare の Git 連携で `main` への push 時にビルド・配信する�
 - CI（`.github/workflows/ci.yml`）が green の devDependencies の patch / minor と dependencies の patch は自動マージ対象
 - dependencies の minor と major、および devDependencies の major は内容を確認してからマージする
 - major は Dashboard で承認してからマージする
-- 月次の確認項目は `docs/maintenance.md`
 
 ## GitHub の初回設定（手動）
 
