@@ -32,6 +32,7 @@ import {
   getFacilityUpgradeCost,
   getFactionAidCost,
   getFactionTierLabel,
+  isTavernUnlockedByFaction,
 } from '../../data/sevenAxesData';
 import type { ServiceFacilityId } from './FacilityServiceModal';
 import {
@@ -72,6 +73,7 @@ export interface FacilitiesListProps {
 const SERVICE_BUTTON_LABEL: Record<ServiceFacilityId, string> = {
   smithy: '武器・装飾を購入',
   armory: '防具を購入',
+  vestment: '聖衣・魔具を購入',
   training: '有料訓練へ',
   market: '資材を購入',
 };
@@ -120,9 +122,13 @@ export function FacilitiesList({
             linkedFactionStanding !== null
               ? getFactionTierLabel(linkedFactionStanding)
               : null;
+          const isTavernLocked =
+            id === 'tavern' && !isTavernUnlockedByFaction(factions);
+          const canUpgrade = canAfford && !isTavernLocked;
           const isService =
             id === 'smithy' ||
             id === 'armory' ||
+            id === 'vestment' ||
             id === 'training' ||
             id === 'market';
           const canUseService =
@@ -211,14 +217,25 @@ export function FacilitiesList({
                   <p className="text-[10px] text-[#cbb89e]">
                     次Lv.{lv + 1}：{meta.effectByLevel[lv + 1]}
                   </p>
+                  {isTavernLocked && (
+                    <p className="text-[10px] font-semibold text-rose-300">
+                      冒険者連盟の信用35（中立）以上で建設・効果発動
+                    </p>
+                  )}
                   <GameButton
                     size="sm"
-                    variant={canAfford ? 'primary' : 'secondary'}
-                    disabled={!canAfford}
+                    variant={canUpgrade ? 'primary' : 'secondary'}
+                    disabled={!canUpgrade}
                     onClick={() => onUpgradeFacility(id)}
                     className="w-full justify-between"
                   >
-                    <span>{lv === 0 ? '建設する' : `Lv.${lv + 1}へ拡張`}</span>
+                    <span>
+                      {isTavernLocked
+                        ? '連盟信用35で解放'
+                        : lv === 0
+                          ? '建設する'
+                          : `Lv.${lv + 1}へ拡張`}
+                    </span>
                     <span className="font-mono-tabular text-[10px]">
                       {cost.gold}G · 資材{cost.materials}
                     </span>
@@ -240,6 +257,7 @@ export function FacilitiesList({
 export interface DiplomacyListProps {
   gold: number;
   factions: FactionStanding;
+  facilities?: GuildFacilities;
   day?: number;
   factionFavorUsedWeek?: Partial<Record<FactionId, number>>;
   sanctuaryWardUsedWeek?: number;
@@ -250,6 +268,7 @@ export interface DiplomacyListProps {
 export function DiplomacyList({
   gold,
   factions,
+  facilities,
   day = 1,
   factionFavorUsedWeek = {},
   sanctuaryWardUsedWeek = 0,
@@ -340,37 +359,69 @@ export function DiplomacyList({
               )}
 
               <div className="mt-2 space-y-1.5 border-t border-[#2d231b] pt-1.5">
-                {onTriggerFactionFavor && (
+                {id === 'sanctuary' ? (
                   <div className="flex items-center justify-between gap-2">
                     <div className="min-w-0 text-[10px] leading-tight">
                       <p
                         className={`font-semibold ${
-                          isFriendly ? 'text-amber-200' : 'text-[#8e7d6a]'
+                          isFriendly && (facilities?.infirmary ?? 0) > 0
+                            ? 'text-emerald-300'
+                            : 'text-[#9e8c77]'
                         }`}
                       >
-                        週1支援：{favorMeta.title}
-                        {!isFriendly && '（友好60+解放）'}
+                        自動支援：{favorMeta.title}
                       </p>
-                      <p className="truncate text-[9px] text-[#9e8c77]">
+                      <p className="text-[9px] text-[#9e8c77]">
                         {isIntimate ? favorMeta.intimateDesc : favorMeta.friendlyDesc}
                       </p>
                     </div>
-                    <GameButton
-                      size="sm"
-                      variant={canTriggerFavor ? 'primary' : 'secondary'}
-                      disabled={!canTriggerFavor}
-                      onClick={() => onTriggerFactionFavor(id)}
-                      className="shrink-0"
+                    <span
+                      className={`shrink-0 rounded border px-2 py-1 text-[10px] font-semibold ${
+                        (facilities?.infirmary ?? 0) > 0 && isFriendly
+                          ? 'border-emerald-500/50 bg-emerald-950/40 text-emerald-200'
+                          : 'border-[#3a2e24] bg-[#16100c] text-[#9e8c77]'
+                      }`}
                     >
-                      <span>
-                        {favorUsedThisWeek
-                          ? '今週使用済'
-                          : isFriendly
-                            ? '要請 0G'
-                            : '未解放'}
-                      </span>
-                    </GameButton>
+                      {(facilities?.infirmary ?? 0) <= 0
+                        ? '救護室未建'
+                        : isFriendly
+                          ? '自動発動中'
+                          : '友好60+'}
+                    </span>
                   </div>
+                ) : (
+                  onTriggerFactionFavor && (
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0 text-[10px] leading-tight">
+                        <p
+                          className={`font-semibold ${
+                            isFriendly ? 'text-amber-200' : 'text-[#8e7d6a]'
+                          }`}
+                        >
+                          週1支援：{favorMeta.title}
+                          {!isFriendly && '（友好60+解放）'}
+                        </p>
+                        <p className="truncate text-[9px] text-[#9e8c77]">
+                          {isIntimate ? favorMeta.intimateDesc : favorMeta.friendlyDesc}
+                        </p>
+                      </div>
+                      <GameButton
+                        size="sm"
+                        variant={canTriggerFavor ? 'primary' : 'secondary'}
+                        disabled={!canTriggerFavor}
+                        onClick={() => onTriggerFactionFavor(id)}
+                        className="shrink-0"
+                      >
+                        <span>
+                          {favorUsedThisWeek
+                            ? '今週使用済'
+                            : isFriendly
+                              ? '要請 0G'
+                              : '未解放'}
+                        </span>
+                      </GameButton>
+                    </div>
+                  )
                 )}
 
                 <div className="flex items-center justify-between gap-2">
@@ -766,6 +817,7 @@ export function TownPanel({
           <DiplomacyList
             gold={gold}
             factions={factions}
+            facilities={facilities}
             day={day}
             factionFavorUsedWeek={factionFavorUsedWeek}
             sanctuaryWardUsedWeek={sanctuaryWardUsedWeek}

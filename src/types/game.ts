@@ -22,6 +22,7 @@ export type EquipmentSlot = ElementType;
 export type FacilityId =
   | 'smithy'
   | 'armory'
+  | 'vestment'
   | 'training'
   | 'market'
   | 'infirmary'

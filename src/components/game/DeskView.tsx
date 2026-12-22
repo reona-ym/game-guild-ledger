@@ -17,6 +17,7 @@ import {
   OVERWORK_FATIGUE_THRESHOLD,
   SURVEY_REGION_META,
   SURVEY_REGION_ORDER,
+  getExplorerSurveyRewardMultiplier,
   getReputationStandardDifficulty,
   getSurveyIntelBossBonusPct,
 } from '../../data/sevenAxesData';
@@ -486,9 +487,29 @@ export function DeskView({
                   待機部隊を派遣すると開拓資材と報酬金を持ち帰り、100%踏破でボス総力戦の弱点解析が進みます。
                 </p>
               </div>
-              <span className="font-mono-tabular text-xs font-bold text-amber-300">
-                現在のボス解析ボーナス +{totalIntelBonus}%
-              </span>
+              <div className="flex flex-wrap items-center gap-3 font-mono-tabular text-xs font-bold">
+                {(() => {
+                  const mult = getExplorerSurveyRewardMultiplier(
+                    Math.round(factions.explorers ?? 50)
+                  );
+                  return (
+                    <span
+                      className={
+                        mult >= 1.5
+                          ? 'text-emerald-300'
+                          : mult < 1
+                            ? 'text-rose-300'
+                            : 'text-[#cbb89e]'
+                      }
+                    >
+                      連盟報酬倍率 ×{mult.toFixed(mult % 1 === 0 ? 1 : 2)}
+                    </span>
+                  );
+                })()}
+                <span className="text-amber-300">
+                  ボス解析 +{totalIntelBonus}%
+                </span>
+              </div>
             </div>
 
             {bossAssaultCommitted && (

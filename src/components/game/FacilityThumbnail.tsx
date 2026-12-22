@@ -297,6 +297,39 @@ export function FacilityThumbnail({
             <rect x="12.5" y="39" width="3" height="8" fill="#57534e" />
           </>
         )}
+
+        {facilityId === 'vestment' && (
+          <>
+            <defs>
+              <linearGradient id={`${idPrefix}_bg`} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#16142b" />
+                <stop offset="65%" stopColor="#26204a" />
+                <stop offset="100%" stopColor="#131020" />
+              </linearGradient>
+              <radialGradient id={`${idPrefix}_glow`} cx="50%" cy="46%" r="48%">
+                <stop offset="0%" stopColor="#a78bfa" stopOpacity="0.58" />
+                <stop offset="55%" stopColor="#6366f1" stopOpacity="0.22" />
+                <stop offset="100%" stopColor="#1e1b4b" stopOpacity="0" />
+              </radialGradient>
+            </defs>
+            <rect width="64" height="64" fill={`url(#${idPrefix}_bg)`} />
+            <circle cx="32" cy="30" r="26" fill={`url(#${idPrefix}_glow)`} />
+            {/* Cathedral arch */}
+            <path d="M14 54V28a18 18 0 0 1 36 0v26" fill="none" stroke="#475569" strokeWidth="2.4" opacity="0.65" />
+            {/* Robe silhouette */}
+            <path d="M23 22l9-4 9 4 4 8-5 2-2-4-2 26H28l-2-26-2 4-5-2z" fill="#312e81" stroke="#c4b5fd" strokeWidth="1.2" strokeLinejoin="round" />
+            {/* Gold stole */}
+            <path d="M30 19h4l1 35h-6z" fill="#fbbf24" opacity="0.88" />
+            <circle cx="32" cy="24" r="2.2" fill="#fef3c7" />
+            {/* Staff leaning */}
+            <path d="M46 53L51 16" stroke="#b45309" strokeWidth="2.4" strokeLinecap="round" />
+            <circle cx="51" cy="14" r="4" fill="#38bdf8" stroke="#e0f2fe" strokeWidth="1.1" />
+            {/* Sparkles */}
+            <circle cx="16" cy="20" r="1.1" fill="#fde68a" opacity="0.85" />
+            <circle cx="43" cy="15" r="0.9" fill="#c4b5fd" opacity="0.9" />
+            <rect y="54" width="64" height="10" fill="#110e1c" />
+          </>
+        )}
       </svg>
       )}
     </div>

@@ -6,6 +6,8 @@ import {
   AdventurerParty,
 } from '../types/game';
 
+export type EquipmentStyle = 'martial' | 'caster';
+
 export interface EquipmentSlotMeta {
   slot: EquipmentSlot;
   attributeLabel: string;
@@ -60,6 +62,63 @@ export const EQUIPMENT_SLOT_META: Record<EquipmentSlot, EquipmentSlotMeta> = {
     shortLabel: '脚装備（闇）',
   },
 };
+
+export const CASTER_EQUIPMENT_SLOT_META: Record<EquipmentSlot, EquipmentSlotMeta> = {
+  fire: {
+    slot: 'fire',
+    attributeLabel: '火',
+    slotLabel: '杖・魔具',
+    shortLabel: '杖・魔具（火）',
+  },
+  earth: {
+    slot: 'earth',
+    attributeLabel: '土',
+    slotLabel: '法衣・ローブ',
+    shortLabel: '法衣・ローブ（土）',
+  },
+  water: {
+    slot: 'water',
+    attributeLabel: '水',
+    slotLabel: '術手・腕輪',
+    shortLabel: '術手・腕輪（水）',
+  },
+  wind: {
+    slot: 'wind',
+    attributeLabel: '風',
+    slotLabel: '履物',
+    shortLabel: '履物（風）',
+  },
+  light: {
+    slot: 'light',
+    attributeLabel: '光',
+    slotLabel: '聖印・護符',
+    shortLabel: '聖印・護符（光）',
+  },
+  dark: {
+    slot: 'dark',
+    attributeLabel: '闇',
+    slotLabel: '脚衣・袴',
+    shortLabel: '脚衣・袴（闇）',
+  },
+};
+
+export function getEquipmentStyleForRole(roleTitle?: string | null): EquipmentStyle {
+  if (!roleTitle) return 'martial';
+  if (/魔法剣/.test(roleTitle)) return 'martial';
+  if (/魔導|術師|術|治癒|聖職|僧|祓|導師|賢者|学者|精霊/.test(roleTitle)) {
+    return 'caster';
+  }
+  return 'martial';
+}
+
+export function getEquipmentSlotMeta(
+  slot: EquipmentSlot,
+  style: EquipmentStyle = 'martial'
+): EquipmentSlotMeta {
+  return style === 'caster'
+    ? CASTER_EQUIPMENT_SLOT_META[slot]
+    : EQUIPMENT_SLOT_META[slot];
+}
 
 export const QUEST_EQUIPMENT_DROP_CHANCE = 0.3;
 
@@ -119,6 +178,54 @@ const GUILD_SUPPLY_NAMES: Record<EquipmentSlot, [string, string, string, string,
   ],
 };
 
+const GUILD_SUPPLY_NAMES_CASTER: Record<
+  EquipmentSlot,
+  [string, string, string, string, string]
+> = {
+  fire: [
+    'ギルド制式・魔樫の杖',
+    '銅環の術杖',
+    '紅晶の導杖',
+    '獅紋の大魔杖',
+    '星鉄の賢者杖',
+  ],
+  earth: [
+    'ギルド制式・旅法衣',
+    '防魔の厚織ローブ',
+    '堅牢な結界法衣',
+    '城塞司祭の重法衣',
+    '星織の大賢者衣',
+  ],
+  water: [
+    'ギルド制式・布術手',
+    '青玉の導き腕輪',
+    '精妙な刻紋術手',
+    '銀波の魔導腕輪',
+    '賢者御用達の霊銀術手',
+  ],
+  wind: [
+    'ギルド制式・旅履',
+    '軽量風の法履',
+    '森渡りの羽履',
+    '銀翼の術師履',
+    '天翔ける風精の聖履',
+  ],
+  light: [
+    'ギルド制式・真鍮の聖印',
+    '清浄なる銀聖印',
+    '聖堂祝別のロザリオ',
+    '暁光の輝石聖印',
+    '王冠紋の大聖印',
+  ],
+  dark: [
+    'ギルド制式・法袴',
+    '夜色の隠れ脚衣',
+    '黒織の補強法袴',
+    '影縫いの結界袴',
+    '冥銀糸の密術袴',
+  ],
+};
+
 const QUEST_DROP_CATALOG: Record<
   EquipmentSlot,
   Record<1 | 2 | 3 | 4 | 5, { name: string; power: number }>
@@ -164,6 +271,54 @@ const QUEST_DROP_CATALOG: Record<
     3: { name: '夜霧の隠密脚甲', power: 48 },
     4: { name: '黒羽の影踏脚絆', power: 100 },
     5: { name: '深淵渡りの宵闇具足', power: 210 },
+  },
+};
+
+const QUEST_DROP_CATALOG_CASTER: Record<
+  EquipmentSlot,
+  Record<1 | 2 | 3 | 4 | 5, { name: string; power: number }>
+> = {
+  fire: {
+    1: { name: '煤払いの灰杖', power: 10 },
+    2: { name: '赤石の炎導杖', power: 22 },
+    3: { name: '砂蠍の焔宝杖', power: 48 },
+    4: { name: '紅蓮結晶の法杖', power: 100 },
+    5: { name: '星落ちの破邪聖杖', power: 210 },
+  },
+  earth: {
+    1: { name: '厚織の開拓法衣', power: 10 },
+    2: { name: '山苔染めの術衣', power: 22 },
+    3: { name: '岩霊紋の守法衣', power: 48 },
+    4: { name: '白銀糸の重聖衣', power: 100 },
+    5: { name: '不落結界の守護聖衣', power: 210 },
+  },
+  water: {
+    1: { name: '潮風の細工腕輪', power: 10 },
+    2: { name: '霧沼の防水術手', power: 22 },
+    3: { name: '古代迷宮の刻紋腕輪', power: 48 },
+    4: { name: '蒼氷結晶の術師腕輪', power: 100 },
+    5: { name: '世界樹露の叡智術手', power: 210 },
+  },
+  wind: {
+    1: { name: '峠越えの軽布履', power: 10 },
+    2: { name: '風見丘の巡礼履', power: 22 },
+    3: { name: '怪鳥羽根の跳躍履', power: 48 },
+    4: { name: '嵐切りの翼履', power: 100 },
+    5: { name: '雲海踏破の神風履', power: 210 },
+  },
+  light: {
+    1: { name: '祈りの白木聖印', power: 10 },
+    2: { name: '巡礼者の銀ロザリオ', power: 22 },
+    3: { name: '白聖堂の祝福聖印', power: 48 },
+    4: { name: '黎明の聖光首飾り', power: 100 },
+    5: { name: '天啓の審判聖印', power: 210 },
+  },
+  dark: {
+    1: { name: '裏路地の黒脚衣', power: 10 },
+    2: { name: '密偵用の静音法袴', power: 22 },
+    3: { name: '夜霧の結界脚衣', power: 48 },
+    4: { name: '黒羽の影踏法袴', power: 100 },
+    5: { name: '深淵渡りの宵闇袴', power: 210 },
   },
 };
 
@@ -245,6 +400,84 @@ const KEEPSAKE_POOL: Record<
   ],
 };
 
+const KEEPSAKE_POOL_CASTER: Record<
+  EquipmentSlot,
+  Array<{ name: string; flavor: string; power: number }>
+> = {
+  fire: [
+    {
+      name: '亡き師から継いだ樫杖',
+      flavor: '術と祈りの礎を教えてくれた師の形見。擦れた握り跡すら誇りで、手放せない。',
+      power: 13,
+    },
+    {
+      name: '母が彫った祈りの小杖',
+      flavor: '旅立ちの朝に託された小さな杖。思い出が宿るため更新できない。',
+      power: 12,
+    },
+  ],
+  earth: [
+    {
+      name: '故郷の修道院の古法衣',
+      flavor: '学び舎で長く袖を通した思い出の法衣。色褪せても大切な誓いが込められている。',
+      power: 13,
+    },
+    {
+      name: '妹が縫い直した星織衣',
+      flavor: '裏地に家族の刺繍が入った旅ローブ。どれほど上等な聖衣より大切にしている。',
+      power: 12,
+    },
+  ],
+  water: [
+    {
+      name: '初任務で揃えた布術手',
+      flavor: '初めての報酬で買った手馴染みの術手袋。思い出の品として身につけている。',
+      power: 12,
+    },
+    {
+      name: '恩人の名入り銀腕輪',
+      flavor: '命を救われた恩人から譲り受けた魔導腕輪。他の品には替えないと決めている。',
+      power: 14,
+    },
+  ],
+  wind: [
+    {
+      name: '相棒と色違いの布履',
+      flavor: '昔ともに旅をした相棒と揃えた履物。傷んだ紐を直しながら履き続けている。',
+      power: 12,
+    },
+    {
+      name: '母が編んだ風除け履',
+      flavor: 'どんな悪路でも無事に戻るよう願いが込められた布履。',
+      power: 13,
+    },
+  ],
+  light: [
+    {
+      name: '幼馴染と分け合った祈りの銀印',
+      flavor: '再会の約束を交わした小さな聖印。何より大切な宝物。',
+      power: 14,
+    },
+    {
+      name: '故郷の小さな教会の聖札',
+      flavor: '旅立つ日に村の皆が持たせてくれた護符。',
+      power: 12,
+    },
+  ],
+  dark: [
+    {
+      name: '古参司祭から継いだ黒法袴',
+      flavor: '解散した旧祈祷団の証として譲られた脚衣。誓いの品として更新しない。',
+      power: 13,
+    },
+    {
+      name: '恩師の仕立てた祈祷脚衣',
+      flavor: '静かに身を護れと贈られた特製の脚衣。思い入れが深く替えない。',
+      power: 12,
+    },
+  ],
+};
+
 const STARTER_ITEM_NAMES: Record<EquipmentSlot, string> = {
   fire: '使い込まれた鉄剣',
   earth: '継ぎ接ぎの革胴',
@@ -252,6 +485,15 @@ const STARTER_ITEM_NAMES: Record<EquipmentSlot, string> = {
   wind: '履き慣れた旅靴',
   light: '木彫りの無銘護符',
   dark: '簡素な革脚絆',
+};
+
+const STARTER_ITEM_NAMES_CASTER: Record<EquipmentSlot, string> = {
+  fire: '使い込まれた樫の杖',
+  earth: '継ぎ接ぎの布ローブ',
+  water: '粗布の術手袋',
+  wind: '履き慣れた布履',
+  light: '木彫りの祈祷護符',
+  dark: '簡素な布脚衣',
 };
 
 const MEMBER_FIRST_NAMES = [
@@ -296,19 +538,25 @@ export function getGuildSupplyCost(townLevel: number): number {
 
 export function buildGuildSupplyItem(
   slot: EquipmentSlot,
-  townLevel: number
+  townLevel: number,
+  style: EquipmentStyle = 'martial'
 ): EquipmentItem {
   const tier = Math.max(1, Math.min(5, Math.floor(townLevel))) as 1 | 2 | 3 | 4 | 5;
   const cfg = GUILD_SUPPLY_TIER_CONFIG[tier];
-  const name = GUILD_SUPPLY_NAMES[slot][tier - 1];
+  const table = style === 'caster' ? GUILD_SUPPLY_NAMES_CASTER : GUILD_SUPPLY_NAMES;
+  const slotMeta = getEquipmentSlotMeta(slot, style);
+  const name = table[slot][tier - 1];
   return {
-    id: `eq-guild-${slot}-t${tier}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+    id: `eq-guild-${style}-${slot}-t${tier}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
     name,
     slot,
     power: cfg.power,
     tier,
     source: 'guild',
-    flavor: `${cfg.tierLabel}としてギルドから支給された${EQUIPMENT_SLOT_META[slot].slotLabel}。`,
+    flavor:
+      style === 'caster'
+        ? `${cfg.tierLabel}として聖衣店から仕立てられた${slotMeta.slotLabel}。`
+        : `${cfg.tierLabel}としてギルドから支給された${slotMeta.slotLabel}。`,
   };
 }
 
@@ -320,58 +568,98 @@ export function getMerchantCustomOrderBonus(townLevel: number): number {
 
 export function buildMerchantCustomOrderItem(
   slot: EquipmentSlot,
-  townLevel: number
+  townLevel: number,
+  style: EquipmentStyle = 'martial'
 ): EquipmentItem {
   const tier = Math.max(1, Math.min(5, Math.floor(townLevel))) as 1 | 2 | 3 | 4 | 5;
   const cfg = GUILD_SUPPLY_TIER_CONFIG[tier];
   const bonus = getMerchantCustomOrderBonus(tier);
-  const baseName = GUILD_SUPPLY_NAMES[slot][tier - 1];
+  const table = style === 'caster' ? GUILD_SUPPLY_NAMES_CASTER : GUILD_SUPPLY_NAMES;
+  const slotMeta = getEquipmentSlotMeta(slot, style);
+  const baseName = table[slot][tier - 1];
   return {
-    id: `eq-custom-merchant-${slot}-t${tier}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+    id: `eq-custom-merchant-${style}-${slot}-t${tier}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
     name: `組合特注・${baseName}`,
     slot,
     power: cfg.power + bonus,
     tier,
     isCustomOrder: true,
     source: 'guild',
-    flavor: `商業組合との親密な人脈で仕立てられた特別注文の${EQUIPMENT_SLOT_META[slot].slotLabel}。同等級品より戦力+${bonus}。`,
+    flavor: `商業組合との親密な人脈で仕立てられた特別注文の${slotMeta.slotLabel}。同等級品より戦力+${bonus}。`,
   };
 }
+
+export function buildSanctuaryCustomOrderItem(
+  slot: EquipmentSlot,
+  townLevel: number
+): EquipmentItem {
+  const tier = Math.max(1, Math.min(5, Math.floor(townLevel))) as 1 | 2 | 3 | 4 | 5;
+  const cfg = GUILD_SUPPLY_TIER_CONFIG[tier];
+  const bonus = getMerchantCustomOrderBonus(tier);
+  const slotMeta = getEquipmentSlotMeta(slot, 'caster');
+  const baseName = GUILD_SUPPLY_NAMES_CASTER[slot][tier - 1];
+  return {
+    id: `eq-custom-sanctuary-${slot}-t${tier}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+    name: `聖堂特注・${baseName}`,
+    slot,
+    power: cfg.power + bonus,
+    tier,
+    isCustomOrder: true,
+    source: 'guild',
+    flavor: `聖堂魔術院との親密な人脈で祝福された特別注文の${slotMeta.slotLabel}。同等級品より戦力+${bonus}。`,
+  };
+}
+
+const EXPLORER_RELIC_NAMES: Record<EquipmentSlot, string> = {
+  fire: '連盟特注・古戦士の烈刃',
+  water: '連盟特注・星見の導籠手',
+  wind: '連盟特注・疾風踏破ブーツ',
+  earth: '連盟特注・岩壁守護の胸甲',
+  light: '連盟特注・開拓者の護符',
+  dark: '連盟特注・夜路の偵察脚絆',
+};
+
+const EXPLORER_RELIC_NAMES_CASTER: Record<EquipmentSlot, string> = {
+  fire: '連盟特注・古賢の導杖',
+  water: '連盟特注・星見の術腕輪',
+  wind: '連盟特注・疾風巡礼の履物',
+  earth: '連盟特注・岩護りの旅法衣',
+  light: '連盟特注・開拓者の聖印',
+  dark: '連盟特注・夜路の術脚衣',
+};
 
 export function buildExplorerRelicItem(
   slot: EquipmentSlot,
   tier: 1 | 2 | 3 | 4 | 5,
-  day: number
+  day: number,
+  style: EquipmentStyle = 'martial'
 ): EquipmentItem {
   const cfg = GUILD_SUPPLY_TIER_CONFIG[tier];
   const bonus = Math.max(7, Math.round(cfg.power * 0.2));
-  const relicNames: Record<EquipmentSlot, string> = {
-    fire: '連盟特注・古戦士の烈刃',
-    water: '連盟特注・星見の導籠手',
-    wind: '連盟特注・疾風踏破ブーツ',
-    earth: '連盟特注・岩壁守護の胸甲',
-    light: '連盟特注・開拓者の護符',
-    dark: '連盟特注・夜路の偵察脚絆',
-  };
+  const names = style === 'caster' ? EXPLORER_RELIC_NAMES_CASTER : EXPLORER_RELIC_NAMES;
+  const slotMeta = getEquipmentSlotMeta(slot, style);
   return {
     id: `eq-custom-exp-d${day}-${slot}-t${tier}-${Math.random().toString(36).slice(2, 6)}`,
-    name: relicNames[slot],
+    name: names[slot],
     slot,
     power: cfg.power + bonus,
     tier,
     isCustomOrder: true,
     source: 'quest',
-    flavor: `冒険者連盟の親密契約によりもたらされた遠征特注の${EQUIPMENT_SLOT_META[slot].slotLabel}（同等級品より戦力+${bonus}）。`,
+    flavor: `冒険者連盟の親密契約によりもたらされた遠征特注の${slotMeta.slotLabel}（同等級品より戦力+${bonus}）。`,
   };
 }
 
 export function buildQuestDropEquipment(
   category: ElementType,
   difficulty: 1 | 2 | 3 | 4 | 5,
-  day: number
+  day: number,
+  style: EquipmentStyle = 'martial'
 ): EquipmentItem {
   const slot: EquipmentSlot = category;
-  const entry = QUEST_DROP_CATALOG[slot][difficulty];
+  const catalog = style === 'caster' ? QUEST_DROP_CATALOG_CASTER : QUEST_DROP_CATALOG;
+  const entry = catalog[slot][difficulty];
+  const slotMeta = getEquipmentSlotMeta(slot, style);
   return {
     id: `eq-q-d${day}-${slot}-t${difficulty}-${Math.random().toString(36).slice(2, 6)}`,
     name: entry.name,
@@ -379,8 +667,36 @@ export function buildQuestDropEquipment(
     power: entry.power,
     tier: difficulty,
     source: 'quest',
-    flavor: `依頼報酬として持ち帰った${EQUIPMENT_SLOT_META[slot].slotLabel}。`,
+    flavor: `依頼報酬として持ち帰った${slotMeta.slotLabel}。`,
   };
+}
+
+export function localizeEquipmentForMember(
+  item: EquipmentItem,
+  member: Pick<PartyMember, 'roleTitle'>
+): EquipmentItem {
+  const style = getEquipmentStyleForRole(member.roleTitle);
+  if (style !== 'caster' || item.isKeepsake) return item;
+  const slotMeta = getEquipmentSlotMeta(item.slot, 'caster');
+  if (item.source === 'quest' && item.isCustomOrder && item.name.startsWith('連盟特注・')) {
+    const bonus = Math.max(
+      7,
+      Math.round(GUILD_SUPPLY_TIER_CONFIG[item.tier].power * 0.2)
+    );
+    return {
+      ...item,
+      name: EXPLORER_RELIC_NAMES_CASTER[item.slot],
+      flavor: `冒険者連盟の親密契約によりもたらされた遠征特注の${slotMeta.slotLabel}（同等級品より戦力+${bonus}）。`,
+    };
+  }
+  if (item.source === 'quest') {
+    return {
+      ...item,
+      name: QUEST_DROP_CATALOG_CASTER[item.slot][item.tier].name,
+      flavor: `依頼報酬として持ち帰った${slotMeta.slotLabel}。`,
+    };
+  }
+  return item;
 }
 
 export function canEquipItemOnMember(
@@ -446,11 +762,15 @@ export function createMembersForParty(
   return roles.map((roleTitle, idx) => {
     const preferredSlot = getPreferredSlotForRole(roleTitle, partyElement);
     const secondarySlot = EQUIPMENT_SLOT_ORDER[(EQUIPMENT_SLOT_ORDER.indexOf(preferredSlot) + 1) % EQUIPMENT_SLOT_ORDER.length];
+    const style = getEquipmentStyleForRole(roleTitle);
+    const starterTable = style === 'caster' ? STARTER_ITEM_NAMES_CASTER : STARTER_ITEM_NAMES;
+    const dropTable = style === 'caster' ? QUEST_DROP_CATALOG_CASTER : QUEST_DROP_CATALOG;
+    const keepsakeTable = style === 'caster' ? KEEPSAKE_POOL_CASTER : KEEPSAKE_POOL;
 
     const equipment: Partial<Record<EquipmentSlot, EquipmentItem>> = {
       [preferredSlot]: {
         id: `eq-init-${idx}-${preferredSlot}-${Math.random().toString(36).slice(2, 6)}`,
-        name: initialLevel >= 3 ? QUEST_DROP_CATALOG[preferredSlot][Math.min(3, tier) as 1 | 2 | 3].name : STARTER_ITEM_NAMES[preferredSlot],
+        name: initialLevel >= 3 ? dropTable[preferredSlot][Math.min(3, tier) as 1 | 2 | 3].name : starterTable[preferredSlot],
         slot: preferredSlot,
         power: starterPower,
         tier: Math.min(3, tier) as 1 | 2 | 3,
@@ -461,7 +781,7 @@ export function createMembersForParty(
     if (idx === 0 || initialLevel >= 2) {
       equipment[secondarySlot] = {
         id: `eq-init-${idx}-${secondarySlot}-${Math.random().toString(36).slice(2, 6)}`,
-        name: STARTER_ITEM_NAMES[secondarySlot],
+        name: starterTable[secondarySlot],
         slot: secondarySlot,
         power: Math.max(4, starterPower - 2),
         tier: 1,
@@ -474,7 +794,7 @@ export function createMembersForParty(
       keepsakeAssigned = true;
       const keepsakeSlot =
         EQUIPMENT_SLOT_ORDER[Math.floor(Math.random() * EQUIPMENT_SLOT_ORDER.length)];
-      const choices = KEEPSAKE_POOL[keepsakeSlot];
+      const choices = keepsakeTable[keepsakeSlot];
       const pick = choices[Math.floor(Math.random() * choices.length)];
       equipment[keepsakeSlot] = {
         id: `eq-keep-${idx}-${keepsakeSlot}-${Math.random().toString(36).slice(2, 6)}`,
@@ -681,6 +1001,7 @@ export function equipBestMemberUpgrade(
   memberName?: string;
   replacedItemName?: string;
   blockedByKeepsakeOnly?: boolean;
+  equippedItem?: EquipmentItem;
 } {
   const members = party.members ?? [];
   if (members.length === 0) return { equipped: false };
@@ -714,9 +1035,10 @@ export function equipBestMemberUpgrade(
   }
 
   const prev = bestMember.equipment[item.slot];
+  const localizedItem = localizeEquipmentForMember(item, bestMember);
   bestMember.equipment = {
     ...bestMember.equipment,
-    [item.slot]: item,
+    [item.slot]: localizedItem,
   };
 
   return {
@@ -724,5 +1046,6 @@ export function equipBestMemberUpgrade(
     memberId: bestMember.id,
     memberName: bestMember.name,
     replacedItemName: prev?.name,
+    equippedItem: localizedItem,
   };
 }

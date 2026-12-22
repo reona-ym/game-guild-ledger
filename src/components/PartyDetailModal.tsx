@@ -12,9 +12,10 @@ import {
   X,
 } from 'lucide-react';
 import {
-  EQUIPMENT_SLOT_META,
   EQUIPMENT_SLOT_ORDER,
   MAX_MEMBER_NAME_LENGTH,
+  getEquipmentSlotMeta,
+  getEquipmentStyleForRole,
   getMemberCombatPower,
   getMemberGearPower,
   getPartyEquipmentBonus,
@@ -524,7 +525,7 @@ export function PartyDetailModal({
               装備の購入・更新は「施設」タブから行います
             </p>
             <p className="text-[11px] text-[#9e8c77]">
-              装備は「施設」タブの鍛冶工房・板金工房で購入できます。
+              装備は「施設」タブの鍛冶工房・板金工房（商業組合）と聖衣店（聖堂魔術院）で購入できます。
             </p>
           </div>
           {onOpenFacilities && (
@@ -676,7 +677,10 @@ export function PartyDetailModal({
 
                     <div className="space-y-1.5">
                       {EQUIPMENT_SLOT_ORDER.map((slot) => {
-                        const slotMeta = EQUIPMENT_SLOT_META[slot];
+                        const slotMeta = getEquipmentSlotMeta(
+                          slot,
+                          getEquipmentStyleForRole(member.roleTitle)
+                        );
                         const item = member.equipment[slot];
                         const isKeepsake = Boolean(item?.isKeepsake);
 

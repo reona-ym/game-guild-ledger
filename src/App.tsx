@@ -65,8 +65,9 @@ import {
 import {
   buildGuildSupplyItem,
   buildMerchantCustomOrderItem,
+  buildSanctuaryCustomOrderItem,
   canEquipItemOnMember,
-  EQUIPMENT_SLOT_META,
+  getEquipmentSlotMeta,
   getGuildSupplyCost,
 } from './data/equipmentData';
 import {
@@ -88,6 +89,7 @@ import {
   INITIAL_FACTION_STANDING,
   INITIAL_GUILD_FACILITIES,
   INITIAL_MATERIALS,
+  isTavernUnlockedByFaction,
   SURVEY_REGION_META,
 } from './data/sevenAxesData';
 import {
@@ -1315,6 +1317,9 @@ export default function App() {
     const curLv = facilities[facilityId] ?? 0;
     const cost = getFacilityUpgradeCost(facilityId, curLv);
     if (!cost || gold < cost.gold || materials < cost.materials) return;
+    if (facilityId === 'tavern' && !isTavernUnlockedByFaction(factions)) {
+      return;
+    }
     const nextLv = curLv + 1;
     setGold((g) => g - cost.gold);
     setMaterials((m) => m - cost.materials);
@@ -1362,6 +1367,7 @@ export default function App() {
   }
 
   function triggerFactionFavor(factionId: FactionId) {
+    if (factionId === 'sanctuary') return;
     const standing = Math.round(factions[factionId] ?? 50);
     if (standing < 60) return;
     if (factionFavorUsedWeek[factionId] === day) return;
@@ -1394,49 +1400,6 @@ export default function App() {
         )
       );
       detailNote = `脅威度 -${threatDrop}% ＆ 待機部隊の士気 +8`;
-    } else if (factionId === 'sanctuary') {
-      if (isIntimate) {
-        setParties((prev) =>
-          prev.map((p) => {
-            if (p.condition === 'on_mission') return p;
-            const nextRec = Math.max(0, p.recoveryDays - 1);
-            return {
-              ...p,
-              recoveryDays: nextRec,
-              condition: p.condition === 'injured' && nextRec === 0 ? 'ready' : p.condition,
-              fatigue: Math.max(0, (p.fatigue ?? 0) - 30),
-              satisfaction: Math.min(100, (p.satisfaction ?? 70) + 5),
-            };
-          })
-        );
-        detailNote = '全待機部隊の療養-1週・疲労-30%・満足度+5';
-      } else {
-        const injuredSorted = parties
-          .filter((p) => p.condition === 'injured')
-          .sort((a, b) => b.recoveryDays - a.recoveryDays);
-        const fallbackSorted = parties
-          .filter((p) => p.condition !== 'on_mission')
-          .sort((a, b) => (b.fatigue ?? 0) - (a.fatigue ?? 0));
-        const target = injuredSorted[0] ?? fallbackSorted[0];
-        if (target) {
-          setParties((prev) =>
-            prev.map((p) => {
-              if (p.id !== target.id) return p;
-              const nextRec = Math.max(0, p.recoveryDays - 1);
-              return {
-                ...p,
-                recoveryDays: nextRec,
-                condition:
-                  p.condition === 'injured' && nextRec === 0 ? 'ready' : p.condition,
-                fatigue: Math.max(0, (p.fatigue ?? 0) - 25),
-              };
-            })
-          );
-          detailNote = `${target.name}の療養-1週・疲労-25%`;
-        } else {
-          detailNote = '対象部隊が不在のため祈祷の恩恵のみ記録';
-        }
-      }
     } else if (factionId === 'explorers') {
       const swapGain = isIntimate ? 2 : 1;
       const surveyGain = isIntimate ? 35 : 20;
@@ -1503,7 +1466,7 @@ export default function App() {
   }
 
   function buyFacilityEquipment(
-    facilityId: 'smithy' | 'armory',
+    facilityId: 'smithy' | 'armory' | 'vestment',
     partyId: string,
     memberId: string,
     slot: EquipmentSlot,
@@ -1519,7 +1482,11 @@ export default function App() {
     if (!policy.unlocked || !policy.slots.includes(slot) || tier > policy.maxTier) {
       return;
     }
-    if (isCustomOrder && (factions.merchants ?? 50) < 75) {
+    const isVestment = facilityId === 'vestment';
+    const customFactionStanding = isVestment
+      ? (factions.sanctuary ?? 50)
+      : (factions.merchants ?? 50);
+    if (isCustomOrder && customFactionStanding < 75) {
       return;
     }
     const party = parties.find((p) => p.id === partyId);
@@ -1530,20 +1497,24 @@ export default function App() {
       ? Math.round(getGuildSupplyCost(tier) * 1.25)
       : getGuildSupplyCost(tier);
     const discounted = baseCost * (1 - policy.discountRate);
+    const applyMerchantTicket = !isVestment && merchantDiscountTicket;
     const cost = Math.max(
       10,
-      Math.round(merchantDiscountTicket ? discounted * 0.85 : discounted)
+      Math.round(applyMerchantTicket ? discounted * 0.85 : discounted)
     );
     if (gold < cost) return;
-    const newItem = isCustomOrder
-      ? buildMerchantCustomOrderItem(slot, tier)
-      : buildGuildSupplyItem(slot, tier);
+    const newItem = isVestment
+      ? isCustomOrder
+        ? buildSanctuaryCustomOrderItem(slot, tier)
+        : buildGuildSupplyItem(slot, tier, 'caster')
+      : isCustomOrder
+        ? buildMerchantCustomOrderItem(slot, tier, 'martial')
+        : buildGuildSupplyItem(slot, tier, 'martial');
     const check = canEquipItemOnMember(member, newItem);
     if (!check.canEquip) return;
 
-    const usedTicket = merchantDiscountTicket;
     setGold((g) => g - cost);
-    if (usedTicket) setMerchantDiscountTicket(false);
+    if (applyMerchantTicket) setMerchantDiscountTicket(false);
     setParties((prev) =>
       prev.map((p) => {
         if (p.id !== partyId) return p;
@@ -1563,13 +1534,13 @@ export default function App() {
         };
       })
     );
-    const slotMeta = EQUIPMENT_SLOT_META[slot];
+    const slotMeta = getEquipmentSlotMeta(slot, isVestment ? 'caster' : 'martial');
     const shopName = FACILITY_META[facilityId].name;
     setChronicle((prev) =>
       [
         {
           day,
-          message: `【${shopName}${isCustomOrder ? '・特注' : ''}】${party.name}の${member.name}に${slotMeta.slotLabel}「${newItem.name}（戦力+${newItem.power}）」を購入・支給した（-${cost}G${usedTicket ? '・割引券適用' : ''} / 満足度+8）。`,
+          message: `【${shopName}${isCustomOrder ? '・特注' : ''}】${party.name}の${member.name}に${slotMeta.slotLabel}「${newItem.name}（戦力+${newItem.power}）」を購入・支給した（-${cost}G${applyMerchantTicket ? '・割引券適用' : ''} / 満足度+8）。`,
           kind: 'growth' as const,
         },
         ...prev,
@@ -2198,6 +2169,15 @@ export default function App() {
         message: note.startsWith('【聖堂の加護】') ? note : `【聖堂の加護】${note}`,
         kind: 'growth',
       });
+    }
+    for (const line of report.facilitySummaryLines ?? []) {
+      if (line.startsWith('【聖堂の祈祷・自動】')) {
+        newLogs.push({
+          day,
+          message: line,
+          kind: 'growth',
+        });
+      }
     }
     if (report.bossAssault) {
       const ba = report.bossAssault;
@@ -3512,6 +3492,7 @@ export default function App() {
           <DiplomacyList
             gold={gold}
             factions={factions}
+            facilities={facilities}
             day={day}
             factionFavorUsedWeek={factionFavorUsedWeek}
             sanctuaryWardUsedWeek={sanctuaryWardUsedWeek}
@@ -3521,7 +3502,7 @@ export default function App() {
         )}
       </SheetFrame>
 
-      {/* INTERACTIVE FACILITY SERVICE MODAL (smithy/armory/training/market) */}
+      {/* INTERACTIVE FACILITY SERVICE MODAL (smithy/armory/vestment/training/market) */}
       <FacilityServiceModal
         facilityId={activeServiceFacility}
         townLevel={townLevel}

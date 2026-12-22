@@ -21,6 +21,7 @@ export const OVERWORK_FATIGUE_THRESHOLD = 80;
 export const INITIAL_GUILD_FACILITIES: GuildFacilities = {
   smithy: 0,
   armory: 0,
+  vestment: 0,
   training: 0,
   market: 0,
   infirmary: 0,
@@ -47,6 +48,7 @@ export interface FacilityMeta {
 export const FACILITY_ORDER: FacilityId[] = [
   'smithy',
   'armory',
+  'vestment',
   'training',
   'market',
   'infirmary',
@@ -80,6 +82,22 @@ export const FACILITY_META: Record<FacilityId, FacilityMeta> = {
       '防具の購入解放 / 整備支援',
       '防具購入割引 +6%',
       '防具購入割引 +12%',
+    ],
+    upgradeCosts: [
+      { gold: 140, materials: 8 },
+      { gold: 320, materials: 18 },
+      { gold: 650, materials: 34 },
+    ],
+  },
+  vestment: {
+    id: 'vestment',
+    name: '聖衣店',
+    shortDesc: '魔法・聖職系装備（杖・ローブ等全6部位）の購入（聖堂魔術院と連動）',
+    effectByLevel: [
+      '未建設（購入機能ロック）',
+      '聖衣・魔具の購入解放',
+      '購入割引 +6%',
+      '購入割引 +12%',
     ],
     upgradeCosts: [
       { gold: 140, materials: 8 },
@@ -122,12 +140,12 @@ export const FACILITY_META: Record<FacilityId, FacilityMeta> = {
   infirmary: {
     id: 'infirmary',
     name: '救護室',
-    shortDesc: '治療費の軽減・休養回復強化（聖堂魔術院と連動）',
+    shortDesc: '治療費の軽減・休養回復強化・聖堂の祈祷を自動発動',
     effectByLevel: [
-      '未建設（効果なし）',
-      '治療費 -15% / 休養回復 +15 / 士気 +4',
-      '治療費 -30% / 休養回復 +30 / 士気 +8',
-      '治療費 -45% / 休養回復 +45 / 負傷自然回復+1週',
+      '未建設（効果なし・祈祷停止）',
+      '治療費 -15% / 休養回復 +15 / 士気 +4 / 祈祷自動化',
+      '治療費 -30% / 休養回復 +30 / 士気 +8 / 祈祷自動化',
+      '治療費 -45% / 休養回復 +45 / 負傷自然回復+1週 / 祈祷自動化',
     ],
     upgradeCosts: [
       { gold: 120, materials: 7 },
@@ -138,7 +156,7 @@ export const FACILITY_META: Record<FacilityId, FacilityMeta> = {
   tavern: {
     id: 'tavern',
     name: '酒場',
-    shortDesc: '派遣・開拓による疲労上昇の軽減',
+    shortDesc: '派遣・開拓による疲労上昇の軽減（冒険者連盟の信用35+）',
     effectByLevel: [
       '未建設（効果なし）',
       '疲労上昇 -15%',
@@ -171,12 +189,22 @@ export const FACILITY_META: Record<FacilityId, FacilityMeta> = {
 
 export const SMITHY_SLOTS: EquipmentSlot[] = ['fire', 'light'];
 export const ARMORY_SLOTS: EquipmentSlot[] = ['earth', 'water', 'dark', 'wind'];
+export const VESTMENT_SLOTS: EquipmentSlot[] = [
+  'fire',
+  'earth',
+  'water',
+  'wind',
+  'light',
+  'dark',
+];
 
 export const FACILITY_FACTION_LINK: Partial<Record<FacilityId, FactionId>> = {
   smithy: 'merchants',
   armory: 'merchants',
+  vestment: 'sanctuary',
   training: 'lords',
   market: 'explorers',
+  tavern: 'explorers',
   infirmary: 'sanctuary',
 };
 
@@ -195,20 +223,29 @@ export interface EquipmentShopPolicy {
   maxTier: 1 | 2 | 3 | 4 | 5;
   discountRate: number;
   factionRank: FactionRank;
+  factionId: 'merchants' | 'sanctuary';
   standing: number;
   slots: EquipmentSlot[];
 }
 
 export function getEquipmentShopPolicy(
-  facilityId: 'smithy' | 'armory',
+  facilityId: 'smithy' | 'armory' | 'vestment',
   facilities: GuildFacilities,
   factions: FactionStanding,
   townLevel: number
 ): EquipmentShopPolicy {
   const lv = Math.max(0, facilities[facilityId] ?? 0);
-  const standing = Math.round(factions.merchants ?? 50);
+  const factionId: 'merchants' | 'sanctuary' =
+    facilityId === 'vestment' ? 'sanctuary' : 'merchants';
+  const factionName = factionId === 'sanctuary' ? '聖堂魔術院' : '商業組合';
+  const standing = Math.round(factions[factionId] ?? 50);
   const factionRank = getFactionRank(standing);
-  const slots = facilityId === 'smithy' ? SMITHY_SLOTS : ARMORY_SLOTS;
+  const slots =
+    facilityId === 'smithy'
+      ? SMITHY_SLOTS
+      : facilityId === 'armory'
+        ? ARMORY_SLOTS
+        : VESTMENT_SLOTS;
 
   if (lv <= 0) {
     return {
@@ -217,6 +254,7 @@ export function getEquipmentShopPolicy(
       maxTier: 1,
       discountRate: 0,
       factionRank,
+      factionId,
       standing,
       slots,
     };
@@ -224,10 +262,11 @@ export function getEquipmentShopPolicy(
   if (factionRank === 'hostile') {
     return {
       unlocked: false,
-      lockedReason: '商業組合の信用35（中立）以上で解放',
+      lockedReason: `${factionName}の信用35（中立）以上で解放`,
       maxTier: 1,
       discountRate: 0,
       factionRank,
+      factionId,
       standing,
       slots,
     };
@@ -246,6 +285,7 @@ export function getEquipmentShopPolicy(
     maxTier,
     discountRate: Math.min(0.4, rankDiscount + facilityDiscount),
     factionRank,
+    factionId,
     standing,
     slots,
   };
@@ -436,9 +476,29 @@ export function getMarketPolicy(
   };
 }
 
+export function getExplorerSurveyRewardMultiplier(standing: number): number {
+  if (standing >= 75) return 2;
+  if (standing >= 60) return 1.5;
+  if (standing >= 35) return 1;
+  return 0.85;
+}
+
+export function getExplorerSurveyProgressMultiplier(standing: number): number {
+  if (standing >= 75) return 1.35;
+  if (standing >= 60) return 1.25;
+  return 1;
+}
+
+export function isTavernUnlockedByFaction(factions?: FactionStanding | null): boolean {
+  if (!factions) return true;
+  return Math.round(factions.explorers ?? 50) >= 35;
+}
+
 export function getTavernFatigueMultiplier(
-  facilities?: GuildFacilities | null
+  facilities?: GuildFacilities | null,
+  factions?: FactionStanding | null
 ): number {
+  if (!isTavernUnlockedByFaction(factions)) return 1;
   const lv = Math.max(0, facilities?.tavern ?? 0);
   return Math.max(0.55, Number((1 - lv * 0.15).toFixed(2)));
 }
@@ -552,8 +612,8 @@ export const FACTION_META: Record<FactionId, FactionMeta> = {
     rivalId: 'explorers',
     primaryElements: ['light', 'dark'],
     perkSummary:
-      '治療割引・負傷軽減 · 友好で週1「聖堂の祈祷」 · 親密で週1「聖堂の加護」＆浄化依頼',
-    lowPenaltySummary: '信用30未満: 疲労蓄積+3・治療費割増',
+      '聖衣店解放・治療割引 · 友好+救護室で毎週末「聖堂の祈祷」自動発動 · 親密で聖堂特注＆週1「聖堂の加護」',
+    lowPenaltySummary: '信用35未満: 聖衣店ロック · 信用30未満: 疲労蓄積+3・治療費割増',
   },
   explorers: {
     id: 'explorers',
@@ -561,8 +621,8 @@ export const FACTION_META: Record<FactionId, FactionMeta> = {
     rivalId: 'sanctuary',
     primaryElements: ['wind', 'fire'],
     perkSummary:
-      '市場解放・EXP+12% · 友好で週1「情報網展開」 · 親密で特注遠征具＆帰還資材+2・ボス+6%',
-    lowPenaltySummary: '信用35未満: 取得品市場ロック · EXP-10%',
+      '市場・酒場解放・EXP+12% · 開拓報酬×1.5(友好)/×2.0(親密) · 友好で週1「情報網展開」 · 親密で特注具＆ボス+6%',
+    lowPenaltySummary: '信用35未満: 取得品市場・酒場ロック・開拓報酬×0.85 · 信用30未満: EXP-10%',
   },
 };
 
@@ -587,16 +647,16 @@ export const FACTION_FAVOR_META: Record<FactionId, FactionFavorMeta> = {
     intimateBadge: '防壁軽減20% · 特別討伐解放',
   },
   sanctuary: {
-    title: '聖堂の祈祷',
-    friendlyDesc: '負傷1組の療養-1週・疲労-25%',
-    intimateDesc: '全部隊の療養-1週・疲労-30%・満足+5',
-    intimateBadge: '聖堂の加護（週1全滅/紛失回避）',
+    title: '聖堂の祈祷（救護室で自動）',
+    friendlyDesc: '毎週末：負傷1組(不在時最大疲労)の療養-1週・疲労-25%',
+    intimateDesc: '毎週末：全待機/負傷部隊の療養-1週・疲労-30%・満足+5',
+    intimateBadge: '聖衣店特注(+25%) · 聖堂の加護（週1全滅/紛失回避）',
   },
   explorers: {
     title: '情報網展開',
     friendlyDesc: '無料差し替え+1回 ＆ 開拓進捗+20%',
     intimateDesc: '無料差し替え+2回 ＆ 開拓進捗+35%',
-    intimateBadge: '帰還資材+2 · ボス情報+6% · 特注具',
+    intimateBadge: '開拓報酬×2.0 · ボス情報+6% · 特注具',
   },
 };
 

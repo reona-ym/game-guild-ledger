@@ -58,6 +58,8 @@ import {
   SURVEY_REGION_META,
   applyDiminishingBondGain,
   estimateMissionSatisfactionDelta,
+  getExplorerSurveyProgressMultiplier,
+  getExplorerSurveyRewardMultiplier,
   getIdleFatigueRecovery,
   getMissionSatisfactionReason,
   getOtherFactionIds,
@@ -68,6 +70,7 @@ import {
   getSatisfactionDepartureChance,
   getSurveyIntelBossBonusPct,
   getTavernFatigueMultiplier,
+  isTavernUnlockedByFaction,
   mitigateDissatisfaction,
 } from '../data/sevenAxesData';
 import {
@@ -1374,7 +1377,10 @@ export function evaluateSynthesizedQuests(
   const condMods = getPartyConditionModifiers(party);
   const longSynthExtraInjuryDays =
     (isLongSynthesis ? 1 : 0) + condMods.extraInjuryDays;
-  const tavernMult = getTavernFatigueMultiplier(options?.facilities);
+  const tavernMult = getTavernFatigueMultiplier(
+    options?.facilities,
+    options?.factions
+  );
   const estimatedFatigueGain = Math.round(
     quests.reduce((sum, q) => sum + getQuestFatigueCost(q), 0) * tavernMult
   );
@@ -2118,7 +2124,9 @@ function resolveSurveyForParty(
     0.75,
     Math.min(1.6, 1 + (party.level - meta.recommendedLevel) * 0.12)
   );
-  const explorersFactor = (factions.explorers ?? 50) >= 60 ? 1.25 : 1;
+  const explorersStanding = Math.round(factions.explorers ?? 50);
+  const explorersFactor = getExplorerSurveyProgressMultiplier(explorersStanding);
+  const explorerRewardMult = getExplorerSurveyRewardMultiplier(explorersStanding);
   const condMods = getPartyConditionModifiers(party);
 
   const progressGain = Math.max(
@@ -2136,17 +2144,17 @@ function resolveSurveyForParty(
   const milestoneCompleted = rawAfter >= 100;
   const progressAfter = milestoneCompleted ? 100 : rawAfter;
 
-  const isExplorerIntimate = (factions.explorers ?? 50) >= 75;
-  const materialsEarned =
+  const isExplorerIntimate = explorersStanding >= 75;
+  const baseMaterials =
     Math.max(
       2,
       Math.round(meta.baseMaterialsYield * (matched ? 1.3 : 1) * levelFactor)
-    ) +
-    (milestoneCompleted ? 4 : 0) +
-    (isExplorerIntimate ? 2 : 0);
-  const goldEarned =
+    ) + (milestoneCompleted ? 4 : 0);
+  const materialsEarned = Math.max(1, Math.round(baseMaterials * explorerRewardMult));
+  const baseGold =
     Math.max(15, Math.round(meta.baseGoldYield * (matched ? 1.2 : 1))) +
     (milestoneCompleted ? 40 : 0);
+  const goldEarned = Math.max(10, Math.round(baseGold * explorerRewardMult));
   const expEarned = Math.round(
     (24 + meta.recommendedLevel * 12) * condMods.expMultiplier
   );
@@ -2165,7 +2173,9 @@ function resolveSurveyForParty(
   if (party.level >= maxPartyLevel) {
     party.exp = party.nextExp;
   }
-  const surveyFatigueGain = Math.round(14 * getTavernFatigueMultiplier(facilities));
+  const surveyFatigueGain = Math.round(
+    14 * getTavernFatigueMultiplier(facilities, factions)
+  );
   party.fatigue = Math.min(100, (party.fatigue ?? 0) + surveyFatigueGain);
   party.morale = Math.min(100, (party.morale ?? 65) + 3);
   party.bondLevel = applyDiminishingBondGain(party.bondLevel ?? 15, 1).nextBond;
@@ -2185,7 +2195,7 @@ function resolveSurveyForParty(
     const equipResult = equipBestMemberUpgrade(party, item);
     equipmentGained = {
       questTitle: `${meta.name} 開拓調査`,
-      item,
+      item: equipResult.equippedItem ?? item,
       equipped: equipResult.equipped,
       partyId: party.id,
       partyName: party.name,
@@ -2781,7 +2791,8 @@ export function resolveDayDispatches(
         party.completedQuests += 1;
         party.fatigue = Math.min(
           100,
-          (party.fatigue ?? 0) + Math.round(28 * getTavernFatigueMultiplier(facilities))
+          (party.fatigue ?? 0) +
+          Math.round(28 * getTavernFatigueMultiplier(facilities, workingFactions))
         );
         party.morale = Math.min(100, (party.morale ?? 65) + 12);
         party.bondLevel = applyDiminishingBondGain(
@@ -2878,7 +2889,8 @@ export function resolveDayDispatches(
         party.exp += expEarned;
         party.fatigue = Math.min(
           100,
-          (party.fatigue ?? 0) + Math.round(26 * getTavernFatigueMultiplier(facilities))
+          (party.fatigue ?? 0) +
+          Math.round(26 * getTavernFatigueMultiplier(facilities, workingFactions))
         );
         party.morale = Math.max(0, (party.morale ?? 65) - 10);
         party.bondLevel = applyDiminishingBondGain(
@@ -3459,10 +3471,66 @@ export function resolveDayDispatches(
       `鍛冶工房Lv.${facilities.smithy}: 余剰装備の解体で開拓資材 +${smithySalvageMaterials}`
     );
   }
-  if ((facilities.tavern ?? 0) > 0 && (resolutions.length > 0 || surveyResolutions.length > 0 || bossAssaultReport)) {
-    facilitySummaryLines.push(
-      `酒場Lv.${facilities.tavern}: 派遣・開拓による疲労上昇を -${facilities.tavern * 15}% 軽減`
-    );
+  // 聖堂魔術院（友好60+ / 親密75+）＋救護室Lv.1+ で「聖堂の祈祷」を毎週末自動発動（対立勢力の信用低下なし）
+  const sanctuaryTrustEnd = Math.round(workingFactions.sanctuary ?? 50);
+  if (facilities.infirmary > 0 && sanctuaryTrustEnd >= 60) {
+    const isIntimatePrayer = sanctuaryTrustEnd >= 75;
+    if (isIntimatePrayer) {
+      const affected: string[] = [];
+      for (const p of updatedParties) {
+        if (p.condition === 'on_mission') continue;
+        const nextRec = Math.max(0, p.recoveryDays - 1);
+        p.recoveryDays = nextRec;
+        if (p.condition === 'injured' && nextRec === 0) {
+          p.condition = 'ready';
+        }
+        p.fatigue = Math.max(0, (p.fatigue ?? 0) - 30);
+        p.satisfaction = Math.min(
+          100,
+          (p.satisfaction ?? INITIAL_PARTY_SATISFACTION) + 5
+        );
+        affected.push(p.name);
+      }
+      if (affected.length > 0) {
+        facilitySummaryLines.push(
+          `【聖堂の祈祷・自動】救護室Lv.${facilities.infirmary}＋聖堂親密：${affected.join('・')}の療養-1週・疲労-30%・満足度+5`
+        );
+      }
+    } else {
+      const injuredSorted = updatedParties
+        .filter((p) => p.condition === 'injured')
+        .sort((a, b) => b.recoveryDays - a.recoveryDays);
+      const fallbackSorted = updatedParties
+        .filter((p) => p.condition !== 'on_mission')
+        .sort((a, b) => (b.fatigue ?? 0) - (a.fatigue ?? 0));
+      const target = injuredSorted[0] ?? fallbackSorted[0];
+      if (target) {
+        const nextRec = Math.max(0, target.recoveryDays - 1);
+        target.recoveryDays = nextRec;
+        if (target.condition === 'injured' && nextRec === 0) {
+          target.condition = 'ready';
+        }
+        target.fatigue = Math.max(0, (target.fatigue ?? 0) - 25);
+        facilitySummaryLines.push(
+          `【聖堂の祈祷・自動】救護室Lv.${facilities.infirmary}＋聖堂友好：${target.name}の療養-1週・疲労-25%`
+        );
+      }
+    }
+  }
+
+  if (
+    (facilities.tavern ?? 0) > 0 &&
+    (resolutions.length > 0 || surveyResolutions.length > 0 || bossAssaultReport)
+  ) {
+    if (isTavernUnlockedByFaction(workingFactions)) {
+      facilitySummaryLines.push(
+        `酒場Lv.${facilities.tavern}: 派遣・開拓による疲労上昇を -${facilities.tavern * 15}% 軽減`
+      );
+    } else {
+      facilitySummaryLines.push(
+        `酒場Lv.${facilities.tavern}: 冒険者連盟の信用35未満のため疲労軽減が停止中`
+      );
+    }
   }
   if ((facilities.onsen ?? 0) > 0 && idleUpdates.length > 0) {
     const onsenBaseRecovery = 50 + (facilities.onsen - 1) * 15;
@@ -3689,7 +3757,8 @@ function finishMissionForParty(
     0
   );
   const baseFatigueCost = Math.round(
-    rawFatigueCost * getTavernFatigueMultiplier(context?.facilities)
+    rawFatigueCost *
+      getTavernFatigueMultiplier(context?.facilities, context?.factions)
   );
   const sanctuaryFatiguePenalty = sanctuaryTrust < 30 ? 3 : 0;
 
@@ -3783,10 +3852,11 @@ function finishMissionForParty(
       const item = q.rewardEquipment;
       const equipResult = equipBestMemberUpgrade(party, item);
       if (equipResult.equipped) {
+        const finalItem = equipResult.equippedItem ?? item;
         autoEquippedCount += 1;
         equipmentGains.push({
           questTitle: q.title,
-          item,
+          item: finalItem,
           equipped: true,
           partyId: party.id,
           partyName: party.name,
@@ -3795,7 +3865,7 @@ function finishMissionForParty(
           replacedItemName: equipResult.replacedItemName,
         });
         detailLines.push(
-          `【装備獲得】${equipResult.memberName}が報酬「${item.name}（戦力+${item.power}）」を装備しました${
+          `【装備獲得】${equipResult.memberName}が報酬「${finalItem.name}（戦力+${finalItem.power}）」を装備しました${
             equipResult.replacedItemName
               ? `（旧装備「${equipResult.replacedItemName}」から更新）`
               : ''

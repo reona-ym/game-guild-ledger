@@ -32,10 +32,10 @@ export type ResumableGameState =
   | 'SUNRISE'
   | 'VICTORY';
 
-export const APP_SEMVER = '1.0.1';
+export const APP_SEMVER = '1.1.0';
 export const APP_VERSION = `V${APP_SEMVER}`;
-// 1.0.0 未満のセーブデータは「つづきから」無効（正式リリース・依頼+96件拡張のため）
-export const MIN_COMPATIBLE_SAVE_VERSION = '1.0.0';
+// 1.1.0 未満のセーブデータは「つづきから」無効（人脈バランス再調整・聖衣店新設・魔法系装備名導入のため）
+export const MIN_COMPATIBLE_SAVE_VERSION = '1.1.0';
 
 export interface SavedGameData {
   version: 1;
@@ -296,6 +296,10 @@ export function loadSavedGame(): SavedGameData | null {
                 typeof (parsed.facilities as Record<string, unknown>).armory === 'number'
                   ? ((parsed.facilities as Record<string, unknown>).armory as number)
                   : INITIAL_GUILD_FACILITIES.armory,
+              vestment:
+                typeof (parsed.facilities as Record<string, unknown>).vestment === 'number'
+                  ? ((parsed.facilities as Record<string, unknown>).vestment as number)
+                  : INITIAL_GUILD_FACILITIES.vestment,
               training:
                 typeof (parsed.facilities as Record<string, unknown>).training === 'number'
                   ? ((parsed.facilities as Record<string, unknown>).training as number)

@@ -23,6 +23,7 @@ export const HERO_PORTRAIT_SRC: Record<HeroPortraitGender, string> = {
 export const FACILITY_IMAGE_SRC: Partial<Record<FacilityId, string>> = {
   smithy: '/game-assets/facility_01.jpg',
   armory: '/game-assets/facility_02.jpg',
+  vestment: '/game-assets/facility_08.jpg',
   training: '/game-assets/facility_03.jpg',
   market: '/game-assets/facility_04.jpg',
   infirmary: '/game-assets/facility_05.jpg',

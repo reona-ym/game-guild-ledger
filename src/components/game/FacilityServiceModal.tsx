@@ -10,8 +10,10 @@ import {
 import {
   buildGuildSupplyItem,
   buildMerchantCustomOrderItem,
+  buildSanctuaryCustomOrderItem,
   canEquipItemOnMember,
-  EQUIPMENT_SLOT_META,
+  getEquipmentSlotMeta,
+  getEquipmentStyleForRole,
   getGuildSupplyCost,
   getMerchantCustomOrderBonus,
   GUILD_SUPPLY_TIER_CONFIG,
@@ -36,7 +38,12 @@ import { FacilityThumbnail } from './FacilityThumbnail';
 import { GameButton } from './GameButton';
 import { SheetFrame } from './SheetFrame';
 
-export type ServiceFacilityId = 'smithy' | 'armory' | 'training' | 'market';
+export type ServiceFacilityId =
+  | 'smithy'
+  | 'armory'
+  | 'vestment'
+  | 'training'
+  | 'market';
 
 interface FacilityServiceModalProps {
   facilityId: ServiceFacilityId | null;
@@ -49,7 +56,7 @@ interface FacilityServiceModalProps {
   weeklyMarketPurchased: number;
   merchantDiscountTicket?: boolean;
   onBuyEquipment: (
-    facilityId: 'smithy' | 'armory',
+    facilityId: 'smithy' | 'armory' | 'vestment',
     partyId: string,
     memberId: string,
     slot: EquipmentSlot,
@@ -111,6 +118,15 @@ export function FacilityServiceModal({
       );
       setSelectedSlot('earth');
       setSelectedTier(policy.maxTier);
+    } else if (facilityId === 'vestment') {
+      const policy = getEquipmentShopPolicy(
+        'vestment',
+        facilities,
+        factions,
+        townLevel
+      );
+      setSelectedSlot('fire');
+      setSelectedTier(policy.maxTier);
     }
     setSelectedPartyId((cur) =>
       cur && availableParties.some((p) => p.id === cur)
@@ -129,7 +145,9 @@ export function FacilityServiceModal({
 
   const icon = <FacilityThumbnail facilityId={facilityId} size={40} />;
 
-  const renderFactionHeader = (factionId: 'merchants' | 'lords' | 'explorers') => {
+  const renderFactionHeader = (
+    factionId: 'merchants' | 'lords' | 'sanctuary' | 'explorers'
+  ) => {
     const fMeta = FACTION_META[factionId];
     const standing = Math.round(factions[factionId] ?? 50);
     const tier = getFactionTierLabel(standing);
@@ -176,7 +194,13 @@ export function FacilityServiceModal({
 
   let body = null;
 
-  if (facilityId === 'smithy' || facilityId === 'armory') {
+  if (
+    facilityId === 'smithy' ||
+    facilityId === 'armory' ||
+    facilityId === 'vestment'
+  ) {
+    const isVestment = facilityId === 'vestment';
+    const shopStyle = isVestment ? 'caster' : 'martial';
     const policy = getEquipmentShopPolicy(
       facilityId,
       facilities,
@@ -192,20 +216,26 @@ export function FacilityServiceModal({
       | 3
       | 4
       | 5;
-    const canUseCustomOrder = (factions.merchants ?? 50) >= 75;
+    const customFactionStanding = isVestment
+      ? (factions.sanctuary ?? 50)
+      : (factions.merchants ?? 50);
+    const canUseCustomOrder = customFactionStanding >= 75;
     const activeCustomOrder = canUseCustomOrder && isCustomOrder;
-    const itemPreview = activeCustomOrder
-      ? buildMerchantCustomOrderItem(activeSlot, effectiveTier)
-      : buildGuildSupplyItem(activeSlot, effectiveTier);
+    const itemPreview = isVestment
+      ? activeCustomOrder
+        ? buildSanctuaryCustomOrderItem(activeSlot, effectiveTier)
+        : buildGuildSupplyItem(activeSlot, effectiveTier, 'caster')
+      : activeCustomOrder
+        ? buildMerchantCustomOrderItem(activeSlot, effectiveTier, 'martial')
+        : buildGuildSupplyItem(activeSlot, effectiveTier, 'martial');
     const rawTierCost = activeCustomOrder
       ? Math.round(getGuildSupplyCost(effectiveTier) * 1.25)
       : getGuildSupplyCost(effectiveTier);
     const discountedTierCost = rawTierCost * (1 - policy.discountRate);
+    const applyMerchantTicket = !isVestment && merchantDiscountTicket;
     const itemCost = Math.max(
       10,
-      Math.round(
-        merchantDiscountTicket ? discountedTierCost * 0.85 : discountedTierCost
-      )
+      Math.round(applyMerchantTicket ? discountedTierCost * 0.85 : discountedTierCost)
     );
     const discountPct = Math.round(policy.discountRate * 100);
     const targetParty =
@@ -216,7 +246,7 @@ export function FacilityServiceModal({
 
     body = (
       <div className="space-y-3 p-4">
-        {renderFactionHeader('merchants')}
+        {renderFactionHeader(policy.factionId)}
 
         <div className="rounded-md border border-[#32271e] bg-[#16100c] px-3 py-2 text-[11px] text-[#cbb89e]">
           段階解放：中立(35)＝Lv.2まで / 友好(60)＝Lv.3まで・割引8% / 親密(75)＝街Lv相応の全品・割引16%
@@ -236,11 +266,11 @@ export function FacilityServiceModal({
           <>
             <div className="space-y-2">
               <p className="text-[11px] font-semibold text-[#d8cbb9]">
-                1. 部位とグレードを選択
+                1. 部位とグレードを選択（{isVestment ? '魔法・聖職系' : '戦士・物理系'}・戦力値は共通）
               </p>
               <div className="flex flex-wrap gap-1.5">
                 {policy.slots.map((slot) => {
-                  const sMeta = EQUIPMENT_SLOT_META[slot];
+                  const sMeta = getEquipmentSlotMeta(slot, shopStyle);
                   const active = activeSlot === slot;
                   return (
                     <button
@@ -249,7 +279,9 @@ export function FacilityServiceModal({
                       onClick={() => setSelectedSlot(slot)}
                       className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-md border px-3 text-xs font-semibold transition-colors ${
                         active
-                          ? 'border-amber-400 bg-amber-500/20 text-amber-200'
+                          ? isVestment
+                            ? 'border-violet-400 bg-violet-500/20 text-violet-100'
+                            : 'border-amber-400 bg-amber-500/20 text-amber-200'
                           : 'border-[#3a2e24] bg-[#1b140f] text-[#cbb9a4] hover:border-[#6a5440]'
                       }`}
                     >
@@ -270,7 +302,7 @@ export function FacilityServiceModal({
                   const dC = baseC * (1 - policy.discountRate);
                   const tCost = Math.max(
                     10,
-                    Math.round(merchantDiscountTicket ? dC * 0.85 : dC)
+                    Math.round(applyMerchantTicket ? dC * 0.85 : dC)
                   );
                   const active = effectiveTier === tier;
                   return (
@@ -309,13 +341,13 @@ export function FacilityServiceModal({
                   >
                     <Sparkles size={12} aria-hidden="true" />
                     <span>
-                      組合特注逸品（戦力+{getMerchantCustomOrderBonus(effectiveTier)} / 価格1.25倍）
+                      {isVestment ? '聖堂特注品' : '組合特注逸品'}（戦力+{getMerchantCustomOrderBonus(effectiveTier)} / 価格1.25倍）
                     </span>
                   </button>
                 </div>
               )}
 
-              {merchantDiscountTicket && (
+              {applyMerchantTicket && (
                 <div className="rounded border border-emerald-500/45 bg-emerald-950/35 px-2.5 py-1 text-[11px] font-semibold text-emerald-200">
                   「卸売仕入れ」の -15%割引券が適用されます（この購入で消費）
                 </div>
@@ -338,7 +370,7 @@ export function FacilityServiceModal({
                       (-{discountPct}%)
                     </span>
                   )}
-                  {merchantDiscountTicket && (
+                  {applyMerchantTicket && (
                     <span className="ml-1 text-[10px] text-amber-300">
                       (券-15%)
                     </span>
@@ -391,7 +423,20 @@ export function FacilityServiceModal({
                           className="flex flex-col justify-between gap-2 rounded-lg border border-[#3a2e24] bg-[#19130f] p-2.5 text-xs"
                         >
                           <div className="space-y-0.5">
-                            <p className="font-bold text-ink">{member.name}</p>
+                            <div className="flex items-center justify-between gap-1.5">
+                              <p className="font-bold text-ink">{member.name}</p>
+                              {getEquipmentStyleForRole(member.roleTitle) === shopStyle && (
+                                <span
+                                  className={`rounded border px-1.5 py-px text-[9px] font-bold ${
+                                    isVestment
+                                      ? 'border-violet-400/50 bg-violet-950/50 text-violet-200'
+                                      : 'border-amber-400/50 bg-amber-950/40 text-amber-200'
+                                  }`}
+                                >
+                                  適性
+                                </span>
+                              )}
+                            </div>
                             <p className="text-[10px] text-[#9e8c77]">
                               {member.roleTitle}
                             </p>
