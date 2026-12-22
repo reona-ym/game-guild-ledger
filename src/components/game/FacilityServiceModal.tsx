@@ -9,9 +9,11 @@ import {
 } from 'lucide-react';
 import {
   buildGuildSupplyItem,
+  buildMerchantCustomOrderItem,
   canEquipItemOnMember,
   EQUIPMENT_SLOT_META,
   getGuildSupplyCost,
+  getMerchantCustomOrderBonus,
   GUILD_SUPPLY_TIER_CONFIG,
 } from '../../data/equipmentData';
 import { getMaxLevelForParty } from '../../data/guildData';
@@ -45,12 +47,14 @@ interface FacilityServiceModalProps {
   factions: FactionStanding;
   parties: AdventurerParty[];
   weeklyMarketPurchased: number;
+  merchantDiscountTicket?: boolean;
   onBuyEquipment: (
     facilityId: 'smithy' | 'armory',
     partyId: string,
     memberId: string,
     slot: EquipmentSlot,
-    tier: 1 | 2 | 3 | 4 | 5
+    tier: 1 | 2 | 3 | 4 | 5,
+    isCustomOrder?: boolean
   ) => void;
   onTrainParty: (
     partyId: string,
@@ -70,6 +74,7 @@ export function FacilityServiceModal({
   factions,
   parties,
   weeklyMarketPurchased,
+  merchantDiscountTicket = false,
   onBuyEquipment,
   onTrainParty,
   onBuyMaterials,
@@ -78,6 +83,7 @@ export function FacilityServiceModal({
 }: FacilityServiceModalProps) {
   const [selectedSlot, setSelectedSlot] = useState<EquipmentSlot>('fire');
   const [selectedTier, setSelectedTier] = useState<1 | 2 | 3 | 4 | 5>(1);
+  const [isCustomOrder, setIsCustomOrder] = useState<boolean>(false);
   const [selectedPartyId, setSelectedPartyId] = useState<string>('');
   const [selectedCourseId, setSelectedCourseId] = useState<
     'basic' | 'practical' | 'elite'
@@ -112,6 +118,7 @@ export function FacilityServiceModal({
         : (availableParties[0]?.id ?? '')
     );
     setSelectedCourseId('basic');
+    setIsCustomOrder(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [facilityId]);
 
@@ -160,7 +167,7 @@ export function FacilityServiceModal({
             }}
             className="rounded border border-line-strong px-2 py-0.5 text-[11px] font-medium text-[#d8cbb9] hover:border-amber-400/60 hover:text-amber-200"
           >
-            外交へ
+            人脈へ
           </button>
         </div>
       </div>
@@ -185,10 +192,20 @@ export function FacilityServiceModal({
       | 3
       | 4
       | 5;
-    const itemPreview = buildGuildSupplyItem(activeSlot, effectiveTier);
+    const canUseCustomOrder = (factions.merchants ?? 50) >= 75;
+    const activeCustomOrder = canUseCustomOrder && isCustomOrder;
+    const itemPreview = activeCustomOrder
+      ? buildMerchantCustomOrderItem(activeSlot, effectiveTier)
+      : buildGuildSupplyItem(activeSlot, effectiveTier);
+    const rawTierCost = activeCustomOrder
+      ? Math.round(getGuildSupplyCost(effectiveTier) * 1.25)
+      : getGuildSupplyCost(effectiveTier);
+    const discountedTierCost = rawTierCost * (1 - policy.discountRate);
     const itemCost = Math.max(
       10,
-      Math.round(getGuildSupplyCost(effectiveTier) * (1 - policy.discountRate))
+      Math.round(
+        merchantDiscountTicket ? discountedTierCost * 0.85 : discountedTierCost
+      )
     );
     const discountPct = Math.round(policy.discountRate * 100);
     const targetParty =
@@ -243,13 +260,17 @@ export function FacilityServiceModal({
                 })}
               </div>
 
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
                 {([1, 2, 3, 4, 5] as const).map((tier) => {
                   const cfg = GUILD_SUPPLY_TIER_CONFIG[tier];
                   const allowed = tier <= policy.maxTier;
+                  const baseC = activeCustomOrder
+                    ? Math.round(getGuildSupplyCost(tier) * 1.25)
+                    : getGuildSupplyCost(tier);
+                  const dC = baseC * (1 - policy.discountRate);
                   const tCost = Math.max(
                     10,
-                    Math.round(getGuildSupplyCost(tier) * (1 - policy.discountRate))
+                    Math.round(merchantDiscountTicket ? dC * 0.85 : dC)
                   );
                   const active = effectiveTier === tier;
                   return (
@@ -265,19 +286,48 @@ export function FacilityServiceModal({
                       }`}
                     >
                       <span>Lv.{tier}</span>
-                      <span>(+{cfg.power})</span>
+                      <span>
+                        (+{activeCustomOrder ? cfg.power + getMerchantCustomOrderBonus(tier) : cfg.power})
+                      </span>
                       <span className="text-amber-300">{tCost}G</span>
                     </button>
                   );
                 })}
               </div>
 
+              {canUseCustomOrder && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setIsCustomOrder((v) => !v)}
+                    aria-pressed={activeCustomOrder}
+                    className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-md border px-3 text-[11px] font-semibold transition-colors ${
+                      activeCustomOrder
+                        ? 'border-amber-400 bg-amber-950/50 text-amber-200'
+                        : 'border-[#3a2e24] bg-[#18120e] text-[#cbb9a4] hover:border-amber-500/60'
+                    }`}
+                  >
+                    <Sparkles size={12} aria-hidden="true" />
+                    <span>
+                      組合特注逸品（戦力+{getMerchantCustomOrderBonus(effectiveTier)} / 価格1.25倍）
+                    </span>
+                  </button>
+                </div>
+              )}
+
+              {merchantDiscountTicket && (
+                <div className="rounded border border-emerald-500/45 bg-emerald-950/35 px-2.5 py-1 text-[11px] font-semibold text-emerald-200">
+                  「卸売仕入れ」の -15%割引券が適用されます（この購入で消費）
+                </div>
+              )}
+
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[#3a2d22] bg-[#140f0c] px-3 py-2 text-xs">
                 <div className="flex items-center gap-2">
                   <ElementSymbol element={activeSlot} size={14} showLabel={false} />
                   <span className="font-bold text-ink">{itemPreview.name}</span>
                   <span className="text-[11px] text-[#9e8c77]">
-                    （{GUILD_SUPPLY_TIER_CONFIG[effectiveTier].tierLabel}）
+                    （{GUILD_SUPPLY_TIER_CONFIG[effectiveTier].tierLabel}
+                    {activeCustomOrder ? '・特注' : ''}）
                   </span>
                 </div>
                 <span className="font-mono-tabular font-bold text-emerald-300">
@@ -286,6 +336,11 @@ export function FacilityServiceModal({
                   {discountPct > 0 && (
                     <span className="ml-1 text-[10px] text-emerald-300">
                       (-{discountPct}%)
+                    </span>
+                  )}
+                  {merchantDiscountTicket && (
+                    <span className="ml-1 text-[10px] text-amber-300">
+                      (券-15%)
                     </span>
                   )}
                 </span>
@@ -355,7 +410,8 @@ export function FacilityServiceModal({
                                 targetParty.id,
                                 member.id,
                                 activeSlot,
-                                effectiveTier
+                                effectiveTier,
+                                activeCustomOrder
                               )
                             }
                             className="w-full"
@@ -468,7 +524,7 @@ export function FacilityServiceModal({
                             </p>
                             <p className="font-mono-tabular text-[10px] text-[#9e8c77]">
                               {isMax ? '最大レベル到達' : `EXP ${p.exp} / ${p.nextExp}`}
-                              {' · '}絆 {p.bondLevel ?? 15}
+                              {' · '}絆 {Math.floor(p.bondLevel ?? 15)}
                             </p>
                           </div>
                         </div>

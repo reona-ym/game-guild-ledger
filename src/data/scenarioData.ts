@@ -7,6 +7,10 @@ import {
   ScenarioRoute,
   TownDevelopment,
 } from '../types/game';
+import {
+  computeGuildPrereqPower,
+  getRequiredPrereqPowerForChapter,
+} from './archetypeData';
 
 export interface ScenarioQuestTemplate {
   scenarioKey: string;
@@ -1978,6 +1982,21 @@ export interface ChapterProgressState {
     currentValue: number;
     requiredValue: number;
   } | null;
+  waitingForPrereqPower: {
+    current: number;
+    required: number;
+    countedLevelSum: number;
+    maxCountedLevelSum: number;
+    totalAvgGearPower: number;
+  } | null;
+  waitingForPrereqInterval: {
+    eligibleWeek: number;
+    weeksRemaining: number;
+  } | null;
+  waitingForBossInterval: {
+    eligibleWeek: number;
+    weeksRemaining: number;
+  } | null;
   activeQuestTemplate: ScenarioQuestTemplate | null;
   completedPrereqCount: number;
   totalPrereqCount: number;
@@ -2004,7 +2023,11 @@ export function getScenarioProgress(
   townLevel: number,
   scenarioRoute: ScenarioRoute | null = null,
   development: TownDevelopment = EMPTY_DEV,
-  activeScenarioTrack: 'main' | ScenarioRoute = 'main'
+  activeScenarioTrack: 'main' | ScenarioRoute = 'main',
+  parties?: AdventurerParty[],
+  currentWeek?: number,
+  nextPrereqEligibleWeek?: number,
+  nextBossEligibleWeek?: number
 ): ChapterProgressState {
   const completedSet = new Set(completedKeys);
   const defeatedAttributeRoutes = getDefeatedAttributeRoutes(completedKeys);
@@ -2013,6 +2036,63 @@ export function getScenarioProgress(
   const mainRouteDef = effectiveMainRoute
     ? SCENARIO_ROUTES[effectiveMainRoute]
     : null;
+
+  const prereqPower = parties ? computeGuildPrereqPower(parties) : null;
+  const checkPrereqGate = (
+    chapter: number,
+    isBossUnlocked: boolean
+  ): {
+    waitingForPrereqPower: ChapterProgressState['waitingForPrereqPower'];
+    waitingForPrereqInterval: ChapterProgressState['waitingForPrereqInterval'];
+  } => {
+    if (isBossUnlocked) {
+      return { waitingForPrereqPower: null, waitingForPrereqInterval: null };
+    }
+    const requiredPower = getRequiredPrereqPowerForChapter(chapter);
+    if (prereqPower && requiredPower > 0 && prereqPower.total < requiredPower) {
+      return {
+        waitingForPrereqPower: {
+          current: prereqPower.total,
+          required: requiredPower,
+          countedLevelSum: prereqPower.countedLevelSum,
+          maxCountedLevelSum: prereqPower.maxCountedLevelSum,
+          totalAvgGearPower: prereqPower.totalAvgGearPower,
+        },
+        waitingForPrereqInterval: null,
+      };
+    }
+    if (
+      typeof currentWeek === 'number' &&
+      typeof nextPrereqEligibleWeek === 'number' &&
+      currentWeek < nextPrereqEligibleWeek
+    ) {
+      return {
+        waitingForPrereqPower: null,
+        waitingForPrereqInterval: {
+          eligibleWeek: nextPrereqEligibleWeek,
+          weeksRemaining: nextPrereqEligibleWeek - currentWeek,
+        },
+      };
+    }
+    return { waitingForPrereqPower: null, waitingForPrereqInterval: null };
+  };
+
+  const checkBossGate = (
+    isBossUnlocked: boolean
+  ): ChapterProgressState['waitingForBossInterval'] => {
+    if (
+      !isBossUnlocked ||
+      typeof currentWeek !== 'number' ||
+      typeof nextBossEligibleWeek !== 'number' ||
+      currentWeek >= nextBossEligibleWeek
+    ) {
+      return null;
+    }
+    return {
+      eligibleWeek: nextBossEligibleWeek,
+      weeksRemaining: nextBossEligibleWeek - currentWeek,
+    };
+  };
 
   // Chapter 1 (Town Lv.1, unified)
   if (!completedSet.has(CHAPTER_ONE.bossQuest.scenarioKey)) {
@@ -2023,6 +2103,13 @@ export function getScenarioProgress(
       CHAPTER_ONE.prerequisites.find((p) => !completedSet.has(p.scenarioKey)) ??
       null;
     const isBossUnlocked = nextPrereq === null;
+    const gate = checkPrereqGate(1, isBossUnlocked);
+    const waitingForBossInterval = checkBossGate(isBossUnlocked);
+    const blocked = Boolean(
+      gate.waitingForPrereqPower ||
+        gate.waitingForPrereqInterval ||
+        waitingForBossInterval
+    );
     return {
       route: effectiveMainRoute,
       routeDef: mainRouteDef,
@@ -2031,7 +2118,13 @@ export function getScenarioProgress(
       isCampaignCompleted: false,
       waitingForTownLevel: null,
       waitingForAttributeThreshold: null,
-      activeQuestTemplate: isBossUnlocked ? CHAPTER_ONE.bossQuest : nextPrereq,
+      ...gate,
+      waitingForBossInterval,
+      activeQuestTemplate: blocked
+        ? null
+        : isBossUnlocked
+          ? CHAPTER_ONE.bossQuest
+          : nextPrereq,
       completedPrereqCount: prereqDoneCount,
       totalPrereqCount: CHAPTER_ONE.prerequisites.length,
       isBossUnlocked,
@@ -2054,6 +2147,18 @@ export function getScenarioProgress(
       null;
     const isBossUnlocked = nextPrereq === null;
     const waitingLv = townLevel < 2 ? 2 : null;
+    const gate = waitingLv
+      ? { waitingForPrereqPower: null, waitingForPrereqInterval: null }
+      : checkPrereqGate(2, isBossUnlocked);
+    const waitingForBossInterval = waitingLv
+      ? null
+      : checkBossGate(isBossUnlocked);
+    const blocked = Boolean(
+      waitingLv ||
+        gate.waitingForPrereqPower ||
+        gate.waitingForPrereqInterval ||
+        waitingForBossInterval
+    );
     return {
       route: effectiveMainRoute,
       routeDef: mainRouteDef,
@@ -2062,7 +2167,9 @@ export function getScenarioProgress(
       isCampaignCompleted: false,
       waitingForTownLevel: waitingLv,
       waitingForAttributeThreshold: null,
-      activeQuestTemplate: waitingLv
+      ...gate,
+      waitingForBossInterval,
+      activeQuestTemplate: blocked
         ? null
         : isBossUnlocked
           ? CHAPTER_TWO.bossQuest
@@ -2089,6 +2196,9 @@ export function getScenarioProgress(
       isCampaignCompleted: false,
       waitingForTownLevel: ATTRIBUTE_TRIAL_UNLOCK_TOWN_LEVEL,
       waitingForAttributeThreshold: null,
+      waitingForPrereqPower: null,
+      waitingForPrereqInterval: null,
+      waitingForBossInterval: null,
       activeQuestTemplate: null,
       completedPrereqCount: CHAPTER_TWO.prerequisites.length,
       totalPrereqCount: CHAPTER_TWO.prerequisites.length,
@@ -2114,6 +2224,9 @@ export function getScenarioProgress(
       isCampaignCompleted: true,
       waitingForTownLevel: null,
       waitingForAttributeThreshold: null,
+      waitingForPrereqPower: null,
+      waitingForPrereqInterval: null,
+      waitingForBossInterval: null,
       activeQuestTemplate: null,
       completedPrereqCount: finalChapter.prerequisites.length,
       totalPrereqCount: finalChapter.prerequisites.length,
@@ -2176,6 +2289,9 @@ export function getScenarioProgress(
           currentValue: topSectorValue,
           requiredValue: ATTRIBUTE_TRIAL_THRESHOLD,
         },
+        waitingForPrereqPower: null,
+        waitingForPrereqInterval: null,
+        waitingForBossInterval: null,
         activeQuestTemplate: null,
         completedPrereqCount: 0,
         totalPrereqCount: previewRouteDef.chapters[0].prerequisites.length,
@@ -2191,6 +2307,13 @@ export function getScenarioProgress(
 
     const ch3 = highestUndefeatedAttributeOffer.routeDef.chapters[0];
     const isBossUnlocked = highestUndefeatedAttributeOffer.isPrereqCompleted;
+    const gate = checkPrereqGate(3, isBossUnlocked);
+    const waitingForBossInterval = checkBossGate(isBossUnlocked);
+    const blocked = Boolean(
+      gate.waitingForPrereqPower ||
+        gate.waitingForPrereqInterval ||
+        waitingForBossInterval
+    );
     return {
       route: null,
       routeDef: null,
@@ -2199,9 +2322,13 @@ export function getScenarioProgress(
       isCampaignCompleted: false,
       waitingForTownLevel: null,
       waitingForAttributeThreshold: null,
-      activeQuestTemplate: isBossUnlocked
-        ? ch3.bossQuest
-        : ch3.prerequisites[0],
+      ...gate,
+      waitingForBossInterval,
+      activeQuestTemplate: blocked
+        ? null
+        : isBossUnlocked
+          ? ch3.bossQuest
+          : ch3.prerequisites[0],
       completedPrereqCount: isBossUnlocked ? 1 : 0,
       totalPrereqCount: ch3.prerequisites.length,
       isBossUnlocked,
@@ -2242,6 +2369,13 @@ export function getScenarioProgress(
   if (shouldShowAttributeChallenge && highestUndefeatedAttributeOffer) {
     const ch3 = highestUndefeatedAttributeOffer.routeDef.chapters[0];
     const isBossUnlocked = highestUndefeatedAttributeOffer.isPrereqCompleted;
+    const gate = checkPrereqGate(3, isBossUnlocked);
+    const waitingForBossInterval = checkBossGate(isBossUnlocked);
+    const blocked = Boolean(
+      gate.waitingForPrereqPower ||
+        gate.waitingForPrereqInterval ||
+        waitingForBossInterval
+    );
     return {
       route: effectiveMainRoute,
       routeDef: resolvedRouteDef,
@@ -2250,9 +2384,13 @@ export function getScenarioProgress(
       isCampaignCompleted: false,
       waitingForTownLevel: null,
       waitingForAttributeThreshold: null,
-      activeQuestTemplate: isBossUnlocked
-        ? ch3.bossQuest
-        : ch3.prerequisites[0],
+      ...gate,
+      waitingForBossInterval,
+      activeQuestTemplate: blocked
+        ? null
+        : isBossUnlocked
+          ? ch3.bossQuest
+          : ch3.prerequisites[0],
       completedPrereqCount: isBossUnlocked ? 1 : 0,
       totalPrereqCount: ch3.prerequisites.length,
       isBossUnlocked,
@@ -2265,6 +2403,13 @@ export function getScenarioProgress(
     };
   }
 
+  const mainGate = checkPrereqGate(mainChapter.chapter, mainBossUnlocked);
+  const mainWaitingForBossInterval = checkBossGate(mainBossUnlocked);
+  const mainBlocked = Boolean(
+    mainGate.waitingForPrereqPower ||
+      mainGate.waitingForPrereqInterval ||
+      mainWaitingForBossInterval
+  );
   return {
     route: effectiveMainRoute,
     routeDef: resolvedRouteDef,
@@ -2273,7 +2418,13 @@ export function getScenarioProgress(
     isCampaignCompleted: false,
     waitingForTownLevel: null,
     waitingForAttributeThreshold: null,
-    activeQuestTemplate: mainBossUnlocked ? mainChapter.bossQuest : mainNextPrereq,
+    ...mainGate,
+    waitingForBossInterval: mainWaitingForBossInterval,
+    activeQuestTemplate: mainBlocked
+      ? null
+      : mainBossUnlocked
+        ? mainChapter.bossQuest
+        : mainNextPrereq,
     completedPrereqCount: mainPrereqDoneCount,
     totalPrereqCount: mainChapter.prerequisites.length,
     isBossUnlocked: mainBossUnlocked,

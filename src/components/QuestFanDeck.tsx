@@ -175,7 +175,7 @@ export function QuestFanDeck({
               type="button"
               role="option"
               aria-selected={isSelected}
-              aria-label={`${q.title}（難易度${q.difficulty}・${q.durationDays}日）`}
+              aria-label={`${q.title}（難易度${q.difficulty}・${q.durationDays}週）`}
               onClick={() => onSelectQuest(q.id)}
               style={{
                 width: `${cardWidth}px`,
@@ -362,7 +362,7 @@ export function QuestFanDeck({
                         isSelected ? 'text-[#5E4D3E]' : 'text-[#D8CBB9]'
                       }`}
                     >
-                      所要 {q.durationDays}日
+                      所要 {q.durationDays}週
                     </p>
                   </div>
 

@@ -24,6 +24,10 @@ import {
   getQuestFatigueCost,
 } from '../data/sevenAxesData';
 import {
+  ARCHETYPE_META,
+  inferQuestArchetype,
+} from '../data/archetypeData';
+import {
   AdventurerParty,
   FactionStanding,
   GuildFacilities,
@@ -125,6 +129,15 @@ export function QuestDetailModal({
                         現在の参戦可能部隊: <strong>{bossAssessment.readyCount}/{bossAssessment.expectedFullCount}組</strong>
                         {' · '}
                         推定討伐率: <strong>{bossAssessment.successRate}%</strong>（{bossAssessment.tierLabel}）
+                        {(bossAssessment.requiredGearPower ?? 0) > 0 && (
+                          <>
+                            {' · '}
+                            装備戦力: <strong>{bossAssessment.avgGearPower ?? 0}/{bossAssessment.requiredGearPower}</strong>
+                            {(bossAssessment.gearShortfallPenaltyPct ?? 0) > 0
+                              ? `（不足 -${bossAssessment.gearShortfallPenaltyPct}%）`
+                              : '（達成）'}
+                          </>
+                        )}
                       </p>
                     )}
                   </div>
@@ -139,6 +152,24 @@ export function QuestDetailModal({
                   </span>
                   <span className="font-normal text-emerald-950/90">
                     差替不可 · 達成で章の討伐目標が近づきます
+                  </span>
+                </div>
+              )}
+
+              {quest.factionSpecial === 'lords' && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-700/50 bg-amber-900/10 px-3 py-2 text-xs font-semibold text-amber-950">
+                  <span>【領主衛兵隊・特別討伐要請】</span>
+                  <span className="font-normal text-amber-950/90">
+                    高報酬 · 達成で評判 +2 追加
+                  </span>
+                </div>
+              )}
+
+              {quest.factionSpecial === 'sanctuary' && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-sky-700/50 bg-sky-900/10 px-3 py-2 text-xs font-semibold text-sky-950">
+                  <span>【聖堂魔術院・浄化要請】</span>
+                  <span className="font-normal text-sky-950/90">
+                    達成で士気 +6・満足度 +6
                   </span>
                 </div>
               )}
@@ -277,13 +308,18 @@ export function QuestDetailModal({
                     <Compass size={14} aria-hidden="true" />
                     <span>現地の調査メモ</span>
                   </span>
-                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#2E2218]">
-                    向いている性格:{' '}
-                    <ElementSymbol
-                      element={quest.weakness}
-                      size={14}
-                      variant="parchment"
-                    />
+                  <span className="inline-flex flex-wrap items-center gap-1.5 text-xs font-semibold text-[#2E2218]">
+                    <span>
+                      向いている性格:{' '}
+                      <ElementSymbol
+                        element={quest.weakness}
+                        size={14}
+                        variant="parchment"
+                      />
+                    </span>
+                    <span className="rounded border border-[#8E7457]/60 bg-[#DFD0B8] px-1.5 py-px text-[11px] font-bold text-[#3B2C20]">
+                      推奨型：{ARCHETYPE_META[inferQuestArchetype(quest)].label}
+                    </span>
                   </span>
                 </div>
                 <p className="mt-1.5 text-xs leading-relaxed text-[#463628]">

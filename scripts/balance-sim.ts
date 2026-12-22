@@ -70,6 +70,8 @@ interface SimulationState {
   scenarioRoute: ScenarioRoute | null;
   cooldowns: Record<string, number>;
   replacementsDone: number;
+  nextPrereqEligibleWeek: number;
+  nextBossEligibleWeek: number;
 }
 
 const MAX_DAYS = 80;
@@ -508,6 +510,8 @@ function simulateRun(
     scenarioRoute: null,
     cooldowns: {},
     replacementsDone: 0,
+    nextPrereqEligibleWeek: 3,
+    nextBossEligibleWeek: 1,
   };
 
   const townLevelDays: Record<number, number | null> = {
@@ -555,7 +559,9 @@ function simulateRun(
       state.completedScenarioKeys,
       state.scenarioRoute,
       state.development,
-      'main'
+      'main',
+      state.nextPrereqEligibleWeek,
+      state.nextBossEligibleWeek
     );
     const hasActiveBoss = Boolean(currentScenarioQuest?.isBoss);
     const hand = generateDailyQuestHand(
@@ -570,7 +576,9 @@ function simulateRun(
       activeCooldownSet,
       hasActiveBoss,
       'main',
-      state.reputation
+      state.reputation,
+      state.nextPrereqEligibleWeek,
+      state.nextBossEligibleWeek
     );
 
     let bossAssaultCommitted = false;
@@ -643,10 +651,14 @@ function simulateRun(
       {
         scenarioQuest: scenarioAssignedToParty ? null : currentScenarioQuest,
         bossAssaultCommitted,
+        nextPrereqEligibleWeek: state.nextPrereqEligibleWeek,
+        nextBossEligibleWeek: state.nextBossEligibleWeek,
       }
     );
 
     state.scenarioQuest = result.nextScenarioQuest;
+    state.nextPrereqEligibleWeek = result.nextPrereqEligibleWeek;
+    state.nextBossEligibleWeek = result.nextBossEligibleWeek;
 
     state.parties = result.updatedParties;
     state.development = result.nextDevelopment;

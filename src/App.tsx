@@ -66,13 +66,16 @@ import {
 } from './data/scenarioData';
 import {
   buildGuildSupplyItem,
+  buildMerchantCustomOrderItem,
   canEquipItemOnMember,
   EQUIPMENT_SLOT_META,
   getGuildSupplyCost,
 } from './data/equipmentData';
 import {
+  applyDiminishingBondGain,
   canUpgradeAnyFatigueFacility,
   createInitialSurveyRegions,
+  FACTION_FAVOR_META,
   FACTION_META,
   FACTION_ORDER,
   FACILITY_META,
@@ -239,6 +242,17 @@ export default function App() {
   const [activeServiceFacility, setActiveServiceFacility] =
     useState<ServiceFacilityId | null>(null);
   const [weeklyMarketPurchased, setWeeklyMarketPurchased] = useState<number>(0);
+  const [nextPrereqEligibleWeek, setNextPrereqEligibleWeek] =
+    useState<number>(3);
+  const [nextBossEligibleWeek, setNextBossEligibleWeek] =
+    useState<number>(1);
+  const [factionFavorUsedWeek, setFactionFavorUsedWeek] = useState<
+    Partial<Record<FactionId, number>>
+  >({});
+  const [sanctuaryWardUsedWeek, setSanctuaryWardUsedWeek] = useState<number>(0);
+  const [merchantDiscountTicket, setMerchantDiscountTicket] =
+    useState<boolean>(false);
+  const [freeSwapBonus, setFreeSwapBonus] = useState<number>(0);
   const [isRecordsOpen, setIsRecordsOpen] = useState<boolean>(false);
   const [isPartyDrawerOpen, setIsPartyDrawerOpen] = useState<boolean>(false);
   const [isTownSheetOpen, setIsTownSheetOpen] = useState<boolean>(false);
@@ -344,6 +358,12 @@ export default function App() {
       scenarioQuest,
       bossAssaultCommitted,
       weeklyMarketPurchased,
+      nextPrereqEligibleWeek,
+      nextBossEligibleWeek,
+      factionFavorUsedWeek,
+      sanctuaryWardUsedWeek,
+      merchantDiscountTicket,
+      freeSwapBonus,
     });
   }, [
     gameState,
@@ -376,6 +396,12 @@ export default function App() {
     scenarioQuest,
     bossAssaultCommitted,
     weeklyMarketPurchased,
+    nextPrereqEligibleWeek,
+    nextBossEligibleWeek,
+    factionFavorUsedWeek,
+    sanctuaryWardUsedWeek,
+    merchantDiscountTicket,
+    freeSwapBonus,
     tutorialDismissed,
     victoryAcknowledged,
   ]);
@@ -441,7 +467,9 @@ export default function App() {
     ? (selectedQuest.hushCost ?? 90)
     : selectedQuest?.designatedPartyId
       ? (selectedQuest.cancelFee ?? 40)
-      : normalSwapCost;
+      : freeSwapBonus > 0
+        ? 0
+        : normalSwapCost;
 
   const swapModalQuest = useMemo(
     () => deskQuests.find((q) => q.id === swapModalQuestId) ?? null,
@@ -517,7 +545,11 @@ export default function App() {
         townLevel,
         scenarioRoute,
         development,
-        activeScenarioTrack
+        activeScenarioTrack,
+        parties,
+        day,
+        nextPrereqEligibleWeek,
+        nextBossEligibleWeek
       ),
     [
       completedScenarioKeys,
@@ -525,6 +557,10 @@ export default function App() {
       scenarioRoute,
       development,
       activeScenarioTrack,
+      parties,
+      day,
+      nextPrereqEligibleWeek,
+      nextBossEligibleWeek,
     ]
   );
 
@@ -607,7 +643,9 @@ export default function App() {
       [],
       null,
       INITIAL_TOWN_DEVELOPMENT,
-      'main'
+      'main',
+      3,
+      1
     );
     const initialHand = generateDailyQuestHand(
       1,
@@ -621,7 +659,10 @@ export default function App() {
       undefined,
       Boolean(initialScenario?.isBoss),
       'main',
-      INITIAL_REPUTATION
+      INITIAL_REPUTATION,
+      3,
+      1,
+      INITIAL_FACTION_STANDING
     );
     setDay(1);
     setGold(100);
@@ -662,6 +703,12 @@ export default function App() {
     setHighestTownLevel(1);
     setDailyQuestSwapCount(0);
     setWeeklyMarketPurchased(0);
+    setNextPrereqEligibleWeek(3);
+    setNextBossEligibleWeek(1);
+    setFactionFavorUsedWeek({});
+    setSanctuaryWardUsedWeek(0);
+    setMerchantDiscountTicket(false);
+    setFreeSwapBonus(0);
     setActiveServiceFacility(null);
     setSwapModalQuestId(null);
     setQuestCooldowns({});
@@ -697,6 +744,8 @@ export default function App() {
     const hasScenarioInProgress =
       Object.values(data.partyAssignments).flat().some((q) => q.isScenario) ||
       data.parties.some((p) => p.activeMission?.quests.some((q) => q.isScenario));
+    const restoredNextPrereqWeek = data.nextPrereqEligibleWeek ?? 1;
+    const restoredNextBossWeek = data.nextBossEligibleWeek ?? 1;
     const restoredScenario = hasScenarioInProgress
       ? null
       : resolveNextScenarioQuestForDay(
@@ -707,7 +756,9 @@ export default function App() {
           data.completedScenarioKeys ?? [],
           data.scenarioRoute ?? null,
           data.development,
-          restoredTrack
+          restoredTrack,
+          restoredNextPrereqWeek,
+          restoredNextBossWeek
         );
     let migratedDeskQuests = data.deskQuests.filter((q) => !q.isBoss);
     if (!hasScenarioInProgress && !restoredScenario?.isBoss) {
@@ -716,11 +767,18 @@ export default function App() {
         data.townLevel,
         data.scenarioRoute ?? null,
         data.development,
-        restoredTrack
+        restoredTrack,
+        data.parties,
+        data.day,
+        restoredNextPrereqWeek,
+        restoredNextBossWeek
       );
       const expectedPrereq =
         !restoredProgress.waitingForTownLevel &&
         !restoredProgress.waitingForAttributeThreshold &&
+        !restoredProgress.waitingForPrereqPower &&
+        !restoredProgress.waitingForPrereqInterval &&
+        !restoredProgress.waitingForBossInterval &&
         restoredProgress.activeQuestTemplate &&
         !restoredProgress.activeQuestTemplate.isBoss
           ? restoredProgress.activeQuestTemplate
@@ -784,6 +842,12 @@ export default function App() {
     );
     setDailyQuestSwapCount(data.dailyQuestSwapCount ?? 0);
     setWeeklyMarketPurchased(data.weeklyMarketPurchased ?? 0);
+    setNextPrereqEligibleWeek(restoredNextPrereqWeek);
+    setNextBossEligibleWeek(restoredNextBossWeek);
+    setFactionFavorUsedWeek(data.factionFavorUsedWeek ?? {});
+    setSanctuaryWardUsedWeek(data.sanctuaryWardUsedWeek ?? 0);
+    setMerchantDiscountTicket(Boolean(data.merchantDiscountTicket));
+    setFreeSwapBonus(data.freeSwapBonus ?? 0);
     setActiveServiceFacility(null);
     setSwapModalQuestId(null);
     setQuestCooldowns(data.questCooldowns ?? {});
@@ -960,12 +1024,19 @@ export default function App() {
       townLevel,
       scenarioRoute,
       development,
-      track
+      track,
+      parties,
+      day,
+      nextPrereqEligibleWeek,
+      nextBossEligibleWeek
     );
     setActiveScenarioTrack(track);
     if (
       !progress.waitingForTownLevel &&
       !progress.waitingForAttributeThreshold &&
+      !progress.waitingForPrereqPower &&
+      !progress.waitingForPrereqInterval &&
+      !progress.waitingForBossInterval &&
       progress.activeQuestTemplate
     ) {
       if (progress.activeQuestTemplate.isBoss) {
@@ -1278,22 +1349,127 @@ export default function App() {
     const cost = getFactionAidCost(cur);
     if (gold < cost) return;
     const meta = FACTION_META[factionId];
-    const rivalId = meta.rivalId;
-    const rivalMeta = FACTION_META[rivalId];
-    const nextSelf = Math.min(100, cur + 12);
-    const nextRival = Math.max(0, (factions[rivalId] ?? 50) - 4);
+    const nextSelf = Math.min(100, cur + 10);
     setGold((g) => g - cost);
     setFactions((prev) => ({
       ...prev,
       [factionId]: nextSelf,
-      [rivalId]: nextRival,
     }));
     setChronicle((prev) =>
       [
         {
           day,
-          message: `【外交支援】${meta.name}へ支援物資を贈り信用 ${nextSelf} へ上昇（-${cost}G / ${rivalMeta.name} ${nextRival}）。`,
+          message: `【人脈支援】${meta.name}へ支援物資を贈り信用 ${nextSelf} へ上昇（-${cost}G）。`,
           kind: 'info' as const,
+        },
+        ...prev,
+      ].slice(0, 45)
+    );
+    sound.playSuccess();
+  }
+
+  function triggerFactionFavor(factionId: FactionId) {
+    const standing = Math.round(factions[factionId] ?? 50);
+    if (standing < 60) return;
+    if (factionFavorUsedWeek[factionId] === day) return;
+    const isIntimate = standing >= 75;
+    const meta = FACTION_META[factionId];
+    const favorMeta = FACTION_FAVOR_META[factionId];
+    const rivalId = meta.rivalId;
+    const rivalMeta = FACTION_META[rivalId];
+
+    setFactionFavorUsedWeek((prev) => ({ ...prev, [factionId]: day }));
+    setFactions((prev) => ({
+      ...prev,
+      [rivalId]: Math.max(0, (prev[rivalId] ?? 50) - 2),
+    }));
+
+    let detailNote = '';
+    if (factionId === 'merchants') {
+      const bonusGold = isIntimate ? 150 : 80;
+      setGold((g) => g + bonusGold);
+      setMerchantDiscountTicket(true);
+      detailNote = `臨時資金 +${bonusGold}G ＆ 次の装備購入-15%割引券を獲得`;
+    } else if (factionId === 'lords') {
+      const threatDrop = isIntimate ? 20 : 12;
+      setThreat((t) => Math.max(0, t - threatDrop));
+      setParties((prev) =>
+        prev.map((p) =>
+          p.condition === 'ready' || p.condition === 'injured'
+            ? { ...p, morale: Math.min(100, (p.morale ?? 68) + 8) }
+            : p
+        )
+      );
+      detailNote = `脅威度 -${threatDrop}% ＆ 待機部隊の士気 +8`;
+    } else if (factionId === 'sanctuary') {
+      if (isIntimate) {
+        setParties((prev) =>
+          prev.map((p) => {
+            if (p.condition === 'on_mission') return p;
+            const nextRec = Math.max(0, p.recoveryDays - 1);
+            return {
+              ...p,
+              recoveryDays: nextRec,
+              condition: p.condition === 'injured' && nextRec === 0 ? 'ready' : p.condition,
+              fatigue: Math.max(0, (p.fatigue ?? 0) - 30),
+              satisfaction: Math.min(100, (p.satisfaction ?? 70) + 5),
+            };
+          })
+        );
+        detailNote = '全待機部隊の療養-1週・疲労-30%・満足度+5';
+      } else {
+        const injuredSorted = parties
+          .filter((p) => p.condition === 'injured')
+          .sort((a, b) => b.recoveryDays - a.recoveryDays);
+        const fallbackSorted = parties
+          .filter((p) => p.condition !== 'on_mission')
+          .sort((a, b) => (b.fatigue ?? 0) - (a.fatigue ?? 0));
+        const target = injuredSorted[0] ?? fallbackSorted[0];
+        if (target) {
+          setParties((prev) =>
+            prev.map((p) => {
+              if (p.id !== target.id) return p;
+              const nextRec = Math.max(0, p.recoveryDays - 1);
+              return {
+                ...p,
+                recoveryDays: nextRec,
+                condition:
+                  p.condition === 'injured' && nextRec === 0 ? 'ready' : p.condition,
+                fatigue: Math.max(0, (p.fatigue ?? 0) - 25),
+              };
+            })
+          );
+          detailNote = `${target.name}の療養-1週・疲労-25%`;
+        } else {
+          detailNote = '対象部隊が不在のため祈祷の恩恵のみ記録';
+        }
+      }
+    } else if (factionId === 'explorers') {
+      const swapGain = isIntimate ? 2 : 1;
+      const surveyGain = isIntimate ? 35 : 20;
+      setFreeSwapBonus((n) => n + swapGain);
+      const candidates = surveyRegions.filter((r) => r.progress < 100);
+      if (candidates.length > 0) {
+        const picked =
+          candidates[Math.floor(Math.random() * candidates.length)];
+        const nextProgress = Math.min(100, picked.progress + surveyGain);
+        setSurveyRegions((prev) =>
+          prev.map((r) =>
+            r.id === picked.id ? { ...r, progress: nextProgress } : r
+          )
+        );
+        detailNote = `無料差し替え+${swapGain}回 ＆ 「${SURVEY_REGION_META[picked.id].name}」開拓進捗+${surveyGain}%（${nextProgress}%）`;
+      } else {
+        detailNote = `無料差し替え+${swapGain}回（全地域踏破済み）`;
+      }
+    }
+
+    setChronicle((prev) =>
+      [
+        {
+          day,
+          message: `【特別支援：${favorMeta.title}】${meta.name}（${isIntimate ? '親密' : '友好'}）より支援を受けた。${detailNote}（${rivalMeta.name} -2）。`,
+          kind: 'growth' as const,
         },
         ...prev,
       ].slice(0, 45)
@@ -1338,7 +1514,8 @@ export default function App() {
     partyId: string,
     memberId: string,
     slot: EquipmentSlot,
-    tier: 1 | 2 | 3 | 4 | 5
+    tier: 1 | 2 | 3 | 4 | 5,
+    isCustomOrder = false
   ) {
     const policy = getEquipmentShopPolicy(
       facilityId,
@@ -1349,20 +1526,31 @@ export default function App() {
     if (!policy.unlocked || !policy.slots.includes(slot) || tier > policy.maxTier) {
       return;
     }
+    if (isCustomOrder && (factions.merchants ?? 50) < 75) {
+      return;
+    }
     const party = parties.find((p) => p.id === partyId);
     if (!party || party.condition === 'on_mission') return;
     const member = party.members?.find((m) => m.id === memberId);
     if (!member) return;
+    const baseCost = isCustomOrder
+      ? Math.round(getGuildSupplyCost(tier) * 1.25)
+      : getGuildSupplyCost(tier);
+    const discounted = baseCost * (1 - policy.discountRate);
     const cost = Math.max(
       10,
-      Math.round(getGuildSupplyCost(tier) * (1 - policy.discountRate))
+      Math.round(merchantDiscountTicket ? discounted * 0.85 : discounted)
     );
     if (gold < cost) return;
-    const newItem = buildGuildSupplyItem(slot, tier);
+    const newItem = isCustomOrder
+      ? buildMerchantCustomOrderItem(slot, tier)
+      : buildGuildSupplyItem(slot, tier);
     const check = canEquipItemOnMember(member, newItem);
     if (!check.canEquip) return;
 
+    const usedTicket = merchantDiscountTicket;
     setGold((g) => g - cost);
+    if (usedTicket) setMerchantDiscountTicket(false);
     setParties((prev) =>
       prev.map((p) => {
         if (p.id !== partyId) return p;
@@ -1388,7 +1576,7 @@ export default function App() {
       [
         {
           day,
-          message: `【${shopName}】${party.name}の${member.name}に${slotMeta.slotLabel}「${newItem.name}（戦力+${newItem.power}）」を購入・支給した（-${cost}G / 満足度+8）。`,
+          message: `【${shopName}${isCustomOrder ? '・特注' : ''}】${party.name}の${member.name}に${slotMeta.slotLabel}「${newItem.name}（戦力+${newItem.power}）」を購入・支給した（-${cost}G${usedTicket ? '・割引券適用' : ''} / 満足度+8）。`,
           kind: 'growth' as const,
         },
         ...prev,
@@ -1437,7 +1625,10 @@ export default function App() {
           exp: nextExp,
           nextExp: nextReq,
           requiredReputation: nextRep,
-          bondLevel: Math.min(100, (p.bondLevel ?? 15) + course.bondGain),
+          bondLevel: applyDiminishingBondGain(
+            p.bondLevel ?? 15,
+            course.bondGain
+          ).nextBond,
         };
       })
     );
@@ -1530,9 +1721,12 @@ export default function App() {
             targetQuest.category,
             targetCategory
           ).cost;
-    const swapCost = isSpecialSwap
-      ? rawSwapCost
-      : Math.round(rawSwapCost * (1 - swapDiscountRate));
+    const usingFreeSwapBonus = !isSpecialSwap && freeSwapBonus > 0;
+    const swapCost = usingFreeSwapBonus
+      ? 0
+      : isSpecialSwap
+        ? rawSwapCost
+        : Math.round(rawSwapCost * (1 - swapDiscountRate));
     if (gold < swapCost) return;
 
     const idx = deskQuests.findIndex((q) => q.id === targetQuest.id);
@@ -1589,6 +1783,9 @@ export default function App() {
         ...prev,
       ]);
       sound.playSkip();
+    } else if (usingFreeSwapBonus) {
+      setFreeSwapBonus((n) => Math.max(0, n - 1));
+      sound.playPaperSelect();
     } else {
       setDailyQuestSwapCount((c) => c + 1);
       sound.playPaperSelect();
@@ -1639,6 +1836,14 @@ export default function App() {
     setGold((g) => g - cost + gainedGoldBonus);
     setDevelopment(finalDev);
 
+    const effectiveNextBossWeek =
+      priorPeak < 2 && nextLevel >= 2
+        ? Math.max(nextBossEligibleWeek, day + 1)
+        : nextBossEligibleWeek;
+    if (effectiveNextBossWeek !== nextBossEligibleWeek) {
+      setNextBossEligibleWeek(effectiveNextBossWeek);
+    }
+
     const hasScenarioInProgress =
       Object.values(partyAssignments).flat().some((q) => q.isScenario) ||
       parties.some((p) => p.activeMission?.quests.some((q) => q.isScenario));
@@ -1648,11 +1853,18 @@ export default function App() {
         nextLevel,
         scenarioRoute,
         finalDev,
-        activeScenarioTrack
+        activeScenarioTrack,
+        parties,
+        day,
+        nextPrereqEligibleWeek,
+        effectiveNextBossWeek
       );
       const nextTemplate =
         !updatedProgress.waitingForTownLevel &&
-        !updatedProgress.waitingForAttributeThreshold
+        !updatedProgress.waitingForAttributeThreshold &&
+        !updatedProgress.waitingForPrereqPower &&
+        !updatedProgress.waitingForPrereqInterval &&
+        !updatedProgress.waitingForBossInterval
           ? updatedProgress.activeQuestTemplate
           : null;
       if (nextTemplate?.isBoss) {
@@ -1664,7 +1876,9 @@ export default function App() {
           completedScenarioKeys,
           scenarioRoute,
           finalDev,
-          activeScenarioTrack
+          activeScenarioTrack,
+          nextPrereqEligibleWeek,
+          effectiveNextBossWeek
         );
         if (refreshedBoss?.scenarioKey !== scenarioQuest?.scenarioKey) {
           setScenarioQuest(refreshedBoss);
@@ -1794,6 +2008,9 @@ export default function App() {
       newlyCompletedScenarioKeys,
       newlyResolvedCooldownTitles,
       nextScenarioQuest,
+      nextPrereqEligibleWeek: updatedNextPrereqEligibleWeek,
+      nextBossEligibleWeek: updatedNextBossEligibleWeek,
+      nextSanctuaryWardUsedWeek: updatedSanctuaryWardUsedWeek,
       report,
     } = resolveDayDispatches(
       day,
@@ -1817,6 +2034,9 @@ export default function App() {
         factions,
         surveyRegions,
         surveyAssignments: effectiveBossAssault ? {} : surveyAssignments,
+        nextPrereqEligibleWeek,
+        nextBossEligibleWeek,
+        sanctuaryWardUsedWeek,
       }
     );
 
@@ -1826,6 +2046,9 @@ export default function App() {
     }
     setSurveyAssignments({});
     setScenarioQuest(nextScenarioQuest);
+    setNextPrereqEligibleWeek(updatedNextPrereqEligibleWeek);
+    setNextBossEligibleWeek(updatedNextBossEligibleWeek);
+    setSanctuaryWardUsedWeek(updatedSanctuaryWardUsedWeek);
     setBossAssaultCommitted(false);
     setParties(updatedParties);
     setGold((g) => Math.max(0, g + report.totalGoldDelta));
@@ -1976,6 +2199,13 @@ export default function App() {
         });
       }
     }
+    for (const note of report.sanctuaryWardNotes ?? []) {
+      newLogs.push({
+        day,
+        message: note.startsWith('【聖堂の加護】') ? note : `【聖堂の加護】${note}`,
+        kind: 'growth',
+      });
+    }
     if (report.bossAssault) {
       const ba = report.bossAssault;
       if (ba.outcome === 'great_success' || ba.outcome === 'success') {
@@ -2014,15 +2244,24 @@ export default function App() {
       if (r.outcome === 'wiped_out') {
         newLogs.push({
           day,
-          message: `【悲報】${r.partyName}が合成難度★${r.combinedDifficulty}の任務にて全滅（評判 ${r.reputationDelta}）。`,
+          message: `【悲報】${r.partyName}が合成難度★${r.combinedDifficulty}の任務にて全滅（評判 ${r.reputationDelta}／生存部隊の機嫌 -8）。`,
           kind: 'warning',
         });
-      } else if (r.leveledUp) {
-        newLogs.push({
-          day,
-          message: `${r.partyName}が成長し Lv.${r.partyLevelAfter} に到達。`,
-          kind: 'growth',
-        });
+      } else {
+        if (r.lostEquipmentName) {
+          newLogs.push({
+            day,
+            message: `【装備喪失】${r.partyName}が撤退戦で${r.lostEquipmentSlotLabel ?? '装備'}「${r.lostEquipmentName}」を紛失した。`,
+            kind: 'warning',
+          });
+        }
+        if (r.leveledUp) {
+          newLogs.push({
+            day,
+            message: `${r.partyName}が成長し Lv.${r.partyLevelAfter} に到達。`,
+            kind: 'growth',
+          });
+        }
       }
       for (const gain of r.equipmentGains ?? []) {
         if (gain.equipped) {
@@ -2192,7 +2431,9 @@ export default function App() {
       completedScenarioKeys,
       scenarioRoute,
       development,
-      activeScenarioTrack
+      activeScenarioTrack,
+      nextPrereqEligibleWeek,
+      nextBossEligibleWeek
     );
     const freshHand = generateDailyQuestHand(
       nextDayNumber,
@@ -2206,7 +2447,10 @@ export default function App() {
       cooldownSet,
       Boolean(nextScenario?.isBoss),
       activeScenarioTrack,
-      reputation
+      reputation,
+      nextPrereqEligibleWeek,
+      nextBossEligibleWeek,
+      factions
     );
     setDay(nextDayNumber);
     setQuestCooldowns(nextCooldowns);
@@ -2217,6 +2461,7 @@ export default function App() {
     setAssignModalQuest(null);
     setHandCapacity(capacity);
     setDailyQuestSwapCount(0);
+    setFreeSwapBonus(0);
     setWeeklyMarketPurchased(0);
     setActiveServiceFacility(null);
     setSwapModalQuestId(null);
@@ -2735,6 +2980,9 @@ export default function App() {
                     onUpgradeFacility={upgradeFacility}
                     onOpenFacilityService={setActiveServiceFacility}
                     onAidFaction={aidFaction}
+                    factionFavorUsedWeek={factionFavorUsedWeek}
+                    sanctuaryWardUsedWeek={sanctuaryWardUsedWeek}
+                    onTriggerFactionFavor={triggerFactionFavor}
                     onOpenHelp={() => setIsHelpOpen(true)}
                     onModalOpenChange={setIsTownSheetOpen}
                     tabRequest={townTabRequest}
@@ -2808,6 +3056,9 @@ export default function App() {
                   onUpgradeFacility={upgradeFacility}
                   onOpenFacilityService={setActiveServiceFacility}
                   onAidFaction={aidFaction}
+                  factionFavorUsedWeek={factionFavorUsedWeek}
+                  sanctuaryWardUsedWeek={sanctuaryWardUsedWeek}
+                  onTriggerFactionFavor={triggerFactionFavor}
                   onOpenHelp={() => setIsHelpOpen(true)}
                   onModalOpenChange={setIsTownSheetOpen}
                   tabRequest={townTabRequest}
@@ -3207,7 +3458,7 @@ export default function App() {
         title={
           summaryFacilitiesTab === 'facilities'
             ? 'ギルド施設拡張'
-            : '勢力との外交信用'
+            : '各勢力との人脈・信用'
         }
         subtitle="準備を終えてこの画面を閉じると翌週へ進みます"
         icon={
@@ -3237,7 +3488,7 @@ export default function App() {
         <div
           className="grid grid-cols-2 border-b border-[#33271e] bg-[#16100c]"
           role="tablist"
-          aria-label="施設・外交の切り替え"
+          aria-label="施設・人脈の切り替え"
         >
           <button
             type="button"
@@ -3278,7 +3529,7 @@ export default function App() {
             }`}
           >
             <Handshake size={13} aria-hidden="true" />
-            <span>外交</span>
+            <span>人脈</span>
             {(() => {
               const alertCount = FACTION_ORDER.filter(
                 (id) => (factions[id] ?? 50) < 35
@@ -3306,7 +3557,11 @@ export default function App() {
           <DiplomacyList
             gold={gold}
             factions={factions}
+            day={day}
+            factionFavorUsedWeek={factionFavorUsedWeek}
+            sanctuaryWardUsedWeek={sanctuaryWardUsedWeek}
             onAidFaction={aidFaction}
+            onTriggerFactionFavor={triggerFactionFavor}
           />
         )}
       </SheetFrame>
@@ -3321,6 +3576,7 @@ export default function App() {
         factions={factions}
         parties={parties}
         weeklyMarketPurchased={weeklyMarketPurchased}
+        merchantDiscountTicket={merchantDiscountTicket}
         onBuyEquipment={buyFacilityEquipment}
         onTrainParty={trainPartyAtFacility}
         onBuyMaterials={buyMaterialsAtMarket}
@@ -3366,6 +3622,7 @@ export default function App() {
         townLevel={townLevel}
         dailySwapCount={dailyQuestSwapCount}
         swapDiscountRate={swapDiscountRate}
+        freeSwapBonus={freeSwapBonus}
         onConfirmSwap={(targetCategory, targetDifficulty) => {
           if (swapModalQuest) {
             executeQuestSwap(swapModalQuest, targetCategory, targetDifficulty);
@@ -3544,10 +3801,10 @@ export default function App() {
           </div>
           <div>
             <h3 className="font-semibold text-amber-300">
-              11. ギルド施設・勢力外交・周辺開拓・状態管理（7軸システム）
+              11. ギルド施設・各勢力の人脈・周辺開拓・状態管理（7軸システム）
             </h3>
             <p className="mt-1 text-xs">
-              「街」パネルの［施設］タブでは資金と開拓資材を使って7つの施設（鍛冶工房・板金工房・訓練場・取得品市場・救護室・酒場・温泉）を建設・拡張でき、［外交］タブでは4勢力（商業組合・領主衛兵隊・聖堂魔術院・冒険者連盟）との信用を管理できます。武器・防具の購入、有料訓練、資材購入は中立(35)で利用可能になり、友好(60)・親密(75)で上位機能や割引が段階解放されます。また1ルート制覇後もセーブデータは保持され、「つづきから」で別シナリオへ続けて挑戦できます。
+              「街」パネルの［施設］タブでは資金と開拓資材を使って7つの施設（鍛冶工房・板金工房・訓練場・取得品市場・救護室・酒場・温泉）を建設・拡張でき、［人脈］タブでは4勢力（商業組合・領主衛兵隊・聖堂魔術院・冒険者連盟）との信用を管理できます。武器・防具の購入、有料訓練、資材購入は中立(35)で利用可能になり、友好(60)・親密(75)で上位機能や割引が段階解放されます。また1ルート制覇後もセーブデータは保持され、「つづきから」で別シナリオへ続けて挑戦できます。
             </p>
           </div>
           {gameState !== 'TITLE_MENU' && (

@@ -10,6 +10,11 @@ import {
   getPartyConditionModifiers,
 } from '../../data/sevenAxesData';
 import {
+  ARCHETYPE_META,
+  getHealthStatusLabel,
+  inferPartyArchetype,
+} from '../../data/archetypeData';
+import {
   AdventurerParty,
   ChronicleEntry,
   Quest,
@@ -82,6 +87,12 @@ export function PartyPanel({
             : undefined;
         const gearBonus = getPartyEquipmentBonus(party);
         const condMods = getPartyConditionModifiers(party);
+        const archMeta = ARCHETYPE_META[inferPartyArchetype(party)];
+        const healthStatus = getHealthStatusLabel(
+          party.condition,
+          condMods.fatigue,
+          party.recoveryDays
+        );
 
         return (
           <div
@@ -114,11 +125,17 @@ export function PartyPanel({
                       </span>
                     )}
                   </div>
-                  <div className="mt-0.5 flex items-center gap-1 text-[10px] text-[#c2b29f]">
+                  <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[10px] text-[#c2b29f]">
                     <span className="font-mono-tabular font-bold text-amber-300">
                       Lv.{party.level}/{maxPartyLv}
                     </span>
                     <ElementSymbol element={party.element} size={11} showLabel={false} />
+                    <span
+                      className={`rounded border px-1 py-px text-[9px] font-semibold leading-none ${archMeta.badgeClass}`}
+                      title={`${archMeta.label}: ${archMeta.strengthNote}`}
+                    >
+                      {archMeta.shortLabel}
+                    </span>
                     <span className="font-mono-tabular">{party.memberCount}名</span>
                     {gearBonus.successBonusPct > 0 && (
                       <span className="font-mono-tabular text-emerald-300">
@@ -164,10 +181,10 @@ export function PartyPanel({
                 {isOnMission && party.activeMission
                   ? `遠征中 あと${party.activeMission.daysRemaining}週`
                   : isInjured
-                    ? `療養中 あと${party.recoveryDays}週`
+                    ? healthStatus.label
                     : surveyRegionId
                       ? `開拓: ${SURVEY_REGION_META[surveyRegionId].name}`
-                      : `待機 · ${condMods.fatigueStatusLabel}`}
+                      : `待機 · ${healthStatus.label}`}
               </span>
             </div>
 
@@ -183,7 +200,7 @@ export function PartyPanel({
               >
                 疲労 {condMods.fatigue}%
               </span>
-              <span>士気 {condMods.morale}</span>
+              <span>機嫌:{condMods.moraleStatusLabel}</span>
               <span>絆 {condMods.bondLevel}</span>
               <span
                 className={

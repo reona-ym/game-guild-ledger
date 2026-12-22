@@ -30,6 +30,11 @@ import {
   getPartyConditionModifiers,
 } from '../data/sevenAxesData';
 import {
+  ARCHETYPE_META,
+  getHealthStatusLabel,
+  inferPartyArchetype,
+} from '../data/archetypeData';
+import {
   HERO_PORTRAIT_BORDER_CLASS,
   HERO_PORTRAIT_SRC,
   ROLE_PORTRAIT_BORDER_CLASS,
@@ -155,6 +160,12 @@ export function PartyDetailModal({
   const isConfirming = confirmPartyId === party.id;
   const partyGearBonus = getPartyEquipmentBonus(party);
   const condMods = getPartyConditionModifiers(party);
+  const archMeta = ARCHETYPE_META[inferPartyArchetype(party)];
+  const healthStatus = getHealthStatusLabel(
+    party.condition,
+    condMods.fatigue,
+    party.recoveryDays
+  );
   const members = party.members ?? [];
   const isOnMission = party.condition === 'on_mission';
 
@@ -255,10 +266,18 @@ export function PartyDetailModal({
       <div className="space-y-4 p-4 sm:space-y-5 sm:p-6">
         <div className="grid grid-cols-2 gap-3 rounded-lg border border-[#3a2e24] bg-[#19130f] p-3.5 text-xs sm:grid-cols-4">
           <div>
-            <p className="text-[#9e8c77]">現在レベル</p>
-            <p className="mt-1 font-mono-tabular text-base font-bold text-amber-300">
-              Lv.{party.level}/{maxPartyLv}
-              {party.isHeroParty ? ' · 勇者' : ''}
+            <p className="text-[#9e8c77]">現在レベル / 編成型</p>
+            <p className="mt-1 flex flex-wrap items-center gap-1.5 font-mono-tabular text-base font-bold text-amber-300">
+              <span>
+                Lv.{party.level}/{maxPartyLv}
+                {party.isHeroParty ? ' · 勇者' : ''}
+              </span>
+              <span
+                className={`rounded border px-1.5 py-0.5 font-sans text-[10px] font-semibold ${archMeta.badgeClass}`}
+                title={`${archMeta.strengthNote} / ${archMeta.weaknessNote}`}
+              >
+                {archMeta.label}
+              </span>
             </p>
           </div>
           <div>
@@ -288,12 +307,12 @@ export function PartyDetailModal({
                 {isOnMission && party.activeMission
                   ? `遠征中（あと${party.activeMission.daysRemaining}週）`
                   : party.condition === 'injured'
-                    ? `療養中（あと${party.recoveryDays}週）`
+                    ? healthStatus.label
                     : surveyRegionId
                       ? `開拓予定（${SURVEY_REGION_META[surveyRegionId].name}）`
                       : repShort
                         ? '評判不足'
-                        : '待機中'}
+                        : healthStatus.label}
               </span>
             </p>
           </div>
@@ -416,7 +435,7 @@ export function PartyDetailModal({
 
             <div className="space-y-1 rounded border border-[#2d231b] bg-[#140f0c] p-2.5">
               <div className="flex items-center justify-between font-mono-tabular">
-                <span className="text-[#bba993]">士気</span>
+                <span className="text-[#bba993]">機嫌 / 士気</span>
                 <span
                   className={
                     condMods.morale >= 80

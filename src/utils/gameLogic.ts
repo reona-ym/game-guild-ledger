@@ -28,13 +28,25 @@ import {
   getScenarioProgress,
 } from '../data/scenarioData';
 import {
+  buildExplorerRelicItem,
   buildQuestDropEquipment,
   createMembersForParty,
   equipBestMemberUpgrade,
+  EQUIPMENT_SLOT_META,
+  EQUIPMENT_SLOT_ORDER,
+  evaluateGearShortfallPenalty,
   getGuildSupplyCost,
   getPartyEquipmentBonus,
   QUEST_EQUIPMENT_DROP_CHANCE,
 } from '../data/equipmentData';
+import {
+  evaluateFailureRiskProfile,
+  FailureSeverity,
+  getArchetypeMatchup,
+  inferPartyArchetype,
+  inferQuestArchetype,
+  PREREQ_INTERVAL_WEEKS,
+} from '../data/archetypeData';
 import {
   FACTION_META,
   FACTION_ORDER,
@@ -44,8 +56,11 @@ import {
   NEW_BELOW_STANDARD_CAP,
   OVERWORK_FATIGUE_THRESHOLD,
   SURVEY_REGION_META,
+  applyDiminishingBondGain,
   estimateMissionSatisfactionDelta,
   getIdleFatigueRecovery,
+  getMissionSatisfactionReason,
+  getOtherFactionIds,
   getPartyConditionModifiers,
   getQuestFaction,
   getQuestFatigueCost,
@@ -521,6 +536,7 @@ function enrichQuestAxesFields(quest: Quest): Quest {
     factionId,
     fatigueCost,
     rewardMaterials,
+    preferredArchetype: quest.preferredArchetype ?? inferQuestArchetype(quest),
   };
 }
 
@@ -710,18 +726,27 @@ export function resolveNextScenarioQuestForDay(
   completedScenarioKeys: string[],
   scenarioRoute: ScenarioRoute | null = null,
   development: TownDevelopment = INITIAL_TOWN_DEVELOPMENT,
-  activeScenarioTrack: ScenarioTrack = 'main'
+  activeScenarioTrack: ScenarioTrack = 'main',
+  nextPrereqEligibleWeek?: number,
+  nextBossEligibleWeek?: number
 ): Quest | null {
   const progress = getScenarioProgress(
     completedScenarioKeys,
     townLevel,
     scenarioRoute,
     development,
-    activeScenarioTrack
+    activeScenarioTrack,
+    activeParties,
+    day,
+    nextPrereqEligibleWeek,
+    nextBossEligibleWeek
   );
   if (
     progress.waitingForTownLevel ||
     progress.waitingForAttributeThreshold ||
+    progress.waitingForPrereqPower ||
+    progress.waitingForPrereqInterval ||
+    progress.waitingForBossInterval ||
     !progress.activeQuestTemplate ||
     !progress.activeQuestTemplate.isBoss
   ) {
@@ -755,7 +780,10 @@ export function generateDailyQuestHand(
   cooldownTitles?: Set<string>,
   hasActiveBossOverride = false,
   activeScenarioTrack: ScenarioTrack = 'main',
-  reputation = 30
+  reputation = 30,
+  nextPrereqEligibleWeek?: number,
+  nextBossEligibleWeek?: number,
+  factions?: FactionStanding
 ): Quest[] {
   const stage = getTownStage(townLevel);
   const maxDiff = stage.maxQuestDifficulty;
@@ -779,13 +807,20 @@ export function generateDailyQuestHand(
         townLevel,
         scenarioRoute,
         development,
-        activeScenarioTrack
+        activeScenarioTrack,
+        activeParties,
+        day,
+        nextPrereqEligibleWeek,
+        nextBossEligibleWeek
       )
     : null;
   const expectedPrereq =
     progress &&
     !progress.waitingForTownLevel &&
     !progress.waitingForAttributeThreshold &&
+    !progress.waitingForPrereqPower &&
+    !progress.waitingForPrereqInterval &&
+    !progress.waitingForBossInterval &&
     progress.activeQuestTemplate &&
     !progress.activeQuestTemplate.isBoss
       ? progress.activeQuestTemplate
@@ -1047,6 +1082,40 @@ export function generateDailyQuestHand(
     });
   });
 
+  // Intimate (75+) faction special quests: Lords (special bounty) & Sanctuary (purification)
+  if (factions && newlyDrawnNormals.length > 0) {
+    const regularIndices = newlyDrawnNormals
+      .map((q, idx) => (!q.isPersistent && !q.isTrouble && !q.isScenario ? idx : -1))
+      .filter((idx) => idx >= 0);
+    let cursor = regularIndices.length - 1;
+    if ((factions.lords ?? 50) >= 75 && cursor >= 0 && Math.random() < 0.65) {
+      const targetIdx = regularIndices[cursor];
+      cursor -= 1;
+      const base = newlyDrawnNormals[targetIdx];
+      newlyDrawnNormals[targetIdx] = {
+        ...base,
+        title: `衛兵隊・特別討伐要請：${base.title}`,
+        client: '領主衛兵隊司令部',
+        rewardGold: Math.round(base.rewardGold * 1.35),
+        rewardProsperity: Math.round(base.rewardProsperity * 1.2),
+        factionId: 'lords',
+        factionSpecial: 'lords',
+      };
+    }
+    if ((factions.sanctuary ?? 50) >= 75 && cursor >= 0 && Math.random() < 0.65) {
+      const targetIdx = regularIndices[cursor];
+      const base = newlyDrawnNormals[targetIdx];
+      newlyDrawnNormals[targetIdx] = {
+        ...base,
+        title: `聖堂・浄化要請：${base.title}`,
+        client: '聖堂魔術院',
+        rewardGold: Math.round(base.rewardGold * 1.15),
+        factionId: 'sanctuary',
+        factionSpecial: 'sanctuary',
+      };
+    }
+  }
+
   return [
     ...(drawnPrereq ? [enrichQuestAxesFields(drawnPrereq)] : []),
     ...kept,
@@ -1109,15 +1178,29 @@ export function evaluateBossAssault(
   const lvShortfall = Math.max(0, targetLevel - effectivePowerLevel);
   const lvSurplus = Math.max(0, effectivePowerLevel - targetLevel);
 
-  const base = 84 - lvShortfall * 11 + Math.min(4, lvSurplus) * 3;
+  const base =
+    (bossQuest.isFinalBoss ? 72 : 82) -
+    lvShortfall * 12 +
+    Math.min(4, lvSurplus) * 3;
   const squadMod = isFullForce ? 8 : -(expectedFullCount - readyCount) * 16;
   const elemMod =
     matchedElementsCount >= 2 ? 12 : matchedElementsCount === 1 ? 8 : 0;
-  const heroBonus =
-    bossQuest.isFinalBoss &&
-    readyParties.some((p) => p.isHeroParty && p.level >= 8)
-      ? 8
-      : 0;
+  const maxHeroLv = readyParties
+    .filter((p) => p.isHeroParty)
+    .reduce((max, p) => Math.max(max, p.level), 0);
+  const rawHeroBonus =
+    maxHeroLv >= 8
+      ? 18
+      : maxHeroLv === 7
+        ? 13
+        : maxHeroLv === 6
+          ? 8
+          : maxHeroLv === 5
+            ? 4
+            : 0;
+  const heroBonus = bossQuest.isFinalBoss
+    ? rawHeroBonus
+    : Math.round(rawHeroBonus * 0.5);
   const avgEquipmentBonus = Math.round(
     readyParties.reduce(
       (sum, p) => sum + getPartyEquipmentBonus(p).bossBonusPct,
@@ -1130,8 +1213,15 @@ export function evaluateBossAssault(
       0
     ) / readyCount
   );
+  const gearCheck = evaluateGearShortfallPenalty(
+    readyParties,
+    bossQuest.difficulty,
+    'boss'
+  );
   const lordsTrust = context?.factions?.lords ?? 50;
   const lordsSupportPct = lordsTrust >= 60 ? 4 : lordsTrust < 30 ? -4 : 0;
+  const explorerIntelBonusPct = (context?.factions?.explorers ?? 50) >= 75 ? 6 : 0;
+  const totalIntelBonusPct = surveyIntelBonusPct + explorerIntelBonusPct;
 
   const successRate = Math.max(
     5,
@@ -1144,8 +1234,9 @@ export function evaluateBossAssault(
           heroBonus +
           avgEquipmentBonus +
           avgConditionBonus +
-          surveyIntelBonusPct +
-          lordsSupportPct
+          totalIntelBonusPct +
+          lordsSupportPct -
+          gearCheck.penaltyPct
       )
     )
   );
@@ -1184,17 +1275,24 @@ export function evaluateBossAssault(
           : '強敵・苦戦予想';
 
   const intelNote =
-    surveyIntelBonusPct > 0
-      ? `（情報解析・開拓支援 +${surveyIntelBonusPct}%反映中）`
+    totalIntelBonusPct > 0
+      ? `（情報解析・開拓・連盟支援 +${totalIntelBonusPct}%反映中）`
+      : '';
+
+  const gearNote =
+    gearCheck.penaltyPct > 0
+      ? `（装備不足 -${gearCheck.penaltyPct}%：平均${gearCheck.avgGearPower}/目標${gearCheck.requiredGearPower}）`
       : '';
 
   const adviceText = !isFullForce
-    ? `契約上限 ${expectedFullCount}組のうち ${readyCount}組しか待機していないため討伐率が大きく下がっています。全組揃えて挑むのが鉄則です。`
-    : successRate >= 88
-      ? `全${readyCount}組が揃い、十分な戦力と気質相性が噛み合っています。1週決戦で一気に討伐できる見込みです。${intelNote}`
-      : successRate >= 68
-        ? `全${readyCount}組が揃っていますが油断できない強敵です。疲労回復や開拓情報・弱点気質を整えるとさらに安定します。${intelNote}`
-        : `全${readyCount}組が揃っていますが推奨Lv.${targetLevel}に対し戦力が不足しています。育成や装備・開拓で底上げしてから挑みましょう。${intelNote}`;
+    ? `契約上限 ${expectedFullCount}組のうち ${readyCount}組しか待機していないため討伐率が大きく下がっています。全組揃えて挑むのが鉄則です。${gearNote}`
+    : gearCheck.penaltyPct >= 15
+      ? `全${readyCount}組が揃っていますが、装備水準が大きく不足しています（平均${gearCheck.avgGearPower}/目標${gearCheck.requiredGearPower}）。鍛冶・板金で装備を更新して挑みましょう。${intelNote}`
+      : successRate >= 88
+        ? `全${readyCount}組が揃い、十分な戦力と気質相性が噛み合っています。1週決戦で一気に討伐できる見込みです。${intelNote}${gearNote}`
+        : successRate >= 68
+          ? `全${readyCount}組が揃っていますが油断できない強敵です。疲労回復や開拓情報・弱点気質を整えるとさらに安定します。${intelNote}${gearNote}`
+          : `全${readyCount}組が揃っていますが推奨Lv.${targetLevel}に対し戦力が不足しています。育成や装備・開拓で底上げしてから挑みましょう。${intelNote}${gearNote}`;
 
   return {
     readyParties,
@@ -1211,7 +1309,11 @@ export function evaluateBossAssault(
     riskTag,
     tierLabel,
     adviceText,
-    surveyIntelBonusPct,
+    surveyIntelBonusPct: totalIntelBonusPct,
+    avgGearPower: gearCheck.avgGearPower,
+    requiredGearPower: gearCheck.requiredGearPower,
+    gearShortfallPenaltyPct: gearCheck.penaltyPct,
+    keepsakeExemptCount: gearCheck.keepsakeExemptCount,
   };
 }
 
@@ -1238,6 +1340,31 @@ export function evaluateSynthesizedQuests(
   const elementRatio = questCount > 0 ? matchedElementsCount / questCount : 0;
   const elementBonus = Math.round(ELEMENT_SUCCESS_BONUS * elementRatio);
 
+  const partyArchetype = inferPartyArchetype(party);
+  const archetypeMatchups = quests.map((q) => {
+    const qArch = inferQuestArchetype(q);
+    return { qArch, match: getArchetypeMatchup(partyArchetype, qArch) };
+  });
+  const archetypeBonusPct =
+    questCount > 0
+      ? Math.round(
+          archetypeMatchups.reduce((s, m) => s + m.match.bonusPct, 0) /
+            questCount
+        )
+      : 0;
+  const archetypeMismatchCount = archetypeMatchups.filter(
+    (m) => m.match.relation === 'mismatch'
+  ).length;
+  const primaryQuestArchetype = archetypeMatchups[0]?.qArch ?? 'balanced';
+  const archetypeMatchLabel =
+    archetypeBonusPct > 0
+      ? `型一致（+${archetypeBonusPct}%）`
+      : archetypeBonusPct < 0
+        ? `型不利（${archetypeBonusPct}%）`
+        : partyArchetype === 'balanced'
+          ? '均衡（±0%）'
+          : '中立（±0%）';
+
   const isLongSynthesis = questCount >= 2 && totalDays >= 2;
   const longExtraDays = isLongSynthesis ? totalDays - 1 : 0;
   const longSynthRewardMult = isLongSynthesis ? 1 + longExtraDays * 0.18 : 1;
@@ -1255,6 +1382,11 @@ export function evaluateSynthesizedQuests(
     quests,
     party.level,
     party.bondLevel ?? 15
+  );
+  const satisfactionReasonLabel = getMissionSatisfactionReason(
+    quests,
+    party.level,
+    estimatedSatisfactionDelta
   );
   const satisfactionBondMitigationPct = condMods.dissatisfactionMitigationPct;
 
@@ -1289,19 +1421,37 @@ export function evaluateSynthesizedQuests(
     const lvShortfall = Math.max(0, targetLv - party.level);
     const synthPenalty = Math.max(0, questCount - 1) * 20;
     const baseRate = Math.max(25, 90 - lvShortfall * 10 - synthPenalty);
+    const heroBossBonus =
+      party.isHeroParty && party.level >= 5
+        ? party.level >= 8
+          ? 18
+          : party.level === 7
+            ? 13
+            : party.level === 6
+              ? 8
+              : 4
+        : 0;
+    const bossGearCheck = evaluateGearShortfallPenalty(
+      [party],
+      bossQuest.difficulty,
+      'boss'
+    );
     const rawSuccessRate = Math.max(
       5,
       Math.min(
         99,
         baseRate +
           elementBonus +
+          archetypeBonusPct +
+          heroBossBonus +
           equipmentBonusPct +
-          condMods.netSuccessModifierPct
+          condMods.netSuccessModifierPct -
+          bossGearCheck.penaltyPct
       )
     );
     const successRate =
-      bossQuest.isFinalBoss && party.level >= 8
-        ? Math.max(92, rawSuccessRate)
+      bossQuest.isFinalBoss && party.isHeroParty && party.level >= 8
+        ? Math.max(95, rawSuccessRate)
         : rawSuccessRate;
 
     const failRate = (100 - successRate) / 100;
@@ -1341,8 +1491,8 @@ export function evaluateSynthesizedQuests(
             : '苦戦予想';
 
     const adviceText =
-      bossQuest.isFinalBoss && party.level >= 8
-        ? '勇者一行が到達した最高Lv.8の精鋭です。気質を問わず92%以上の勝率で最終決戦を制覇できます。'
+      bossQuest.isFinalBoss && party.isHeroParty && party.level >= 8
+        ? '勇者一行が到達した最高Lv.8の精鋭です。気質を問わず95%以上の勝率で最終決戦を制覇できます。'
         : successRate >= 88
           ? '十分な戦力と相性が整っています。討伐成功の可能性が極めて高い決戦です。'
           : successRate >= 68
@@ -1369,6 +1519,20 @@ export function evaluateSynthesizedQuests(
       estimatedFatigueGain,
       estimatedSatisfactionDelta,
       satisfactionBondMitigationPct,
+      satisfactionReasonLabel,
+      partyArchetype,
+      questArchetype: primaryQuestArchetype,
+      archetypeBonusPct,
+      archetypeMatchLabel,
+      projectedFailureTier: wipeoutRiskPercent >= 5 ? 'wipeout' : successRate < 70 ? 'severe' : 'moderate',
+      dangerBadgeLabel: wipeoutRiskPercent >= 5 ? '全滅圏' : successRate < 70 ? '重傷・装備喪失圏' : '注意',
+      dangerTone: wipeoutRiskPercent >= 5 ? 'lethal' : successRate < 70 ? 'severe' : 'warn',
+      equipLossRiskPct: Math.round(failRate * (lvShortfall >= 2 ? 25 : 0)),
+      injuryWeeksRange: wipeoutRiskPercent >= 5 ? '全滅の恐れ' : '2〜4週',
+      avgGearPower: bossGearCheck.avgGearPower,
+      requiredGearPower: bossGearCheck.requiredGearPower,
+      gearShortfallPenaltyPct: bossGearCheck.penaltyPct,
+      keepsakeExemptCount: bossGearCheck.keepsakeExemptCount,
     };
   }
 
@@ -1376,29 +1540,37 @@ export function evaluateSynthesizedQuests(
 
   const baseRate = getBaseSuccessRate(diffGap);
 
+  const normalGearCheck = evaluateGearShortfallPenalty(
+    [party],
+    combinedDifficulty,
+    'normal'
+  );
+
   const successRate = Math.max(
     5,
     Math.min(
       99,
       baseRate +
         elementBonus +
+        archetypeBonusPct +
         equipmentBonusPct +
         condMods.netSuccessModifierPct -
-        longSynthRatePenalty
+        longSynthRatePenalty -
+        normalGearCheck.penaltyPct
     )
   );
 
-  let wipeoutChanceOnFail = 0;
-  if (diffGap >= 2) {
-    wipeoutChanceOnFail = diffGap === 2 ? 0.42 : diffGap === 3 ? 0.65 : 0.82;
-  }
-  if (isLongSynthesis && diffGap >= 1) {
-    wipeoutChanceOnFail += 0.1 * longExtraDays;
-  }
-  wipeoutChanceOnFail *= 1 - elementRatio * 0.45;
-
-  const failRate = (100 - successRate) / 100;
-  const wipeoutRiskPercent = Math.round(failRate * wipeoutChanceOnFail * 100);
+  const riskProfile = evaluateFailureRiskProfile({
+    diffGap,
+    mismatchCount: archetypeMismatchCount,
+    elementRatio,
+    fatigue: party.fatigue ?? 0,
+    morale: party.morale ?? 65,
+    successRate,
+    isLongSynthesis,
+    longExtraDays,
+  });
+  const wipeoutRiskPercent = riskProfile.wipeoutRiskPercent;
 
   const expGapFactor =
     diffGap <= -2 ? 0.18 : diffGap === -1 ? 0.42 : diffGap === 0 ? 0.9 : 1.35;
@@ -1420,6 +1592,33 @@ export function evaluateSynthesizedQuests(
     condMods.fatiguePenaltyPct >= 12
       ? ` 疲労（${condMods.fatigue}%）により成功率-${condMods.fatiguePenaltyPct}%。`
       : '';
+  const archNote =
+    archetypeBonusPct < 0
+      ? ` 編成型不利（${archetypeBonusPct}%）。`
+      : archetypeBonusPct > 0
+        ? ` 編成型一致（+${archetypeBonusPct}%）。`
+        : '';
+  const gearNote =
+    normalGearCheck.penaltyPct > 0
+      ? ` 装備不足（-${normalGearCheck.penaltyPct}%：平均${normalGearCheck.avgGearPower}/目安${normalGearCheck.requiredGearPower}）。`
+      : '';
+
+  const sharedRiskFields = {
+    satisfactionReasonLabel,
+    partyArchetype,
+    questArchetype: primaryQuestArchetype,
+    archetypeBonusPct,
+    archetypeMatchLabel,
+    projectedFailureTier: riskProfile.projectedFailureTier,
+    dangerBadgeLabel: riskProfile.dangerBadgeLabel,
+    dangerTone: riskProfile.dangerTone,
+    equipLossRiskPct: riskProfile.equipLossRiskPct,
+    injuryWeeksRange: riskProfile.injuryWeeksRange,
+    avgGearPower: normalGearCheck.avgGearPower,
+    requiredGearPower: normalGearCheck.requiredGearPower,
+    gearShortfallPenaltyPct: normalGearCheck.penaltyPct,
+    keepsakeExemptCount: normalGearCheck.keepsakeExemptCount,
+  };
 
   if (diffGap >= 2) {
     return {
@@ -1434,7 +1633,7 @@ export function evaluateSynthesizedQuests(
       estimatedExp,
       tierLabel: '無謀な合成難度',
       riskTag: 'lethal',
-      adviceText: `合成難易度がパーティーLvを大きく上回っています。失敗時は全滅の危険があります。${longNote}${fatigueNote}`,
+      adviceText: `合成難易度がパーティーLvを大きく上回っています。失敗時は全滅・装備喪失の危険があります。${gearNote}${archNote}${longNote}${fatigueNote}`,
       isLongSynthesis,
       longSynthRewardPct,
       longSynthRatePenalty,
@@ -1446,6 +1645,7 @@ export function evaluateSynthesizedQuests(
       estimatedFatigueGain,
       estimatedSatisfactionDelta,
       satisfactionBondMitigationPct,
+      ...sharedRiskFields,
     };
   }
 
@@ -1466,7 +1666,7 @@ export function evaluateSynthesizedQuests(
         elementRatio >= 0.5
           ? '気質・得手が噛み合っており突破可能です。大きな成長と評判向上を見込めます。'
           : 'やや背伸びした合成難度です。失敗・負傷の恐れがあります。'
-      }${longNote}${fatigueNote}`,
+      }${gearNote}${archNote}${longNote}${fatigueNote}`,
       isLongSynthesis,
       longSynthRewardPct,
       longSynthRatePenalty,
@@ -1478,6 +1678,7 @@ export function evaluateSynthesizedQuests(
       estimatedFatigueGain,
       estimatedSatisfactionDelta,
       satisfactionBondMitigationPct,
+      ...sharedRiskFields,
     };
   }
 
@@ -1488,17 +1689,17 @@ export function evaluateSynthesizedQuests(
       questCount,
       matchedElementsCount,
       successRate,
-      wipeoutRiskPercent: 0,
+      wipeoutRiskPercent,
       totalGold,
       totalProsperity,
       estimatedExp,
       tierLabel: elementRatio >= 0.5 ? '理想的な構成' : '適正水準',
-      riskTag: 'safe',
+      riskTag: riskProfile.projectedFailureTier === 'severe' ? 'risky' : 'safe',
       adviceText: `${
         elementRatio >= 0.5
           ? '難易度・性格ともに好条件です。堅実に評判と成果を伸ばせます。'
           : 'Lv相応の堅実な依頼構成です。'
-      }${longNote}${fatigueNote}`,
+      }${gearNote}${archNote}${longNote}${fatigueNote}`,
       isLongSynthesis,
       longSynthRewardPct,
       longSynthRatePenalty,
@@ -1510,6 +1711,7 @@ export function evaluateSynthesizedQuests(
       estimatedFatigueGain,
       estimatedSatisfactionDelta,
       satisfactionBondMitigationPct,
+      ...sharedRiskFields,
     };
   }
 
@@ -1519,13 +1721,13 @@ export function evaluateSynthesizedQuests(
     questCount,
     matchedElementsCount,
     successRate,
-    wipeoutRiskPercent: 0,
+    wipeoutRiskPercent,
     totalGold,
     totalProsperity,
     estimatedExp,
     tierLabel: '余裕あり（低成長）',
     riskTag: 'safe',
-    adviceText: `安全に達成できますが、難度が低すぎるため経験値も評判の伸びも控えめです。${longNote}${fatigueNote}`,
+    adviceText: `安全に達成できますが、難度が低すぎるため経験値も評判の伸びも控えめです。${gearNote}${archNote}${longNote}${fatigueNote}`,
     isLongSynthesis,
     longSynthRewardPct,
     longSynthRatePenalty,
@@ -1537,6 +1739,7 @@ export function evaluateSynthesizedQuests(
     estimatedFatigueGain,
     estimatedSatisfactionDelta,
     satisfactionBondMitigationPct,
+    ...sharedRiskFields,
   };
 }
 
@@ -1733,6 +1936,11 @@ export function createNewParty(
     nextExp: getExpForNextLevel(clampedLv, false),
     requiredReputation: getRequiredReputationForLevel(clampedLv),
     element: tpl.element,
+    archetype: inferPartyArchetype({
+      isHeroParty: false,
+      classTitle: tpl.classTitle,
+      element: tpl.element,
+    }),
     emblemId: tpl.emblemId,
     trait: tpl.trait,
     condition: 'ready',
@@ -1928,11 +2136,14 @@ function resolveSurveyForParty(
   const milestoneCompleted = rawAfter >= 100;
   const progressAfter = milestoneCompleted ? 100 : rawAfter;
 
+  const isExplorerIntimate = (factions.explorers ?? 50) >= 75;
   const materialsEarned =
     Math.max(
       2,
       Math.round(meta.baseMaterialsYield * (matched ? 1.3 : 1) * levelFactor)
-    ) + (milestoneCompleted ? 4 : 0);
+    ) +
+    (milestoneCompleted ? 4 : 0) +
+    (isExplorerIntimate ? 2 : 0);
   const goldEarned =
     Math.max(15, Math.round(meta.baseGoldYield * (matched ? 1.2 : 1))) +
     (milestoneCompleted ? 40 : 0);
@@ -1957,17 +2168,20 @@ function resolveSurveyForParty(
   const surveyFatigueGain = Math.round(14 * getTavernFatigueMultiplier(facilities));
   party.fatigue = Math.min(100, (party.fatigue ?? 0) + surveyFatigueGain);
   party.morale = Math.min(100, (party.morale ?? 65) + 3);
-  party.bondLevel = Math.min(100, (party.bondLevel ?? 15) + 3);
+  party.bondLevel = applyDiminishingBondGain(party.bondLevel ?? 15, 1).nextBond;
 
   let equipmentGained: EquipmentGainEvent | null = null;
-  if (milestoneCompleted && Math.random() < 0.45) {
+  if (milestoneCompleted && Math.random() < (isExplorerIntimate ? 0.55 : 0.45)) {
     const dropTier = Math.max(1, Math.min(5, meta.recommendedLevel)) as
       | 1
       | 2
       | 3
       | 4
       | 5;
-    const item = buildQuestDropEquipment(meta.elements[0], dropTier, day);
+    const item =
+      isExplorerIntimate && Math.random() < 0.65
+        ? buildExplorerRelicItem(meta.elements[0], dropTier, day)
+        : buildQuestDropEquipment(meta.elements[0], dropTier, day);
     const equipResult = equipBestMemberUpgrade(party, item);
     equipmentGained = {
       questTitle: `${meta.name} 開拓調査`,
@@ -2054,6 +2268,9 @@ export function resolveDayDispatches(
     factions?: FactionStanding;
     surveyRegions?: SurveyRegionState[];
     surveyAssignments?: Record<string, SurveyRegionId>;
+    nextPrereqEligibleWeek?: number;
+    nextBossEligibleWeek?: number;
+    sanctuaryWardUsedWeek?: number;
   }
 ): {
   updatedParties: AdventurerParty[];
@@ -2072,6 +2289,9 @@ export function resolveDayDispatches(
   newlyCompletedScenarioKeys: string[];
   newlyResolvedCooldownTitles: string[];
   nextScenarioQuest: Quest | null;
+  nextPrereqEligibleWeek: number;
+  nextBossEligibleWeek: number;
+  nextSanctuaryWardUsedWeek: number;
   report: DayReport;
 } {
   const workingParties: AdventurerParty[] = parties.map((p) => ({
@@ -2098,6 +2318,14 @@ export function resolveDayDispatches(
   const workingFactions: FactionStanding = {
     ...INITIAL_FACTION_STANDING,
     ...(scenarioQuestContext?.factions ?? {}),
+  };
+  let sanctuaryWardUsedWeek = scenarioQuestContext?.sanctuaryWardUsedWeek ?? 0;
+  const sanctuaryWardNotes: string[] = [];
+  const isSanctuaryWardReady = () =>
+    (workingFactions.sanctuary ?? 50) >= 75 && sanctuaryWardUsedWeek !== day;
+  const consumeSanctuaryWard = (note: string) => {
+    sanctuaryWardUsedWeek = day;
+    sanctuaryWardNotes.push(note);
   };
   const factionDeltas: Partial<Record<FactionId, number>> = {};
   const addFactionDelta = (factionId: FactionId, delta: number) => {
@@ -2192,14 +2420,19 @@ export function resolveDayDispatches(
     for (const q of quests) {
       const fId = getQuestFaction(q);
       const rivalId = FACTION_META[fId].rivalId;
+      const [otherA, otherB] = getOtherFactionIds(fId);
       if (outcome === 'great_success') {
-        addFactionDelta(fId, 6);
-        addFactionDelta(rivalId, -2);
+        addFactionDelta(fId, 5);
+        addFactionDelta(rivalId, -5);
+        addFactionDelta(otherA, -1);
+        addFactionDelta(otherB, -1);
       } else if (outcome === 'success') {
-        addFactionDelta(fId, 4);
-        addFactionDelta(rivalId, -1);
+        addFactionDelta(fId, 3);
+        addFactionDelta(rivalId, -4);
+        addFactionDelta(otherA, -1);
+        addFactionDelta(otherB, -1);
       } else {
-        addFactionDelta(fId, -2);
+        addFactionDelta(fId, -4);
       }
     }
   };
@@ -2298,6 +2531,8 @@ export function resolveDayDispatches(
       const resolved = finishMissionForParty(party, mission, {
         facilities,
         factions: workingFactions,
+        canUseSanctuaryWard: isSanctuaryWardReady(),
+        onConsumeSanctuaryWard: consumeSanctuaryWard,
       });
       grossGoldEarned += resolved.resolution.goldEarned;
       totalProsperityGain += Math.max(0, resolved.resolution.prosperityEarned);
@@ -2342,7 +2577,8 @@ export function resolveDayDispatches(
         workingSurveyRegions[regionIdx] = surveyResult.nextRegion;
         totalMaterialsEarned += surveyResult.resolution.materialsEarned;
         grossGoldEarned += surveyResult.resolution.goldEarned;
-        addFactionDelta('explorers', 3);
+        addFactionDelta('explorers', 2);
+        addFactionDelta('sanctuary', -1);
         surveyResolutions.push(surveyResult.resolution);
         continue;
       }
@@ -2361,8 +2597,10 @@ export function resolveDayDispatches(
           : Math.min(100, moraleBefore + 2);
       party.morale = moraleAfter;
 
-      const bondGain = 3 + (facilities.training ?? 0) * 2;
-      party.bondLevel = Math.min(100, (party.bondLevel ?? 15) + bondGain);
+      const rawIdleBond = 1 + Math.ceil((facilities.training ?? 0) * 0.8);
+      const bondRes = applyDiminishingBondGain(party.bondLevel ?? 15, rawIdleBond);
+      party.bondLevel = bondRes.nextBond;
+      const bondGain = bondRes.gained;
 
       const trainingLevel = facilities.training ?? 0;
       const trainingExpGained =
@@ -2450,6 +2688,8 @@ export function resolveDayDispatches(
       const resolved = finishMissionForParty(party, missionData, {
         facilities,
         factions: workingFactions,
+        canUseSanctuaryWard: isSanctuaryWardReady(),
+        onConsumeSanctuaryWard: consumeSanctuaryWard,
       });
       grossGoldEarned += resolved.resolution.goldEarned;
       totalProsperityGain += Math.max(0, resolved.resolution.prosperityEarned);
@@ -2544,7 +2784,10 @@ export function resolveDayDispatches(
           (party.fatigue ?? 0) + Math.round(28 * getTavernFatigueMultiplier(facilities))
         );
         party.morale = Math.min(100, (party.morale ?? 65) + 12);
-        party.bondLevel = Math.min(100, (party.bondLevel ?? 15) + 6);
+        party.bondLevel = applyDiminishingBondGain(
+          party.bondLevel ?? 15,
+          3
+        ).nextBond;
         party.satisfaction = Math.min(
           100,
           (party.satisfaction ?? INITIAL_PARTY_SATISFACTION) + 12
@@ -2595,8 +2838,17 @@ export function resolveDayDispatches(
             Number(Boolean(a.isHeroParty)) - Number(Boolean(b.isHeroParty)) ||
             a.level - b.level
         );
-        wipedPartyId = weakestFirst[0].id;
-        lostPartyIds.add(wipedPartyId);
+        if (isSanctuaryWardReady()) {
+          consumeSanctuaryWard(
+            `【聖堂の加護】総力戦で「${weakestFirst[0].name}」の全滅を回避し、重傷生還に留めた。`
+          );
+          detailLines.push(
+            `【聖堂の加護】聖堂魔術院の守護により「${weakestFirst[0].name}」は全滅を免れ、生還しました！`
+          );
+        } else {
+          wipedPartyId = weakestFirst[0].id;
+          lostPartyIds.add(wipedPartyId);
+        }
       }
 
       for (const party of bossParties) {
@@ -2629,7 +2881,10 @@ export function resolveDayDispatches(
           (party.fatigue ?? 0) + Math.round(26 * getTavernFatigueMultiplier(facilities))
         );
         party.morale = Math.max(0, (party.morale ?? 65) - 10);
-        party.bondLevel = Math.min(100, (party.bondLevel ?? 15) + 2);
+        party.bondLevel = applyDiminishingBondGain(
+          party.bondLevel ?? 15,
+          1
+        ).nextBond;
         party.satisfaction = Math.max(
           0,
           (party.satisfaction ?? INITIAL_PARTY_SATISFACTION) - 4
@@ -2696,6 +2951,7 @@ export function resolveDayDispatches(
       reputationDelta: repDelta,
       threatDelta,
       participants: participantRows,
+      sanctuaryWardSaved: bossAssaultOutcomeSaved(sanctuaryWardNotes),
       detailLines,
     };
   } else if (activeScenarioQuest?.isBoss) {
@@ -2947,6 +3203,13 @@ export function resolveDayDispatches(
   const survivingAfterMissions = workingParties.filter(
     (p) => !lostPartyIds.has(p.id)
   );
+  // Any wipeout shakes the entire guild's morale (-8 for all surviving parties)
+  if (lostPartyIds.size > 0) {
+    for (const survivor of survivingAfterMissions) {
+      survivor.morale = Math.max(0, (survivor.morale ?? 65) - 8);
+    }
+    reputationNotes.push('全滅の衝撃により全部隊の機嫌 -8');
+  }
   const reputationDepartures: ReputationDepartureUpdate[] = [];
   const reputationDepartedIds = new Set<string>();
   const satisfactionDepartures: SatisfactionDepartureUpdate[] = [];
@@ -3018,8 +3281,13 @@ export function resolveDayDispatches(
 
   let totalProsperityLost = 0;
   const enemyRaidEvents: EnemyRaidEvent[] = [];
+  const lordsWallMitigation = (workingFactions.lords ?? 50) >= 75 ? 0.8 : 1;
   for (const raid of rawBossRaids) {
-    const deducted = deductProsperityFromDevelopment(nextDevelopment, raid.damage);
+    const mitigatedDamage = Math.round(raid.damage * lordsWallMitigation);
+    const deducted = deductProsperityFromDevelopment(
+      nextDevelopment,
+      mitigatedDamage
+    );
     nextDevelopment = deducted.nextDev;
     totalProsperityLost += deducted.actualLost;
     enemyRaidEvents.push({
@@ -3117,13 +3385,31 @@ export function resolveDayDispatches(
   const bankruptShortfall = bankrupt ? Math.abs(projectedGold) : 0;
 
   let unlockedBossTitle: string | null = null;
+  const currentNextPrereqWeek = scenarioQuestContext?.nextPrereqEligibleWeek ?? 1;
+  let nextPrereqEligibleWeek = currentNextPrereqWeek;
+  const currentNextBossWeek = scenarioQuestContext?.nextBossEligibleWeek ?? 1;
+  let nextBossEligibleWeek = currentNextBossWeek;
+
+  // Town Lv.2 rank-up week grace: no boss arrives on the first Lv.2 week (day + 1)
+  if (priorPeakTownLevel < 2 && nextTownLevel >= 2) {
+    nextBossEligibleWeek = Math.max(nextBossEligibleWeek, day + 2);
+  }
+
   if (newlyCompletedScenarioKeys.length > 0) {
+    nextPrereqEligibleWeek = Math.max(
+      currentNextPrereqWeek,
+      day + PREREQ_INTERVAL_WEEKS
+    );
     const beforeProgress = getScenarioProgress(
       completedScenarioKeys,
       currentTownLevel,
       scenarioRoute,
       currentDevelopment,
-      currentScenarioTrack
+      currentScenarioTrack,
+      workingParties,
+      day,
+      currentNextPrereqWeek,
+      currentNextBossWeek
     );
     const mergedKeys = Array.from(
       new Set([...completedScenarioKeys, ...newlyCompletedScenarioKeys])
@@ -3133,15 +3419,25 @@ export function resolveDayDispatches(
       nextTownLevel,
       nextScenarioRoute,
       nextDevelopment,
-      nextScenarioTrack
+      nextScenarioTrack,
+      updatedParties,
+      day + 1,
+      nextPrereqEligibleWeek,
+      nextBossEligibleWeek
     );
     if (
       !beforeProgress.isBossUnlocked &&
       afterProgress.isBossUnlocked &&
-      !afterProgress.isBossDefeated &&
-      afterProgress.activeQuestTemplate?.isBoss
+      !afterProgress.isBossDefeated
     ) {
-      unlockedBossTitle = afterProgress.activeQuestTemplate.title;
+      // 2-week preparation interval after final prerequisite completes (day+1: 2w left, day+2: 1w left, day+3: boss spawns)
+      nextBossEligibleWeek = Math.max(nextBossEligibleWeek, day + 3);
+      if (
+        day + 1 >= nextBossEligibleWeek &&
+        afterProgress.activeQuestTemplate?.isBoss
+      ) {
+        unlockedBossTitle = afterProgress.activeQuestTemplate.title;
+      }
     }
   }
 
@@ -3218,6 +3514,9 @@ export function resolveDayDispatches(
     newlyCompletedScenarioKeys,
     newlyResolvedCooldownTitles,
     nextScenarioQuest,
+    nextPrereqEligibleWeek,
+    nextBossEligibleWeek,
+    nextSanctuaryWardUsedWeek: sanctuaryWardUsedWeek,
     report: {
       day,
       receptionistNote,
@@ -3261,6 +3560,7 @@ export function resolveDayDispatches(
       materialsDelta,
       factionDeltas: nonZeroFactionDeltas,
       facilitySummaryLines,
+      sanctuaryWardNotes,
       overworkedPartyAlerts,
       developmentDeltas: updatedDevelopmentDeltas,
       enemyRaidEvents,
@@ -3279,12 +3579,18 @@ export function resolveDayDispatches(
   };
 }
 
+function bossAssaultOutcomeSaved(notes: string[]): 'wipeout' | undefined {
+  return notes.some((n) => n.includes('総力戦')) ? 'wipeout' : undefined;
+}
+
 function finishMissionForParty(
   party: AdventurerParty,
   mission: NonNullable<AdventurerParty['activeMission']>,
   context?: {
     facilities?: GuildFacilities;
     factions?: FactionStanding;
+    canUseSanctuaryWard?: boolean;
+    onConsumeSanctuaryWard?: (note: string) => void;
   }
 ): { resolution: QuestResolution; wipedOut: boolean; salvageMaterials: number } {
   const diffGap = mission.combinedDifficulty - party.level;
@@ -3298,6 +3604,40 @@ function finishMissionForParty(
   const smithyLevel = context?.facilities?.smithy ?? 0;
   const sanctuaryTrust = context?.factions?.sanctuary ?? 50;
 
+  const partyArchetype = inferPartyArchetype(party);
+  const archMatchups = mission.quests.map((q) =>
+    getArchetypeMatchup(partyArchetype, inferQuestArchetype(q))
+  );
+  const archetypeDeltaPct =
+    mission.quests.length > 0
+      ? Math.round(
+          archMatchups.reduce((s, m) => s + m.bonusPct, 0) /
+            mission.quests.length
+        )
+      : 0;
+  const archetypeMismatchCount = archMatchups.filter(
+    (m) => m.relation === 'mismatch'
+  ).length;
+  const archetypeLabel =
+    archetypeDeltaPct > 0
+      ? `型一致（+${archetypeDeltaPct}%）`
+      : archetypeDeltaPct < 0
+        ? `型不利（${archetypeDeltaPct}%）`
+        : partyArchetype === 'balanced'
+          ? '均衡（±0%）'
+          : '中立（±0%）';
+
+  const riskProfile = evaluateFailureRiskProfile({
+    diffGap,
+    mismatchCount: archetypeMismatchCount,
+    elementRatio,
+    fatigue: party.fatigue ?? 0,
+    morale: party.morale ?? 65,
+    successRate: mission.successRate,
+    isLongSynthesis,
+    longExtraDays,
+  });
+
   const roll = Math.random() * 100;
   let outcome: DispatchOutcome;
 
@@ -3308,15 +3648,21 @@ function finishMissionForParty(
       outcome = 'success';
     }
   } else {
-    let wipeoutChanceOnFail = 0;
-    if (diffGap >= 2) {
-      wipeoutChanceOnFail = diffGap === 2 ? 0.42 : diffGap === 3 ? 0.65 : 0.82;
-    }
-    if (isLongSynthesis && diffGap >= 1) {
-      wipeoutChanceOnFail += 0.1 * longExtraDays;
-    }
-    wipeoutChanceOnFail *= 1 - elementRatio * 0.45;
-    outcome = Math.random() < wipeoutChanceOnFail ? 'wiped_out' : 'failure';
+    outcome =
+      Math.random() < riskProfile.wipeoutChanceOnFail ? 'wiped_out' : 'failure';
+  }
+
+  let failureSeverity: FailureSeverity | undefined;
+  let lostEquipmentName: string | undefined;
+  let lostEquipmentSlotLabel: string | undefined;
+  let sanctuaryWardSaved: 'wipeout' | 'equip_loss' | undefined;
+
+  if (outcome === 'wiped_out' && context?.canUseSanctuaryWard) {
+    outcome = 'failure';
+    sanctuaryWardSaved = 'wipeout';
+    context.onConsumeSanctuaryWard?.(
+      `【聖堂の加護】「${party.name}」の全滅を回避し、重傷生還に留めた。`
+    );
   }
 
   const partyLevelBefore = party.level;
@@ -3379,6 +3725,15 @@ function finishMissionForParty(
       const nonTroublePersistent = persistentQuests.filter((q) => !q.isTrouble);
       reputationDelta += nonTroublePersistent.length * 3;
     }
+    const lordsSpecialCount = mission.quests.filter(
+      (q) => q.factionSpecial === 'lords'
+    ).length;
+    if (lordsSpecialCount > 0) {
+      reputationDelta += lordsSpecialCount * 2;
+    }
+    const sanctuarySpecialCount = mission.quests.filter(
+      (q) => q.factionSpecial === 'sanctuary'
+    ).length;
 
     party.exp += expEarned;
     party.completedQuests += mission.quests.length;
@@ -3401,12 +3756,21 @@ function finishMissionForParty(
     fatigueDelta = party.fatigue - prevFatigue;
 
     const prevMorale = party.morale ?? 65;
-    party.morale = Math.min(100, prevMorale + (outcome === 'great_success' ? 8 : 4));
+    party.morale = Math.min(
+      100,
+      prevMorale +
+        (outcome === 'great_success' ? 8 : 4) +
+        sanctuarySpecialCount * 6
+    );
     moraleDelta = party.morale - prevMorale;
 
     const prevBond = party.bondLevel ?? 15;
-    party.bondLevel = Math.min(100, prevBond + (outcome === 'great_success' ? 5 : 3));
-    bondDelta = party.bondLevel - prevBond;
+    const bondRes = applyDiminishingBondGain(
+      prevBond,
+      outcome === 'great_success' ? 3 : 2
+    );
+    party.bondLevel = bondRes.nextBond;
+    bondDelta = bondRes.gained;
 
     for (const q of mission.quests) {
       detailLines.push(`【${q.title}】${pickRandomLine(q.successLogs)}`);
@@ -3465,6 +3829,8 @@ function finishMissionForParty(
       }
     }
 
+    const sanctuarySatBonus =
+      mission.quests.filter((q) => q.factionSpecial === 'sanctuary').length * 6;
     const prevSatisfaction = party.satisfaction ?? INITIAL_PARTY_SATISFACTION;
     const rawSatGain =
       estimateMissionSatisfactionDelta(
@@ -3473,7 +3839,8 @@ function finishMissionForParty(
         prevBond
       ) +
       (outcome === 'great_success' ? 3 : 0) +
-      autoEquippedCount * 4;
+      autoEquippedCount * 4 +
+      sanctuarySatBonus;
     party.satisfaction = Math.max(0, Math.min(100, prevSatisfaction + rawSatGain));
     satisfactionDelta = party.satisfaction - prevSatisfaction;
 
@@ -3507,6 +3874,8 @@ function finishMissionForParty(
         satisfactionDelta,
         detailLines,
         equipmentGains,
+        archetypeDeltaPct,
+        archetypeLabel,
       },
     };
   } else if (outcome === 'failure') {
@@ -3525,34 +3894,126 @@ function finishMissionForParty(
       party.exp = party.nextExp;
     }
     const sanctuaryProtection = sanctuaryTrust >= 60 ? 1 : 0;
-    injuryDaysInflicted = Math.max(
-      1,
-      (diffGap >= 2 ? 2 : 1) +
-        (isLongSynthesis ? 1 : 0) +
-        condMods.extraInjuryDays -
-        sanctuaryProtection
-    );
+    failureSeverity =
+      riskProfile.projectedFailureTier === 'wipeout' ||
+      riskProfile.projectedFailureTier === 'severe'
+        ? 'severe'
+        : riskProfile.projectedFailureTier === 'moderate'
+          ? 'moderate'
+          : 'minor';
+
+    if (failureSeverity === 'severe') {
+      injuryDaysInflicted = Math.max(
+        2,
+        3 + (diffGap >= 2 ? 1 : 0) + (isLongSynthesis ? 1 : 0) - sanctuaryProtection
+      );
+    } else if (failureSeverity === 'moderate') {
+      injuryDaysInflicted = Math.max(
+        1,
+        2 + (isLongSynthesis ? 1 : 0) - sanctuaryProtection
+      );
+    } else {
+      injuryDaysInflicted = Math.max(
+        1,
+        1 + (isLongSynthesis ? 1 : 0) - sanctuaryProtection
+      );
+    }
     party.condition = 'injured';
     party.recoveryDays = injuryDaysInflicted;
 
     const prevFatigue = party.fatigue ?? 0;
+    const extraMinorFatigue = failureSeverity === 'minor' ? 10 : 0;
     party.fatigue = Math.min(
       100,
-      prevFatigue + Math.round(baseFatigueCost * 0.85) + sanctuaryFatiguePenalty
+      prevFatigue +
+        Math.round(baseFatigueCost * 0.85) +
+        extraMinorFatigue +
+        sanctuaryFatiguePenalty
     );
     fatigueDelta = party.fatigue - prevFatigue;
 
     const prevMorale = party.morale ?? 65;
-    party.morale = Math.max(0, prevMorale - (sanctuaryTrust >= 60 ? 8 : 12));
+    const moralePenalty =
+      failureSeverity === 'severe'
+        ? 18
+        : failureSeverity === 'moderate'
+          ? 12
+          : 6;
+    party.morale = Math.max(
+      0,
+      prevMorale - Math.max(4, moralePenalty - (sanctuaryTrust >= 60 ? 3 : 0))
+    );
     moraleDelta = party.morale - prevMorale;
 
     const prevBond = party.bondLevel ?? 15;
-    party.bondLevel = Math.min(100, prevBond + 1);
-    bondDelta = party.bondLevel - prevBond;
+    bondDelta = 0;
 
     const prevSatisfaction = party.satisfaction ?? INITIAL_PARTY_SATISFACTION;
-    party.satisfaction = Math.max(0, prevSatisfaction - (diffGap >= 1 ? 4 : 6));
+    const satPenalty =
+      failureSeverity === 'severe'
+        ? 8
+        : failureSeverity === 'moderate'
+          ? 6
+          : 3;
+    party.satisfaction = Math.max(0, prevSatisfaction - satPenalty);
     satisfactionDelta = party.satisfaction - prevSatisfaction;
+
+    // On severe failure, chance to lose 1 NON-keepsake equipped item (keepsakes are 100% protected)
+    if (
+      failureSeverity === 'severe' &&
+      riskProfile.equipLossChanceOnFail > 0 &&
+      Math.random() < riskProfile.equipLossChanceOnFail &&
+      Array.isArray(party.members)
+    ) {
+      const candidates: Array<{
+        memberIdx: number;
+        slot: (typeof EQUIPMENT_SLOT_ORDER)[number];
+        name: string;
+        slotLabel: string;
+        memberName: string;
+      }> = [];
+      party.members.forEach((m, memberIdx) => {
+        for (const slot of EQUIPMENT_SLOT_ORDER) {
+          const item = m.equipment[slot];
+          if (item && !item.isKeepsake) {
+            candidates.push({
+              memberIdx,
+              slot,
+              name: item.name,
+              slotLabel: EQUIPMENT_SLOT_META[slot].slotLabel,
+              memberName: m.name,
+            });
+          }
+        }
+      });
+      if (candidates.length > 0) {
+        if (sanctuaryWardSaved === 'wipeout') {
+          detailLines.push(
+            '【聖堂の加護】聖堂魔術院の守護により、全滅・装備喪失を回避して生還しました！'
+          );
+        } else if (context?.canUseSanctuaryWard) {
+          sanctuaryWardSaved = 'equip_loss';
+          context.onConsumeSanctuaryWard?.(
+            `【聖堂の加護】「${party.name}」の装備喪失を回避した。`
+          );
+          detailLines.push(
+            '【聖堂の加護】聖堂魔術院の守護により、撤退時の装備喪失を防ぎました！'
+          );
+        } else {
+          const lost = candidates[Math.floor(Math.random() * candidates.length)];
+          delete party.members[lost.memberIdx].equipment[lost.slot];
+          lostEquipmentName = lost.name;
+          lostEquipmentSlotLabel = lost.slotLabel;
+          detailLines.push(
+            `【装備喪失】撤退戦の混乱で${lost.memberName}の${lost.slotLabel}「${lost.name}」を紛失しました。`
+          );
+        }
+      }
+    } else if (sanctuaryWardSaved === 'wipeout') {
+      detailLines.push(
+        '【聖堂の加護】聖堂魔術院の守護により、全滅を回避して生還しました！'
+      );
+    }
 
     prosperityEarned = 0;
     const baseFailPenalty = diffGap >= 2 ? 6 : diffGap === 1 ? 3 : 2;
@@ -3577,6 +4038,7 @@ function finishMissionForParty(
     }
   } else {
     wipedOut = true;
+    failureSeverity = 'wipeout';
     prosperityEarned = 0;
     reputationDelta -= 14;
     if (troubleQuests.length > 0) {
@@ -3626,6 +4088,12 @@ function finishMissionForParty(
       bondDelta,
       satisfactionDelta,
       detailLines,
+      failureSeverity,
+      lostEquipmentName,
+      lostEquipmentSlotLabel,
+      archetypeDeltaPct,
+      archetypeLabel,
+      sanctuaryWardSaved,
     },
   };
 }

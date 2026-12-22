@@ -1,5 +1,12 @@
 export type ElementType = 'fire' | 'water' | 'wind' | 'earth' | 'light' | 'dark';
 
+export type PartyArchetype =
+  | 'vanguard'
+  | 'arcane'
+  | 'balanced'
+  | 'skirmisher'
+  | 'guardian';
+
 export type QuestCategory = ElementType;
 
 export type DevelopmentSector = ElementType;
@@ -46,6 +53,7 @@ export interface EquipmentItem {
   power: number;
   tier: 1 | 2 | 3 | 4 | 5;
   isKeepsake?: boolean;
+  isCustomOrder?: boolean;
   source: 'initial' | 'keepsake' | 'quest' | 'guild';
   flavor?: string;
 }
@@ -107,11 +115,13 @@ export interface Quest {
   category: QuestCategory;
   durationDays: number;
   weakness: ElementType;
+  preferredArchetype?: PartyArchetype;
   rewardGold: number;
   rewardProsperity: number;
   rewardExp: number;
   rewardMaterials?: number;
   factionId?: FactionId;
+  factionSpecial?: FactionId;
   fatigueCost?: number;
   isPersistent?: boolean;
   persistenceKind?: PersistenceKind;
@@ -176,6 +186,7 @@ export interface AdventurerParty {
   nextExp: number;
   requiredReputation: number;
   element: ElementType;
+  archetype?: PartyArchetype;
   emblemId: number;
   trait: string;
   condition: PartyCondition;
@@ -224,6 +235,12 @@ export interface QuestResolution {
   moraleDelta?: number;
   bondDelta?: number;
   satisfactionDelta?: number;
+  failureSeverity?: 'minor' | 'moderate' | 'severe' | 'wipeout';
+  lostEquipmentName?: string;
+  lostEquipmentSlotLabel?: string;
+  archetypeDeltaPct?: number;
+  archetypeLabel?: string;
+  sanctuaryWardSaved?: 'wipeout' | 'equip_loss';
   detailLines: string[];
   equipmentGains?: EquipmentGainEvent[];
 }
@@ -318,6 +335,7 @@ export interface BossAssaultReport {
   reputationDelta: number;
   threatDelta: number;
   participants: BossAssaultParticipant[];
+  sanctuaryWardSaved?: 'wipeout';
   detailLines: string[];
   equipmentGains?: EquipmentGainEvent[];
 }
@@ -338,6 +356,10 @@ export interface BossAssaultAssessment {
   tierLabel: string;
   adviceText: string;
   surveyIntelBonusPct?: number;
+  avgGearPower?: number;
+  requiredGearPower?: number;
+  gearShortfallPenaltyPct?: number;
+  keepsakeExemptCount?: number;
 }
 
 export interface DayReport {
@@ -383,6 +405,7 @@ export interface DayReport {
   materialsDelta?: number;
   factionDeltas?: Partial<Record<FactionId, number>>;
   facilitySummaryLines?: string[];
+  sanctuaryWardNotes?: string[];
   overworkedPartyAlerts?: {
     partyId: string;
     partyName: string;
@@ -444,4 +467,18 @@ export interface RiskAssessment {
   estimatedFatigueGain?: number;
   estimatedSatisfactionDelta?: number;
   satisfactionBondMitigationPct?: number;
+  satisfactionReasonLabel?: string;
+  partyArchetype?: PartyArchetype;
+  questArchetype?: PartyArchetype;
+  archetypeBonusPct?: number;
+  archetypeMatchLabel?: string;
+  projectedFailureTier?: 'minor' | 'moderate' | 'severe' | 'wipeout';
+  dangerBadgeLabel?: string;
+  dangerTone?: 'safe' | 'warn' | 'severe' | 'lethal';
+  equipLossRiskPct?: number;
+  injuryWeeksRange?: string;
+  avgGearPower?: number;
+  requiredGearPower?: number;
+  gearShortfallPenaltyPct?: number;
+  keepsakeExemptCount?: number;
 }

@@ -68,10 +68,10 @@ export const GUILD_SUPPLY_TIER_CONFIG: Record<
   { cost: number; power: number; tierLabel: string }
 > = {
   1: { cost: 140, power: 12, tierLabel: '開拓村支給品' },
-  2: { cost: 320, power: 22, tierLabel: '宿場町支給品' },
-  3: { cost: 620, power: 34, tierLabel: '拠点都市支給品' },
-  4: { cost: 1000, power: 48, tierLabel: '要塞都市支給品' },
-  5: { cost: 1650, power: 66, tierLabel: '王都級特注品' },
+  2: { cost: 320, power: 26, tierLabel: '宿場町支給品' },
+  3: { cost: 620, power: 56, tierLabel: '拠点都市支給品' },
+  4: { cost: 1000, power: 116, tierLabel: '要塞都市支給品' },
+  5: { cost: 1650, power: 240, tierLabel: '王都級特注品' },
 };
 
 const GUILD_SUPPLY_NAMES: Record<EquipmentSlot, [string, string, string, string, string]> = {
@@ -125,45 +125,45 @@ const QUEST_DROP_CATALOG: Record<
 > = {
   fire: {
     1: { name: '焼け焦げない銅剣', power: 10 },
-    2: { name: '赤岩鍛冶の烈火刀', power: 19 },
-    3: { name: '砂蠍砕きの炎槍', power: 30 },
-    4: { name: 'イフリート結晶の紅蓮剣', power: 44 },
-    5: { name: '星落ちの破邪聖剣', power: 62 },
+    2: { name: '赤岩鍛冶の烈火刀', power: 22 },
+    3: { name: '砂蠍砕きの炎槍', power: 48 },
+    4: { name: 'イフリート結晶の紅蓮剣', power: 100 },
+    5: { name: '星落ちの破邪聖剣', power: 210 },
   },
   earth: {
     1: { name: '厚革の開拓胸当て', power: 10 },
-    2: { name: '鉄鉱山の手打ち胸甲', power: 19 },
-    3: { name: '岩巨人の鱗胴鎧', power: 30 },
-    4: { name: '白銀鉱脈の重板金鎧', power: 44 },
-    5: { name: '不落城塞の守護聖鎧', power: 62 },
+    2: { name: '鉄鉱山の手打ち胸甲', power: 22 },
+    3: { name: '岩巨人の鱗胴鎧', power: 48 },
+    4: { name: '白銀鉱脈の重板金鎧', power: 100 },
+    5: { name: '不落城塞の守護聖鎧', power: 210 },
   },
   water: {
     1: { name: '潮風の細工皮手袋', power: 10 },
-    2: { name: '霧沼探しの防水籠手', power: 19 },
-    3: { name: '古代迷宮の絡繰籠手', power: 30 },
-    4: { name: '蒼氷結晶の術師籠手', power: 44 },
-    5: { name: '世界樹露の叡智籠手', power: 62 },
+    2: { name: '霧沼探しの防水籠手', power: 22 },
+    3: { name: '古代迷宮の絡繰籠手', power: 48 },
+    4: { name: '蒼氷結晶の術師籠手', power: 100 },
+    5: { name: '世界樹露の叡智籠手', power: 210 },
   },
   wind: {
     1: { name: '峠越えの軽革靴', power: 10 },
-    2: { name: '風見丘の狩人ブーツ', power: 19 },
-    3: { name: '怪鳥羽根の跳躍具足', power: 30 },
-    4: { name: '嵐切りの翼靴', power: 44 },
-    5: { name: '雲海踏破の神風ブーツ', power: 62 },
+    2: { name: '風見丘の狩人ブーツ', power: 22 },
+    3: { name: '怪鳥羽根の跳躍具足', power: 48 },
+    4: { name: '嵐切りの翼靴', power: 100 },
+    5: { name: '雲海踏破の神風ブーツ', power: 210 },
   },
   light: {
     1: { name: '祈りの木彫り護符', power: 10 },
-    2: { name: '巡礼者の銀ブローチ', power: 19 },
-    3: { name: '白聖堂の祝福指輪', power: 30 },
-    4: { name: '黎明の聖光首飾り', power: 44 },
-    5: { name: '天啓の審判聖印', power: 62 },
+    2: { name: '巡礼者の銀ブローチ', power: 22 },
+    3: { name: '白聖堂の祝福指輪', power: 48 },
+    4: { name: '黎明の聖光首飾り', power: 100 },
+    5: { name: '天啓の審判聖印', power: 210 },
   },
   dark: {
     1: { name: '裏路地の革脚絆', power: 10 },
-    2: { name: '密偵用の音消し脛当て', power: 19 },
-    3: { name: '夜霧の隠密脚甲', power: 30 },
-    4: { name: '黒羽の影踏脚絆', power: 44 },
-    5: { name: '深淵渡りの宵闇具足', power: 62 },
+    2: { name: '密偵用の音消し脛当て', power: 22 },
+    3: { name: '夜霧の隠密脚甲', power: 48 },
+    4: { name: '黒羽の影踏脚絆', power: 100 },
+    5: { name: '深淵渡りの宵闇具足', power: 210 },
   },
 };
 
@@ -309,6 +309,59 @@ export function buildGuildSupplyItem(
     tier,
     source: 'guild',
     flavor: `${cfg.tierLabel}としてギルドから支給された${EQUIPMENT_SLOT_META[slot].slotLabel}。`,
+  };
+}
+
+export function getMerchantCustomOrderBonus(townLevel: number): number {
+  const tier = Math.max(1, Math.min(5, Math.floor(townLevel))) as 1 | 2 | 3 | 4 | 5;
+  const cfg = GUILD_SUPPLY_TIER_CONFIG[tier];
+  return Math.max(8, Math.round(cfg.power * 0.25));
+}
+
+export function buildMerchantCustomOrderItem(
+  slot: EquipmentSlot,
+  townLevel: number
+): EquipmentItem {
+  const tier = Math.max(1, Math.min(5, Math.floor(townLevel))) as 1 | 2 | 3 | 4 | 5;
+  const cfg = GUILD_SUPPLY_TIER_CONFIG[tier];
+  const bonus = getMerchantCustomOrderBonus(tier);
+  const baseName = GUILD_SUPPLY_NAMES[slot][tier - 1];
+  return {
+    id: `eq-custom-merchant-${slot}-t${tier}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+    name: `組合特注・${baseName}`,
+    slot,
+    power: cfg.power + bonus,
+    tier,
+    isCustomOrder: true,
+    source: 'guild',
+    flavor: `商業組合との親密な人脈で仕立てられた特別注文の${EQUIPMENT_SLOT_META[slot].slotLabel}。同等級品より戦力+${bonus}。`,
+  };
+}
+
+export function buildExplorerRelicItem(
+  slot: EquipmentSlot,
+  tier: 1 | 2 | 3 | 4 | 5,
+  day: number
+): EquipmentItem {
+  const cfg = GUILD_SUPPLY_TIER_CONFIG[tier];
+  const bonus = Math.max(7, Math.round(cfg.power * 0.2));
+  const relicNames: Record<EquipmentSlot, string> = {
+    fire: '連盟特注・古戦士の烈刃',
+    water: '連盟特注・星見の導籠手',
+    wind: '連盟特注・疾風踏破ブーツ',
+    earth: '連盟特注・岩壁守護の胸甲',
+    light: '連盟特注・開拓者の護符',
+    dark: '連盟特注・夜路の偵察脚絆',
+  };
+  return {
+    id: `eq-custom-exp-d${day}-${slot}-t${tier}-${Math.random().toString(36).slice(2, 6)}`,
+    name: relicNames[slot],
+    slot,
+    power: cfg.power + bonus,
+    tier,
+    isCustomOrder: true,
+    source: 'quest',
+    flavor: `冒険者連盟の親密契約によりもたらされた遠征特注の${EQUIPMENT_SLOT_META[slot].slotLabel}（同等級品より戦力+${bonus}）。`,
   };
 }
 
@@ -500,14 +553,122 @@ export function getPartyEquipmentBonus(party: AdventurerParty): {
     }
   }
   const avgGearPower = Math.round(totalGearPower / members.length);
-  const successBonusPct = Math.min(24, Math.floor(avgGearPower * 0.14));
-  const bossBonusPct = Math.min(20, Math.floor(avgGearPower * 0.12));
+  const successBonusPct = Math.min(
+    60,
+    Math.round(13.5 * Math.log2(1 + avgGearPower / 72))
+  );
+  const bossBonusPct = Math.min(
+    55,
+    Math.round(12 * Math.log2(1 + avgGearPower / 72))
+  );
   return {
     totalGearPower,
     avgGearPower,
     successBonusPct,
     bossBonusPct,
     keepsakeCount,
+  };
+}
+
+export function getBossRequiredGearPower(difficulty: number): number {
+  if (difficulty >= 5) return 210; // 全員Lv.2全身(156) + 3割Lv.3全身(336)
+  if (difficulty === 4) return 114; // 全員Lv.1全身(72) + 半数Lv.2全身(156)
+  if (difficulty === 3) return 72; // 全員Lv.1全身(72)
+  if (difficulty === 2) return 25;
+  return 0;
+}
+
+export function getNormalRequiredGearPower(difficulty: number): number {
+  if (difficulty >= 5) return 156;
+  if (difficulty === 4) return 86;
+  if (difficulty === 3) return 54;
+  if (difficulty === 2) return 18;
+  return 0;
+}
+
+export function evaluateGearShortfallPenalty(
+  parties: AdventurerParty[],
+  difficulty: number,
+  mode: 'boss' | 'normal'
+): {
+  avgGearPower: number;
+  requiredGearPower: number;
+  effectiveAvgGearPower: number;
+  keepsakeExemptCount: number;
+  penaltyPct: number;
+} {
+  const requiredGearPower =
+    mode === 'boss'
+      ? getBossRequiredGearPower(difficulty)
+      : getNormalRequiredGearPower(difficulty);
+  if (parties.length === 0 || requiredGearPower <= 0) {
+    return {
+      avgGearPower: 0,
+      requiredGearPower,
+      effectiveAvgGearPower: 0,
+      keepsakeExemptCount: 0,
+      penaltyPct: 0,
+    };
+  }
+
+  const perSlotTarget = Math.ceil(requiredGearPower / EQUIPMENT_SLOT_ORDER.length);
+  let totalRaw = 0;
+  let totalEffective = 0;
+  let totalMembers = 0;
+  let keepsakeExemptCount = 0;
+
+  for (const party of parties) {
+    const members = party.members ?? [];
+    for (const member of members) {
+      totalMembers += 1;
+      for (const slot of EQUIPMENT_SLOT_ORDER) {
+        const item = member.equipment[slot];
+        const rawPow = item?.power ?? 0;
+        totalRaw += rawPow;
+        if (item?.isKeepsake) {
+          keepsakeExemptCount += 1;
+          totalEffective += Math.max(rawPow, perSlotTarget);
+        } else {
+          totalEffective += rawPow;
+        }
+      }
+    }
+  }
+
+  if (totalMembers === 0) {
+    return {
+      avgGearPower: 0,
+      requiredGearPower,
+      effectiveAvgGearPower: 0,
+      keepsakeExemptCount: 0,
+      penaltyPct: 0,
+    };
+  }
+
+  const avgGearPower = Math.round(totalRaw / totalMembers);
+  const effectiveAvgGearPower = Math.round(totalEffective / totalMembers);
+  if (effectiveAvgGearPower >= requiredGearPower) {
+    return {
+      avgGearPower,
+      requiredGearPower,
+      effectiveAvgGearPower,
+      keepsakeExemptCount,
+      penaltyPct: 0,
+    };
+  }
+
+  const ratio = Math.max(0, Math.min(1, effectiveAvgGearPower / requiredGearPower));
+  const penaltyPct =
+    mode === 'boss'
+      ? Math.round((1 - ratio) * 42) + (difficulty >= 4 && ratio < 0.5 ? 8 : 0)
+      : Math.round((1 - ratio) * 20);
+
+  return {
+    avgGearPower,
+    requiredGearPower,
+    effectiveAvgGearPower,
+    keepsakeExemptCount,
+    penaltyPct,
   };
 }
 

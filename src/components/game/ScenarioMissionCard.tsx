@@ -90,7 +90,7 @@ export function ScenarioMissionCard({
         {remainingRoutes.length > 0 && onStartNextScenarioRoute ? (
           <div className="space-y-1.5 border-t border-amber-900/45 pt-2">
             <p className="text-[11px] text-[#d8cbb9]">
-              現在のギルド・部隊・施設・外交を引き継いで、別のシナリオルートを開始できます：
+              現在のギルド・部隊・施設・人脈を引き継いで、別のシナリオルートを開始できます：
             </p>
             <div className="flex flex-wrap gap-1.5">
               {ROUTE_ORDER.map((route) => {
@@ -251,6 +251,26 @@ export function ScenarioMissionCard({
                 );
               })}
             </div>
+
+            {(assessment.requiredGearPower ?? 0) > 0 && (
+              <div
+                className={`mt-1.5 flex items-center justify-between gap-2 rounded border px-2 py-1 font-mono-tabular text-[10px] ${
+                  (assessment.gearShortfallPenaltyPct ?? 0) > 0
+                    ? 'border-rose-500/45 bg-rose-950/35 text-rose-200'
+                    : 'border-emerald-500/40 bg-emerald-950/30 text-emerald-200'
+                }`}
+              >
+                <span>
+                  装備平均 {assessment.avgGearPower ?? 0} / 目標 {assessment.requiredGearPower}
+                  {(assessment.keepsakeExemptCount ?? 0) > 0 ? '（思い出免除）' : ''}
+                </span>
+                <span className="font-bold">
+                  {(assessment.gearShortfallPenaltyPct ?? 0) > 0
+                    ? `不足 -${assessment.gearShortfallPenaltyPct}%`
+                    : '達成'}
+                </span>
+              </div>
+            )}
 
             <p className="mt-1.5 text-[10px] leading-snug text-[#d6c2bc]">
               {assessment.adviceText}

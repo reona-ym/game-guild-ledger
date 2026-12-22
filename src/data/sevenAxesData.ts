@@ -93,9 +93,9 @@ export const FACILITY_META: Record<FacilityId, FacilityMeta> = {
     shortDesc: '資金で経験値を訓練・待機成長（領主衛兵隊と連動）',
     effectByLevel: [
       '未建設（有料訓練ロック）',
-      '有料訓練解放 / 待機+8EXP・絆+2',
-      '訓練効率UP / 待機+16EXP・絆+4',
-      '訓練大幅UP / 待機+26EXP・絆+6',
+      '有料訓練解放 / 待機+8EXP・絆+1',
+      '訓練効率UP / 待機+16EXP・絆+2',
+      '訓練大幅UP / 待機+26EXP・絆+3',
     ],
     upgradeCosts: [
       { gold: 150, materials: 9 },
@@ -286,7 +286,7 @@ export function getTrainingPolicy(
       unlocked: lv >= 1 && standing >= 35,
       cost: 90,
       expGain: 45 + lvBonus * 15,
-      bondGain: 2,
+      bondGain: 1,
     },
     {
       id: 'practical',
@@ -296,7 +296,7 @@ export function getTrainingPolicy(
       unlocked: lv >= 1 && standing >= 60,
       cost: 180,
       expGain: 105 + lvBonus * 28,
-      bondGain: 4,
+      bondGain: 2,
     },
     {
       id: 'elite',
@@ -306,7 +306,7 @@ export function getTrainingPolicy(
       unlocked: lv >= 1 && standing >= 75,
       cost: Math.max(200, 300 - lvBonus * 20),
       expGain: 210 + lvBonus * 45,
-      bondGain: 6,
+      bondGain: 3,
     },
   ];
 
@@ -533,7 +533,8 @@ export const FACTION_META: Record<FactionId, FactionMeta> = {
     name: '商業組合',
     rivalId: 'lords',
     primaryElements: ['water', 'wind'],
-    perkSummary: '鍛冶/板金工房の段階解放（中立→友好→親密）· 報酬金+8〜15%',
+    perkSummary:
+      '工房解放・報酬金+8〜15% · 友好で週1「卸売仕入れ」 · 親密で特注逸品(+25%)販売',
     lowPenaltySummary: '信用35未満: 鍛冶/板金ロック · 維持費+15G/週',
   },
   lords: {
@@ -541,7 +542,8 @@ export const FACTION_META: Record<FactionId, FactionMeta> = {
     name: '領主衛兵隊',
     rivalId: 'merchants',
     primaryElements: ['earth', 'fire'],
-    perkSummary: '訓練場メニューの段階解放 · 脅威上昇緩和・ボス支援(+4%)',
+    perkSummary:
+      '訓練解放・脅威緩和 · 友好で週1「警備巡回」 · 親密で限定依頼＆ボス被害-20%',
     lowPenaltySummary: '信用35未満: 有料訓練ロック · 維持費+20G/週',
   },
   sanctuary: {
@@ -549,7 +551,8 @@ export const FACTION_META: Record<FactionId, FactionMeta> = {
     name: '聖堂魔術院',
     rivalId: 'explorers',
     primaryElements: ['light', 'dark'],
-    perkSummary: '救護室と連動し治療費割引・士気/負傷保護を強化',
+    perkSummary:
+      '治療割引・負傷軽減 · 友好で週1「聖堂の祈祷」 · 親密で週1「聖堂の加護」＆浄化依頼',
     lowPenaltySummary: '信用30未満: 疲労蓄積+3・治療費割増',
   },
   explorers: {
@@ -557,10 +560,55 @@ export const FACTION_META: Record<FactionId, FactionMeta> = {
     name: '冒険者連盟',
     rivalId: 'sanctuary',
     primaryElements: ['wind', 'fire'],
-    perkSummary: '取得品市場の資材購入枠・割引を段階解放 · EXP+12%',
+    perkSummary:
+      '市場解放・EXP+12% · 友好で週1「情報網展開」 · 親密で特注遠征具＆帰還資材+2・ボス+6%',
     lowPenaltySummary: '信用35未満: 取得品市場ロック · EXP-10%',
   },
 };
+
+export interface FactionFavorMeta {
+  title: string;
+  friendlyDesc: string;
+  intimateDesc: string;
+  intimateBadge: string;
+}
+
+export const FACTION_FAVOR_META: Record<FactionId, FactionFavorMeta> = {
+  merchants: {
+    title: '卸売仕入れ',
+    friendlyDesc: '臨時資金+80G ＆ 次の装備購入-15%券',
+    intimateDesc: '臨時資金+150G ＆ 次の装備購入-15%券',
+    intimateBadge: '特注逸品（戦力+25%/最低+8）販売中',
+  },
+  lords: {
+    title: '警備巡回',
+    friendlyDesc: '脅威-12% ＆ 待機全員の士気+8',
+    intimateDesc: '脅威-20% ＆ 待機全員の士気+8',
+    intimateBadge: '防壁軽減20% · 特別討伐解放',
+  },
+  sanctuary: {
+    title: '聖堂の祈祷',
+    friendlyDesc: '負傷1組の療養-1週・疲労-25%',
+    intimateDesc: '全部隊の療養-1週・疲労-30%・満足+5',
+    intimateBadge: '聖堂の加護（週1全滅/紛失回避）',
+  },
+  explorers: {
+    title: '情報網展開',
+    friendlyDesc: '無料差し替え+1回 ＆ 開拓進捗+20%',
+    intimateDesc: '無料差し替え+2回 ＆ 開拓進捗+35%',
+    intimateBadge: '帰還資材+2 · ボス情報+6% · 特注具',
+  },
+};
+
+export function getOtherFactionIds(
+  factionId: FactionId
+): [FactionId, FactionId] {
+  const rivalId = FACTION_META[factionId].rivalId;
+  const others = FACTION_ORDER.filter(
+    (id) => id !== factionId && id !== rivalId
+  );
+  return [others[0], others[1]];
+}
 
 export function getFactionTierLabel(standing: number): {
   label: string;
@@ -747,6 +795,32 @@ export function getBondDissatisfactionMitigationPct(bondLevel: number): number {
   return 0;
 }
 
+export function getBondGainMultiplier(bondLevel: number): number {
+  const rank = getBondRank(bondLevel);
+  if (rank === 4) return 0.25;
+  if (rank === 3) return 0.45;
+  if (rank === 2) return 0.65;
+  if (rank === 1) return 0.85;
+  return 1.0;
+}
+
+export function applyDiminishingBondGain(
+  currentBond: number,
+  rawGain: number
+): { nextBond: number; gained: number } {
+  const base = Math.max(0, Math.min(100, currentBond));
+  if (rawGain <= 0 || base >= 100) {
+    return { nextBond: base, gained: 0 };
+  }
+  const scaled = rawGain * getBondGainMultiplier(base);
+  const roundedGain = Math.round(scaled * 10) / 10;
+  const nextBond = Math.min(100, Math.round((base + roundedGain) * 10) / 10);
+  return {
+    nextBond,
+    gained: Math.round((nextBond - base) * 10) / 10,
+  };
+}
+
 export function mitigateDissatisfaction(
   rawDelta: number,
   bondLevel: number
@@ -797,7 +871,39 @@ export function estimateMissionSatisfactionDelta(
   partyLevel: number,
   bondLevel = 0
 ): number {
+  if (quests.length === 0) return 0;
+  const totalDays = Math.max(...quests.map((q) => q.durationDays));
+  const combinedDifficulty =
+    Math.max(...quests.map((q) => q.difficulty)) + (quests.length - 1);
+  const isLongSynthChallenge =
+    quests.length >= 2 && totalDays >= 2 && combinedDifficulty >= partyLevel;
+
+  // 2週以上の大型合成で合計難度がLv相応以上に届く場合は、下位ランクの連続受注ペナルティを緩和
+  if (isLongSynthChallenge) {
+    const minDiff = Math.min(...quests.map((q) => q.difficulty));
+    const maxDiff = Math.max(...quests.map((q) => q.difficulty));
+    const troubleLowerCount = quests.filter(
+      (q) =>
+        q.isTrouble &&
+        q.difficulty < partyLevel &&
+        !(partyLevel >= 5 && q.difficulty >= 5)
+    ).length;
+    let delta =
+      maxDiff >= partyLevel
+        ? 6
+        : minDiff >= partyLevel - 1
+          ? 4
+          : -2;
+    if (troubleLowerCount > 0) {
+      delta -= mitigateDissatisfaction(troubleLowerCount * 4, bondLevel);
+    }
+    return Math.max(-30, Math.min(20, delta));
+  }
+
   let delta = 0;
+  const isShortUnderTierSynth = quests.length >= 2 && totalDays < 2;
+  let lowerCount = 0;
+
   for (const q of quests) {
     const diff = q.difficulty - partyLevel;
     let qDelta = 0;
@@ -806,20 +912,83 @@ export function estimateMissionSatisfactionDelta(
     } else if (diff >= 1) {
       qDelta = 9;
     } else if (diff === 0) {
-      qDelta = 5;
+      qDelta = 4;
     } else if (diff === -1) {
-      qDelta = -4;
+      qDelta = -8;
+      lowerCount += 1;
     } else {
-      qDelta = -10;
+      qDelta = -15;
+      lowerCount += 1;
     }
 
     if (q.isTrouble && diff <= -1 && !(partyLevel >= 5 && q.difficulty >= 5)) {
-      qDelta -= 3;
+      qDelta -= 4;
     }
 
     delta += qDelta < 0 ? mitigateDissatisfaction(qDelta, bondLevel) : qDelta;
   }
-  return Math.max(-26, Math.min(20, delta));
+
+  // 短期（1週）のまま下位依頼を合成すると満足度を大きく損ねる（Lv.3で★2(1週)×2=-20）
+  if (isShortUnderTierSynth && lowerCount >= 2) {
+    delta += mitigateDissatisfaction(-4, bondLevel);
+  } else if (isShortUnderTierSynth && lowerCount === 1 && combinedDifficulty <= partyLevel) {
+    delta += mitigateDissatisfaction(-3, bondLevel);
+  }
+
+  return Math.max(-30, Math.min(20, delta));
+}
+
+export function getMissionSatisfactionReason(
+  quests: Quest[],
+  partyLevel: number,
+  delta: number
+): string {
+  if (quests.length === 0) return '';
+  const totalDays = Math.max(...quests.map((q) => q.durationDays));
+  const combinedDifficulty =
+    Math.max(...quests.map((q) => q.difficulty)) + (quests.length - 1);
+  const isLongSynthChallenge =
+    quests.length >= 2 && totalDays >= 2 && combinedDifficulty >= partyLevel;
+
+  if (
+    delta === 0 &&
+    partyLevel >= 5 &&
+    quests.every((q) => q.difficulty >= 5)
+  ) {
+    return 'Lv.5以上×★5で満足度維持';
+  }
+  if (isLongSynthChallenge) {
+    if (delta >= 0) return '2週以上の大型合成のため';
+    return '2週大型合成だが低難度依頼を含むため';
+  }
+  if (delta < 0) {
+    const lowerQuests = quests.filter(
+      (q) => q.difficulty < partyLevel && !(partyLevel >= 5 && q.difficulty >= 5)
+    );
+    const hasLowerTrouble = lowerQuests.some((q) => q.isTrouble);
+    if (quests.length >= 2 && totalDays < 2 && lowerQuests.length > 0) {
+      return '短期の下位合成のため';
+    }
+    if (lowerQuests.length >= 2) {
+      return hasLowerTrouble
+        ? '下位ランクの依頼・厄介ごとのため'
+        : '複数の下位ランク依頼のため';
+    }
+    if (hasLowerTrouble) return '格下の厄介ごとのため';
+    const hasMuchLower = lowerQuests.some((q) => partyLevel - q.difficulty >= 2);
+    if (hasMuchLower) return '大幅に下位ランクの依頼のため';
+    if (lowerQuests.length > 0) return '下位ランクの依頼のため';
+    return '任務難度との不一致のため';
+  }
+  if (delta > 0) {
+    if (quests.some((q) => q.difficulty > partyLevel)) {
+      return '格上依頼への挑戦のため';
+    }
+    if (quests.some((q) => q.difficulty === partyLevel)) {
+      return '適正難度の依頼のため';
+    }
+  }
+  return '';
 }
 
 export function getPartyConditionModifiers(party: AdventurerParty): {
@@ -895,7 +1064,7 @@ export function getPartyConditionModifiers(party: AdventurerParty): {
   return {
     fatigue,
     morale,
-    bondLevel,
+    bondLevel: Math.floor(bondLevel),
     satisfaction,
     satisfactionLabel: satMeta.label,
     satisfactionTone: satMeta.tone,

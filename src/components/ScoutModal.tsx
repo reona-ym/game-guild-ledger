@@ -139,7 +139,7 @@ export function ScoutModal({
                       </span>
                       <span>·</span>
                       <span className="font-mono-tabular">
-                        満足 {p.satisfaction ?? 70} · 士気 {p.morale ?? 68} · 絆 {p.bondLevel ?? 15}
+                        満足 {p.satisfaction ?? 70} · 士気 {p.morale ?? 68} · 絆 {Math.floor(p.bondLevel ?? 15)}
                       </span>
                       <span>·</span>
                       <span

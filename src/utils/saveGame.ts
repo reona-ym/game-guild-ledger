@@ -11,6 +11,7 @@ import {
   getRequiredReputationForLevel,
 } from '../data/guildData';
 import { getDefeatedAttributeRoutes } from '../data/scenarioData';
+import { inferPartyArchetype } from '../data/archetypeData';
 import {
   AdventurerParty,
   ChronicleEntry,
@@ -31,10 +32,10 @@ export type ResumableGameState =
   | 'SUNRISE'
   | 'VICTORY';
 
-export const APP_SEMVER = '0.5.3';
+export const APP_SEMVER = '1.0.0';
 export const APP_VERSION = `V${APP_SEMVER}`;
-// 0.5.3 未満のセーブデータは「つづきから」無効（肖像・施設演出・BGM・UI更新のため）
-export const MIN_COMPATIBLE_SAVE_VERSION = '0.5.3';
+// 1.0.0 未満のセーブデータは「つづきから」無効（正式リリース・依頼+96件拡張のため）
+export const MIN_COMPATIBLE_SAVE_VERSION = '1.0.0';
 
 export interface SavedGameData {
   version: 1;
@@ -72,6 +73,12 @@ export interface SavedGameData {
   scenarioQuest?: Quest | null;
   bossAssaultCommitted?: boolean;
   weeklyMarketPurchased?: number;
+  nextPrereqEligibleWeek?: number;
+  nextBossEligibleWeek?: number;
+  factionFavorUsedWeek?: Partial<Record<import('../types/game').FactionId, number>>;
+  sanctuaryWardUsedWeek?: number;
+  merchantDiscountTicket?: boolean;
+  freeSwapBonus?: number;
 }
 
 export interface ClearedRouteRecord {
@@ -345,6 +352,7 @@ export function loadSavedGame(): SavedGameData | null {
         const clampedExp = clampedLv >= maxLv ? 0 : Math.max(0, p.exp ?? 0);
         return {
           ...p,
+          archetype: p.archetype ?? inferPartyArchetype(p),
           level: clampedLv,
           exp: clampedExp,
           nextExp: getExpForNextLevel(clampedLv, isHero),
@@ -403,6 +411,36 @@ export function loadSavedGame(): SavedGameData | null {
       bossAssaultCommitted: Boolean(
         resolvedScenarioQuest?.isBoss && parsed.bossAssaultCommitted
       ),
+      nextPrereqEligibleWeek:
+        typeof parsed.nextPrereqEligibleWeek === 'number' &&
+        Number.isFinite(parsed.nextPrereqEligibleWeek) &&
+        parsed.nextPrereqEligibleWeek >= 1
+          ? Math.floor(parsed.nextPrereqEligibleWeek)
+          : 1,
+      nextBossEligibleWeek:
+        typeof parsed.nextBossEligibleWeek === 'number' &&
+        Number.isFinite(parsed.nextBossEligibleWeek) &&
+        parsed.nextBossEligibleWeek >= 1
+          ? Math.floor(parsed.nextBossEligibleWeek)
+          : 1,
+      factionFavorUsedWeek:
+        parsed.factionFavorUsedWeek &&
+        typeof parsed.factionFavorUsedWeek === 'object' &&
+        !Array.isArray(parsed.factionFavorUsedWeek)
+          ? (parsed.factionFavorUsedWeek as SavedGameData['factionFavorUsedWeek'])
+          : {},
+      sanctuaryWardUsedWeek:
+        typeof parsed.sanctuaryWardUsedWeek === 'number' &&
+        Number.isFinite(parsed.sanctuaryWardUsedWeek)
+          ? Math.floor(parsed.sanctuaryWardUsedWeek)
+          : 0,
+      merchantDiscountTicket: Boolean(parsed.merchantDiscountTicket),
+      freeSwapBonus:
+        typeof parsed.freeSwapBonus === 'number' &&
+        Number.isFinite(parsed.freeSwapBonus) &&
+        parsed.freeSwapBonus >= 0
+          ? Math.floor(parsed.freeSwapBonus)
+          : 0,
     };
   } catch {
     return null;

@@ -29,6 +29,7 @@ interface QuestSwapModalProps {
   townLevel: number;
   dailySwapCount: number;
   swapDiscountRate?: number;
+  freeSwapBonus?: number;
   onConfirmSwap: (
     targetCategory: ElementType,
     targetDifficulty: QuestDiff
@@ -43,6 +44,7 @@ export function QuestSwapModal({
   townLevel,
   dailySwapCount,
   swapDiscountRate = 0,
+  freeSwapBonus = 0,
   onConfirmSwap,
   onClose,
 }: QuestSwapModalProps) {
@@ -70,9 +72,12 @@ export function QuestSwapModal({
       : 0;
   const troubleThreatDrop = (quest.boardDaysStayed ?? 1) >= 2 ? 8 : 5;
 
+  const usingFreeVoucher = !isSpecialSwap && freeSwapBonus > 0;
   const baseCost = isSpecialSwap
     ? specialFlatCost
-    : Math.round(getQuestSwapCost(dailySwapCount) * (1 - swapDiscountRate));
+    : usingFreeVoucher
+      ? 0
+      : Math.round(getQuestSwapCost(dailySwapCount) * (1 - swapDiscountRate));
   const rawSelectedPricing = getQuestSwapOptionPricing(
     dailySwapCount,
     quest.category,
@@ -87,10 +92,16 @@ export function QuestSwapModal({
             : ('other' as const),
         discountLabel: isTrouble ? `脅威-${troubleThreatDrop}%` : '一律料金',
       }
-    : {
-        ...rawSelectedPricing,
-        cost: Math.round(rawSelectedPricing.cost * (1 - swapDiscountRate)),
-      };
+    : usingFreeVoucher
+      ? {
+          ...rawSelectedPricing,
+          cost: 0,
+          discountLabel: `情報網無料券（残${freeSwapBonus}回）`,
+        }
+      : {
+          ...rawSelectedPricing,
+          cost: Math.round(rawSelectedPricing.cost * (1 - swapDiscountRate)),
+        };
   const selectedAffordable = gold >= selectedPricing.cost;
   const currentMeta = EQUIPMENT_SLOT_META[quest.category];
   const currentCategoryLabel = QUEST_CATEGORY_META[quest.category].label;
@@ -183,7 +194,9 @@ export function QuestSwapModal({
                 ? `一律 ${specialFlatCost}G · 脅威度 -${troubleThreatDrop}%`
                 : isDesignated
                   ? `キャンセル料 ${specialFlatCost}G`
-                  : `今週 ${dailySwapCount + 1}回目 · 基本 ${baseCost}G`}
+                  : usingFreeVoucher
+                    ? `情報網無料券 残り${freeSwapBonus}回 · 0G`
+                    : `今週 ${dailySwapCount + 1}回目 · 基本 ${baseCost}G`}
             </span>
           </div>
           <p className="text-[11px] leading-relaxed text-[#A89681]">
@@ -282,10 +295,16 @@ export function QuestSwapModal({
                       ? `脅威-${troubleThreatDrop}%`
                       : '一律料金',
                   }
-                : {
-                    ...rawPricing,
-                    cost: Math.round(rawPricing.cost * (1 - swapDiscountRate)),
-                  };
+                : usingFreeVoucher
+                  ? {
+                      ...rawPricing,
+                      cost: 0,
+                      discountLabel: '情報網無料券',
+                    }
+                  : {
+                      ...rawPricing,
+                      cost: Math.round(rawPricing.cost * (1 - swapDiscountRate)),
+                    };
               const affordable = gold >= pricing.cost;
               const isSame = pricing.mode === 'same';
               const isSelected = selectedCategory === el;

@@ -298,7 +298,7 @@ export function PartyFanDeck({
                   >
                     {isInjured ? (
                       <span className={isSelected ? 'font-semibold text-rose-700' : 'text-rose-300'}>
-                        療養{party.recoveryDays}日
+                        療養{party.recoveryDays}週
                       </span>
                     ) : isOnMission ? (
                       <span className={isSelected ? 'font-semibold text-sky-700' : 'text-sky-300'}>

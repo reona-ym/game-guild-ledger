@@ -24,6 +24,7 @@ import {
   FACILITY_FACTION_LINK,
   FACILITY_META,
   FACILITY_ORDER,
+  FACTION_FAVOR_META,
   FACTION_META,
   FACTION_ORDER,
   FATIGUE_FACILITY_IDS,
@@ -239,18 +240,26 @@ export function FacilitiesList({
 export interface DiplomacyListProps {
   gold: number;
   factions: FactionStanding;
+  day?: number;
+  factionFavorUsedWeek?: Partial<Record<FactionId, number>>;
+  sanctuaryWardUsedWeek?: number;
   onAidFaction: (factionId: FactionId) => void;
+  onTriggerFactionFavor?: (factionId: FactionId) => void;
 }
 
 export function DiplomacyList({
   gold,
   factions,
+  day = 1,
+  factionFavorUsedWeek = {},
+  sanctuaryWardUsedWeek = 0,
   onAidFaction,
+  onTriggerFactionFavor,
 }: DiplomacyListProps) {
   return (
     <div className="space-y-2.5 p-3">
       <div className="flex items-center justify-between gap-2 border-b border-[#2d231b] pb-2 text-[10px] text-[#9e8c77]">
-        <span>依頼成功で信用UP（対立勢力は微減）</span>
+        <span>依頼達成で対立大減・他2微減（有料支援は低下なし）</span>
         <span className="font-mono-tabular font-semibold text-amber-300">
           {gold}G
         </span>
@@ -259,11 +268,17 @@ export function DiplomacyList({
       <div className="space-y-2">
         {FACTION_ORDER.map((id) => {
           const meta = FACTION_META[id];
+          const favorMeta = FACTION_FAVOR_META[id];
           const standing = Math.round(factions[id] ?? 50);
           const tier = getFactionTierLabel(standing);
           const rivalMeta = FACTION_META[meta.rivalId];
           const aidCost = getFactionAidCost(standing);
           const canAid = gold >= aidCost && standing < 100;
+          const isFriendly = standing >= 60;
+          const isIntimate = standing >= 75;
+          const favorUsedThisWeek = factionFavorUsedWeek[id] === day;
+          const canTriggerFavor =
+            Boolean(onTriggerFactionFavor) && isFriendly && !favorUsedThisWeek;
           const barColor =
             tier.tone === 'high'
               ? 'bg-emerald-500'
@@ -313,21 +328,67 @@ export function DiplomacyList({
                 {meta.lowPenaltySummary}
               </p>
 
-              <div className="mt-2 flex items-center justify-between gap-2 border-t border-[#2d231b] pt-1.5">
-                <span className="text-[10px] text-[#9e8c77]">
-                  対立：{rivalMeta.name}
-                </span>
-                <GameButton
-                  size="sm"
-                  variant={standing < 35 && canAid ? 'primary' : 'secondary'}
-                  disabled={!canAid}
-                  onClick={() => onAidFaction(id)}
-                >
-                  <span>支援 +12</span>
-                  <span className="font-mono-tabular text-[10px]">
-                    {aidCost}G
+              {isIntimate && (
+                <div className="mt-1.5 flex items-center justify-between gap-2 rounded border border-emerald-500/40 bg-emerald-950/35 px-2 py-1 text-[10px] text-emerald-200">
+                  <span className="font-semibold">親密：{favorMeta.intimateBadge}</span>
+                  {id === 'sanctuary' && (
+                    <span className="font-mono-tabular shrink-0 text-[9px] text-emerald-300">
+                      {sanctuaryWardUsedWeek === day ? '今週発動済' : '加護待機中'}
+                    </span>
+                  )}
+                </div>
+              )}
+
+              <div className="mt-2 space-y-1.5 border-t border-[#2d231b] pt-1.5">
+                {onTriggerFactionFavor && (
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0 text-[10px] leading-tight">
+                      <p
+                        className={`font-semibold ${
+                          isFriendly ? 'text-amber-200' : 'text-[#8e7d6a]'
+                        }`}
+                      >
+                        週1支援：{favorMeta.title}
+                        {!isFriendly && '（友好60+解放）'}
+                      </p>
+                      <p className="truncate text-[9px] text-[#9e8c77]">
+                        {isIntimate ? favorMeta.intimateDesc : favorMeta.friendlyDesc}
+                      </p>
+                    </div>
+                    <GameButton
+                      size="sm"
+                      variant={canTriggerFavor ? 'primary' : 'secondary'}
+                      disabled={!canTriggerFavor}
+                      onClick={() => onTriggerFactionFavor(id)}
+                      className="shrink-0"
+                    >
+                      <span>
+                        {favorUsedThisWeek
+                          ? '今週使用済'
+                          : isFriendly
+                            ? '要請 0G'
+                            : '未解放'}
+                      </span>
+                    </GameButton>
+                  </div>
+                )}
+
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] text-[#9e8c77]">
+                    対立：{rivalMeta.name}（有料支援は低下なし）
                   </span>
-                </GameButton>
+                  <GameButton
+                    size="sm"
+                    variant={standing < 35 && canAid ? 'primary' : 'secondary'}
+                    disabled={!canAid}
+                    onClick={() => onAidFaction(id)}
+                  >
+                    <span>支援 +10</span>
+                    <span className="font-mono-tabular text-[10px]">
+                      {aidCost}G
+                    </span>
+                  </GameButton>
+                </div>
               </div>
             </div>
           );
@@ -354,6 +415,9 @@ interface TownPanelProps {
   onUpgradeFacility: (facilityId: FacilityId) => void;
   onOpenFacilityService?: (facilityId: ServiceFacilityId) => void;
   onAidFaction: (factionId: FactionId) => void;
+  factionFavorUsedWeek?: Partial<Record<FactionId, number>>;
+  sanctuaryWardUsedWeek?: number;
+  onTriggerFactionFavor?: (factionId: FactionId) => void;
   onOpenHelp: () => void;
   onModalOpenChange?: (open: boolean) => void;
   tabRequest?: { tab: TownPanelTab; seq: number } | null;
@@ -376,6 +440,9 @@ export function TownPanel({
   onUpgradeFacility,
   onOpenFacilityService,
   onAidFaction,
+  factionFavorUsedWeek,
+  sanctuaryWardUsedWeek,
+  onTriggerFactionFavor,
   onOpenHelp,
   onModalOpenChange,
   tabRequest = null,
@@ -439,7 +506,7 @@ export function TownPanel({
       ? `${getTownSettlementLabel(townLevel)}の様子`
       : activeTab === 'facilities'
         ? 'ギルド施設拡張'
-        : '勢力との外交信用';
+        : '各勢力との人脈・信用';
 
   const panelIcon =
     activeTab === 'town' ? (
@@ -466,7 +533,7 @@ export function TownPanel({
         <div
           className="grid grid-cols-3 border-b border-[#33271e] bg-[#16100c]"
           role="tablist"
-          aria-label="街・施設・外交の切り替え"
+          aria-label="街・施設・人脈の切り替え"
         >
           <button
             type="button"
@@ -513,7 +580,7 @@ export function TownPanel({
             }`}
           >
             <Handshake size={12} aria-hidden="true" />
-            <span>外交</span>
+            <span>人脈</span>
             {alertFactionCount > 0 && (
               <span className="font-mono-tabular text-[10px] text-rose-300">
                 !{alertFactionCount}
@@ -703,7 +770,11 @@ export function TownPanel({
           <DiplomacyList
             gold={gold}
             factions={factions}
+            day={day}
+            factionFavorUsedWeek={factionFavorUsedWeek}
+            sanctuaryWardUsedWeek={sanctuaryWardUsedWeek}
             onAidFaction={onAidFaction}
+            onTriggerFactionFavor={onTriggerFactionFavor}
           />
         )}
       </Panel>

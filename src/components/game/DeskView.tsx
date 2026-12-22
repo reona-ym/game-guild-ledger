@@ -401,7 +401,7 @@ export function DeskView({
                       </span>
                     </div>
                     <p className="mt-0.5 font-mono-tabular text-[10px] text-ink-muted">
-                      所要 {selectedQuest.durationDays}日 · +{selectedQuest.rewardGold}G · 発展+
+                      所要 {selectedQuest.durationDays}週 · +{selectedQuest.rewardGold}G · 発展+
                       {selectedQuest.rewardProsperity}
                       {(selectedQuest.rewardMaterials ?? 0) > 0
                         ? ` · 資材+${selectedQuest.rewardMaterials}`

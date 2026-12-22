@@ -619,9 +619,27 @@ export function RoundSummaryModal({
                         </p>
                       ))}
                       {res.outcome === 'failure' && (
-                        <p className="text-xs font-medium text-orange-300">
-                          負傷のため {res.injuryDaysInflicted}週間の療養に入ります（取り分なし）。
-                        </p>
+                        <div className="space-y-1">
+                          <p
+                            className={`text-xs font-medium ${
+                              res.failureSeverity === 'severe'
+                                ? 'text-rose-300'
+                                : 'text-orange-300'
+                            }`}
+                          >
+                            {res.failureSeverity === 'severe'
+                              ? '【重傷敗退】'
+                              : res.failureSeverity === 'moderate'
+                                ? '【敗退】'
+                                : '【軽傷撤退】'}
+                            負傷のため {res.injuryDaysInflicted}週間の療養に入ります（取り分なし）。
+                          </p>
+                          {res.lostEquipmentName && (
+                            <p className="text-xs font-semibold text-rose-300">
+                              ※ 装備喪失：{res.lostEquipmentSlotLabel ?? '装備'}「{res.lostEquipmentName}」を紛失しました。
+                            </p>
+                          )}
+                        </div>
                       )}
                       {(res.outcome === 'failure' || res.outcome === 'wiped_out') &&
                         res.quests.some((q) => q.isPersistent) && (
@@ -918,6 +936,19 @@ export function RoundSummaryModal({
                   </ul>
                 </div>
               )}
+            </div>
+          )}
+
+          {(report.sanctuaryWardNotes?.length ?? 0) > 0 && (
+            <div className="rounded-lg border border-emerald-500/55 bg-emerald-950/30 p-3.5 text-xs space-y-1.5">
+              <div className="font-bold text-emerald-200">
+                聖堂の加護（週1発動）
+              </div>
+              <ul className="space-y-1 text-emerald-100/90">
+                {report.sanctuaryWardNotes!.map((note, idx) => (
+                  <li key={idx}>{note}</li>
+                ))}
+              </ul>
             </div>
           )}
 

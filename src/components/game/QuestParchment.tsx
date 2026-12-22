@@ -22,6 +22,10 @@ import {
   getQuestFaction,
   getQuestFatigueCost,
 } from '../../data/sevenAxesData';
+import {
+  ARCHETYPE_META,
+  inferQuestArchetype,
+} from '../../data/archetypeData';
 import { Quest } from '../../types/game';
 import {
   getBossRaidDamageForQuest,
@@ -230,9 +234,14 @@ export function QuestParchment({
               <Compass size={14} aria-hidden="true" />
               <span>現地の調査メモ</span>
             </span>
-            <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#2e2218]">
-              向いている性格:{' '}
-              <ElementSymbol element={quest.weakness} size={14} variant="parchment" />
+            <span className="inline-flex flex-wrap items-center gap-1.5 text-xs font-semibold text-[#2e2218]">
+              <span>
+                向いている性格:{' '}
+                <ElementSymbol element={quest.weakness} size={14} variant="parchment" />
+              </span>
+              <span className="rounded border border-[#8e7457]/60 bg-[#dfd0b8] px-1.5 py-px text-[11px] font-bold text-[#3b2c20]">
+                推奨型：{ARCHETYPE_META[inferQuestArchetype(quest)].label}
+              </span>
             </span>
           </div>
           <p className="mt-1.5 text-xs leading-relaxed text-[#463628]">

@@ -256,7 +256,7 @@ export function PartyAssignModal({
               )}
             </div>
             <div className="flex shrink-0 items-center gap-2 font-mono-tabular text-[11px] text-[#d8cbb9]">
-              <span>所要 {quest.durationDays}日</span>
+              <span>所要 {quest.durationDays}週</span>
               <span>·</span>
               <span className="font-bold text-amber-300">+{quest.rewardGold}G</span>
               {quest.rewardEquipment && (
@@ -463,6 +463,9 @@ export function PartyAssignModal({
                           }`}
                         >
                           成功 {currentBundleEval.successRate}%
+                          {(currentBundleEval.gearShortfallPenaltyPct ?? 0) > 0
+                            ? ` · 装備不足 -${currentBundleEval.gearShortfallPenaltyPct}%`
+                            : ''}
                           {currentBundleEval.wipeoutRiskPercent > 0
                             ? ` · 全滅危険 ${currentBundleEval.wipeoutRiskPercent}%`
                             : ''}
@@ -590,6 +593,9 @@ export function PartyAssignModal({
                                 追加時: ★{withSelectedEval.combinedDifficulty} ·{' '}
                                 {withSelectedEval.totalDays}週 ·{' '}
                                 {withSelectedEval.successRate}%
+                                {(withSelectedEval.archetypeBonusPct ?? 0) !== 0
+                                  ? `（${withSelectedEval.archetypeMatchLabel}）`
+                                  : ''}
                                 {(withSelectedEval.equipmentBonusPct ?? 0) > 0
                                   ? `（装備+${withSelectedEval.equipmentBonusPct}%）`
                                   : ''}
@@ -600,12 +606,20 @@ export function PartyAssignModal({
                                         : withSelectedEval.conditionBonusPct
                                     }%）`
                                   : ''}
+                                {withSelectedEval.dangerBadgeLabel
+                                  ? ` · [${withSelectedEval.dangerBadgeLabel}]`
+                                  : ''}
                                 {withSelectedEval.wipeoutRiskPercent > 0
-                                  ? ` · 危険${withSelectedEval.wipeoutRiskPercent}%`
+                                  ? ` 全滅${withSelectedEval.wipeoutRiskPercent}%`
+                                  : ''}
+                                {(withSelectedEval.equipLossRiskPct ?? 0) > 0
+                                  ? ` 装備喪失${withSelectedEval.equipLossRiskPct}%`
                                   : ''}
                               </span>
                             </span>
                             <p className="font-mono-tabular text-[10px] text-[#bba993]">
+                              失敗時療養 {withSelectedEval.injuryWeeksRange ?? '1〜2週'}
+                              {' · '}
                               想定疲労 +{withSelectedEval.estimatedFatigueGain ?? 0}%
                               {' · '}
                               <span
@@ -622,25 +636,19 @@ export function PartyAssignModal({
                                   ? `+${withSelectedEval.estimatedSatisfactionDelta ?? 0}`
                                   : withSelectedEval.estimatedSatisfactionDelta}
                               </span>
-                              {selectedParty.level >= 5 &&
-                                quest?.difficulty === 5 &&
-                                (withSelectedEval.estimatedSatisfactionDelta ?? 0) ===
-                                  0 && (
-                                  <span className="text-emerald-300">
-                                    （Lv.5以上×★5で満足度維持）
-                                  </span>
-                                )}
-                              {(withSelectedEval.satisfactionBondMitigationPct ?? 0) > 0 &&
-                                [...assignedList, quest].some(
-                                  (q) =>
-                                    q &&
-                                    q.difficulty < selectedParty.level &&
-                                    !(selectedParty.level >= 5 && q.difficulty >= 5)
-                                ) && (
-                                  <span className="text-sky-300">
-                                    （絆で不満-{withSelectedEval.satisfactionBondMitigationPct}%）
-                                  </span>
-                                )}
+                              {withSelectedEval.satisfactionReasonLabel && (
+                                <span
+                                  className={
+                                    (withSelectedEval.estimatedSatisfactionDelta ?? 0) < 0
+                                      ? 'text-orange-200'
+                                      : (withSelectedEval.estimatedSatisfactionDelta ?? 0) > 0
+                                        ? 'text-emerald-200'
+                                        : 'text-emerald-300'
+                                  }
+                                >
+                                  （{withSelectedEval.satisfactionReasonLabel}）
+                                </span>
+                              )}
                               {withSelectedEval.isLongSynthesis
                                 ? ` · 長期合成（報酬+${withSelectedEval.longSynthRewardPct}% / 成功-${withSelectedEval.longSynthRatePenalty}% / 失敗療養+1週）`
                                 : ''}

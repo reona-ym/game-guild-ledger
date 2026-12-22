@@ -20,22 +20,22 @@ export const NORMAL_PARTY_MAX_LEVEL = 4;
 export const HERO_PARTY_MAX_LEVEL = 8;
 
 export const EXP_TO_NEXT: Record<number, number> = {
-  1: 180,
-  2: 440,
-  3: 880,
-  4: 1550,
-  5: 2500,
-  6: 3800,
+  1: 360,
+  2: 880,
+  3: 1760,
+  4: 3100,
+  5: 5000,
+  6: 7600,
 };
 
 export const HERO_EXP_TO_NEXT: Record<number, number> = {
-  1: 280,
-  2: 680,
-  3: 1300,
-  4: 2050,
-  5: 2900,
-  6: 3750,
-  7: 4500,
+  1: 560,
+  2: 1360,
+  3: 2600,
+  4: 4100,
+  5: 5800,
+  6: 7500,
+  7: 9000,
 };
 
 export const HAND_SIZE_MIN = 6;

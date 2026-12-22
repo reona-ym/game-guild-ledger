@@ -5,7 +5,10 @@ import {
   NORMAL_PARTY_MAX_LEVEL,
 } from './balance';
 import { EXTRA_QUEST_POOL } from './extraQuests';
+import { EXTRA_QUEST_POOL_V1_A } from './extraQuestsV1A';
+import { EXTRA_QUEST_POOL_V1_B } from './extraQuestsV1B';
 import { createMembersForParty } from './equipmentData';
+import { inferPartyArchetype } from './archetypeData';
 import { AdventurerParty, DevelopmentSector, ElementType, QuestCategory } from '../types/game';
 
 export interface TownStageInfo {
@@ -105,11 +108,11 @@ export const TOWN_STAGES: TownStageInfo[] = [
     subtitle: '商隊と鍛冶屋が集い、依頼の数も増え始めた',
     minProsperity: 120,
     nextProsperity: 1100,
-    maxQuestDifficulty: 3,
+    maxQuestDifficulty: 2,
     partyCap: 3,
     rankUpGoldBonus: 0,
     imagePath: '/game-assets/bg_03.jpg',
-    unlockNote: '★3の中級依頼・自動割り振りが解禁 · 発展+200 · 無料招待枠+1（上限3組）',
+    unlockNote: '自動割り振り・新規契約枠が解禁（依頼★1〜★2） · 発展+200 · 無料招待枠+1（上限3組）',
   },
   {
     level: 3,
@@ -117,11 +120,11 @@ export const TOWN_STAGES: TownStageInfo[] = [
     subtitle: '石畳の広場が賑わい、治安と評判の管理が問われ始める街',
     minProsperity: 1100,
     nextProsperity: 4600,
-    maxQuestDifficulty: 4,
+    maxQuestDifficulty: 3,
     partyCap: 3,
     rankUpGoldBonus: 180,
     imagePath: '/game-assets/bg_03.jpg',
-    unlockNote: '★4の上級依頼が解禁 · 発展+200 · 発展祝金 +180G（治安悪化時の負担増）',
+    unlockNote: '★3の中級依頼が解禁 · 発展+200 · 発展祝金 +180G（治安悪化時の負担増）',
   },
   {
     level: 4,
@@ -129,11 +132,11 @@ export const TOWN_STAGES: TownStageInfo[] = [
     subtitle: '魔物討伐の要衝として王国からも注目される街',
     minProsperity: 4600,
     nextProsperity: 14100,
-    maxQuestDifficulty: 5,
+    maxQuestDifficulty: 4,
     partyCap: 3,
     rankUpGoldBonus: 320,
     imagePath: '/game-assets/bg_04.jpg',
-    unlockNote: '★5の難関依頼が解禁 · 発展+200 · 発展祝金 +320G（登録上限 3組）',
+    unlockNote: '★4の上級依頼が解禁 · 発展+200 · 発展祝金 +320G（登録上限 3組）',
   },
   {
     level: 5,
@@ -145,7 +148,7 @@ export const TOWN_STAGES: TownStageInfo[] = [
     partyCap: 3,
     rankUpGoldBonus: 550,
     imagePath: '/game-assets/bg_04.jpg',
-    unlockNote: '街の発展目標達成 · 発展+200 · 発展祝金 +550G（登録上限 3組）',
+    unlockNote: '★5の難関依頼が解禁 · 街の発展目標達成 · 発展+200 · 発展祝金 +550G（登録上限 3組）',
   },
 ];
 
@@ -1769,7 +1772,12 @@ const BASE_QUEST_POOL: QuestTemplate[] = [
   },
 ];
 
-export const QUEST_POOL: QuestTemplate[] = [...BASE_QUEST_POOL, ...EXTRA_QUEST_POOL];
+export const QUEST_POOL: QuestTemplate[] = [
+  ...BASE_QUEST_POOL,
+  ...EXTRA_QUEST_POOL,
+  ...EXTRA_QUEST_POOL_V1_A,
+  ...EXTRA_QUEST_POOL_V1_B,
+];
 
 export interface PartyTemplate {
   name: string;
@@ -1970,6 +1978,11 @@ export function createStarterParties(): AdventurerParty[] {
     nextExp: getExpForNextLevel(1, isHeroParty),
     requiredReputation: getRequiredReputationForLevel(1),
     element: tpl.element,
+    archetype: inferPartyArchetype({
+      isHeroParty,
+      classTitle: tpl.classTitle,
+      element: tpl.element,
+    }),
     emblemId: tpl.emblemId,
     trait: tpl.trait,
     condition: 'ready',
