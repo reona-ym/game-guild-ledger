@@ -5,7 +5,6 @@ import {
   Crown,
   Flag,
   Flame,
-  RefreshCw,
   Repeat,
   Shield,
   Swords,
@@ -23,44 +22,33 @@ import {
   getQuestFatigueCost,
 } from '../../data/sevenAxesData';
 import {
+  PENALTY_BONUS_GOLD_PCT,
+  QUEST_SUPPORT_META,
+  getQuestSupports,
+  hasActivePenaltyContract,
+  isQuestPenaltyWaived,
+} from '../../data/npcCardData';
+import {
   ARCHETYPE_META,
   inferQuestArchetype,
 } from '../../data/archetypeData';
 import { Quest } from '../../types/game';
-import {
-  getBossRaidDamageForQuest,
-  getQuestSwapOptionPricing,
-} from '../../utils/gameLogic';
+import { getBossRaidDamageForQuest } from '../../utils/gameLogic';
 import { DifficultyStars, ElementSymbol } from '../AttributeIcon';
 
 interface QuestParchmentProps {
   quest: Quest;
-  gold: number;
-  swapCost: number;
-  dailySwapCount: number;
   bossAssaultCommitted?: boolean;
   onOpenAssign: () => void;
-  onSwapQuest: () => void;
   className?: string;
 }
 
 export function QuestParchment({
   quest,
-  gold,
-  swapCost,
-  dailySwapCount,
   bossAssaultCommitted = false,
   onOpenAssign,
-  onSwapQuest,
   className = '',
 }: QuestParchmentProps) {
-  const isNormalSwap =
-    !quest.isScenario && !quest.isTrouble && !quest.designatedPartyId;
-  const omakasePricing = getQuestSwapOptionPricing(
-    dailySwapCount,
-    quest.category,
-    null
-  );
   return (
     <div
       className={`parchment-sheet mx-auto flex w-full max-w-2xl flex-col justify-between rounded-xl border border-[#c6b193] p-5 shadow-xl ${className}`}
@@ -210,8 +198,45 @@ export function QuestParchment({
           </span>
           <span aria-hidden="true">·</span>
           <span>
-            勢力: {FACTION_META[getQuestFaction(quest)].name}（{quest.client}）
+            勢力: {FACTION_META[getQuestFaction(quest)].alignmentLabel}・
+            {FACTION_META[getQuestFaction(quest)].name}（{quest.client}）
           </span>
+          {quest.hasRivalConflict && quest.rivalConflictLabel && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span className="font-bold text-rose-800">
+                競合 {quest.rivalConflictLabel}（報酬+25% / EXP+15%）
+              </span>
+            </>
+          )}
+          {hasActivePenaltyContract(quest) && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span
+                className={
+                  isQuestPenaltyWaived(quest)
+                    ? 'font-bold text-emerald-800'
+                    : 'font-bold text-rose-800'
+                }
+              >
+                {isQuestPenaltyWaived(quest)
+                  ? `免責済（報酬+${quest.penaltyBonusGoldPct ?? PENALTY_BONUS_GOLD_PCT}%維持・違約金なし）`
+                  : `違約契約（報酬+${quest.penaltyBonusGoldPct ?? PENALTY_BONUS_GOLD_PCT}% / 失敗時 双方-${quest.penaltyAmount}G）`}
+              </span>
+            </>
+          )}
+          {getQuestSupports(quest).length > 0 && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span className="font-bold text-emerald-800">
+                付与:{' '}
+                {getQuestSupports(quest)
+                  .map((s) => QUEST_SUPPORT_META[s].shortBadge)
+                  .join(' / ')}
+                （クリア時発動）
+              </span>
+            </>
+          )}
         </div>
 
         <div>
@@ -321,32 +346,6 @@ export function QuestParchment({
                 : quest.designatedPartyId
                   ? `${quest.designatedPartyName}へ渡す`
                   : '契約パーティーに依頼する'}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            disabled={Boolean(quest.isScenario) || (!isNormalSwap && gold < swapCost)}
-            onClick={onSwapQuest}
-            className={`inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-md border px-3 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45 whitespace-nowrap ${
-              quest.isTrouble
-                ? 'border-orange-700/70 bg-orange-900/15 text-orange-950 hover:bg-orange-900/25'
-                : quest.designatedPartyId
-                  ? 'border-purple-700/60 bg-purple-900/10 text-purple-950 hover:bg-purple-900/20'
-                  : 'border-[#9e876a] bg-[#ede2ce] text-[#2e2218] hover:bg-[#e2d2b7]'
-            }`}
-          >
-            <RefreshCw size={13} aria-hidden="true" />
-            <span>
-              {quest.isScenario
-                ? '重要任務のため差し替え不可'
-                : quest.isTrouble
-                  ? `報酬を上乗せして他にまわす（${swapCost}G）`
-                  : quest.designatedPartyId
-                    ? `キャンセル料を払って断る（${swapCost}G）`
-                    : omakasePricing.cost === 0
-                      ? `他の依頼を探す（同属性 無料 · 通常${swapCost}G）`
-                      : `他の依頼を探す（${omakasePricing.cost}G〜 · 今週${dailySwapCount + 1}回目）`}
             </span>
           </button>
         </div>

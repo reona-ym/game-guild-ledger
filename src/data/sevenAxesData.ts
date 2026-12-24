@@ -2,6 +2,7 @@ import {
   AdventurerParty,
   ElementType,
   EquipmentSlot,
+  FactionAlignment,
   FactionId,
   FactionStanding,
   FacilityId,
@@ -565,10 +566,10 @@ export function getSwapDiscountRate(_facilities?: GuildFacilities): number {
 // ============================================================
 
 export const FACTION_ORDER: FactionId[] = [
-  'merchants',
   'lords',
   'sanctuary',
   'explorers',
+  'merchants',
 ];
 
 export const INITIAL_FACTION_STANDING: FactionStanding = {
@@ -578,9 +579,18 @@ export const INITIAL_FACTION_STANDING: FactionStanding = {
   explorers: 50,
 };
 
+export const ALIGNMENT_LABEL: Record<FactionAlignment, string> = {
+  justice: '正義',
+  good: '善',
+  chaos: '混沌',
+  evil: '悪',
+};
+
 export interface FactionMeta {
   id: FactionId;
   name: string;
+  alignment: FactionAlignment;
+  alignmentLabel: string;
   rivalId: FactionId;
   primaryElements: ElementType[];
   perkSummary: string;
@@ -588,19 +598,12 @@ export interface FactionMeta {
 }
 
 export const FACTION_META: Record<FactionId, FactionMeta> = {
-  merchants: {
-    id: 'merchants',
-    name: '商業組合',
-    rivalId: 'lords',
-    primaryElements: ['water', 'wind'],
-    perkSummary:
-      '工房解放・報酬金+8〜15% · 友好で週1「卸売仕入れ」 · 親密で特注逸品(+25%)販売',
-    lowPenaltySummary: '信用35未満: 鍛冶/板金ロック · 維持費+15G/週',
-  },
   lords: {
     id: 'lords',
     name: '領主衛兵隊',
-    rivalId: 'merchants',
+    alignment: 'justice',
+    alignmentLabel: '正義',
+    rivalId: 'explorers',
     primaryElements: ['earth', 'fire'],
     perkSummary:
       '訓練解放・脅威緩和 · 友好で週1「警備巡回」 · 親密で限定依頼＆ボス被害-20%',
@@ -609,8 +612,10 @@ export const FACTION_META: Record<FactionId, FactionMeta> = {
   sanctuary: {
     id: 'sanctuary',
     name: '聖堂魔術院',
-    rivalId: 'explorers',
-    primaryElements: ['light', 'dark'],
+    alignment: 'good',
+    alignmentLabel: '善',
+    rivalId: 'merchants',
+    primaryElements: ['fire', 'wind', 'light'],
     perkSummary:
       '聖衣店解放・治療割引 · 友好+救護室で毎週末「聖堂の祈祷」自動発動 · 親密で聖堂特注＆週1「聖堂の加護」',
     lowPenaltySummary: '信用35未満: 聖衣店ロック · 信用30未満: 疲労蓄積+3・治療費割増',
@@ -618,11 +623,24 @@ export const FACTION_META: Record<FactionId, FactionMeta> = {
   explorers: {
     id: 'explorers',
     name: '冒険者連盟',
-    rivalId: 'sanctuary',
-    primaryElements: ['wind', 'fire'],
+    alignment: 'chaos',
+    alignmentLabel: '混沌',
+    rivalId: 'lords',
+    primaryElements: ['wind', 'water'],
     perkSummary:
       '市場・酒場解放・EXP+12% · 開拓報酬×1.5(友好)/×2.0(親密) · 友好で週1「情報網展開」 · 親密で特注具＆ボス+6%',
     lowPenaltySummary: '信用35未満: 取得品市場・酒場ロック・開拓報酬×0.85 · 信用30未満: EXP-10%',
+  },
+  merchants: {
+    id: 'merchants',
+    name: '商業組合',
+    alignment: 'evil',
+    alignmentLabel: '悪',
+    rivalId: 'sanctuary',
+    primaryElements: ['water', 'earth', 'dark'],
+    perkSummary:
+      '工房解放・報酬金+8〜15% · 友好で週1「卸売仕入れ」 · 親密で特注逸品(+25%)販売',
+    lowPenaltySummary: '信用35未満: 鍛冶/板金ロック · 維持費+15G/週',
   },
 };
 
@@ -682,19 +700,24 @@ export function getFactionTierLabel(standing: number): {
 
 export function getQuestFaction(quest: Quest): FactionId {
   if (quest.factionId) return quest.factionId;
-  if (quest.isTrouble) return 'lords';
-  switch (quest.category) {
-    case 'water':
-      return 'merchants';
-    case 'wind':
-      return quest.difficulty >= 3 ? 'explorers' : 'merchants';
-    case 'earth':
-      return 'lords';
-    case 'fire':
-      return quest.difficulty >= 3 ? 'lords' : 'explorers';
+  if (quest.isTrouble) {
+    if (quest.weakness === 'dark') return 'merchants';
+    if (quest.weakness === 'light') return 'sanctuary';
+    return 'lords';
+  }
+  switch (quest.weakness ?? quest.category) {
     case 'light':
+      return 'sanctuary'; // 善のみ
     case 'dark':
-      return 'sanctuary';
+      return 'merchants'; // 悪のみ
+    case 'earth':
+      return quest.difficulty >= 3 ? 'lords' : 'merchants'; // 正義 / 悪
+    case 'fire':
+      return quest.difficulty >= 3 ? 'lords' : 'sanctuary'; // 正義 / 善
+    case 'wind':
+      return quest.difficulty >= 3 ? 'explorers' : 'sanctuary'; // 混沌 / 善
+    case 'water':
+      return quest.difficulty >= 3 ? 'explorers' : 'merchants'; // 混沌 / 悪
   }
 }
 
@@ -1086,14 +1109,14 @@ export function getPartyConditionModifiers(party: AdventurerParty): {
   let fatigueStatusLabel = '快調';
   let extraInjuryDays = 0;
   if (fatigue >= OVERWORK_FATIGUE_THRESHOLD) {
-    fatiguePenaltyPct = 24;
+    fatiguePenaltyPct = 35;
     fatigueStatusLabel = '過労';
     extraInjuryDays = 1;
   } else if (fatigue >= 60) {
-    fatiguePenaltyPct = 12;
+    fatiguePenaltyPct = 18;
     fatigueStatusLabel = '疲労';
   } else if (fatigue >= 35) {
-    fatiguePenaltyPct = 4;
+    fatiguePenaltyPct = 5;
     fatigueStatusLabel = 'やや疲れ';
   }
 

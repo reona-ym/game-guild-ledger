@@ -1994,6 +1994,12 @@ export function createStarterParties(): AdventurerParty[] {
     satisfaction: isHeroParty ? 75 : 70,
     completedQuests: 0,
     isHeroParty,
+    purseGold: isHeroParty ? 80 : 65,
+    debt: 0,
+    debtGraceWeeks: 0,
+    underTierStreak: 0,
+    npcBonusPowerPct: 0,
+    npcBlockedQuestFaction: null,
     members: createMembersForParty(
       tpl.membersNote,
       tpl.memberCount,

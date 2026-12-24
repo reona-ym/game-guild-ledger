@@ -20,8 +20,10 @@ import {
 } from '../data/guildData';
 import { getSynthesisBatchBonus } from '../data/balance';
 import {
+  FACTION_META,
   SURVEY_REGION_META,
   getPartyConditionModifiers,
+  getQuestFaction,
 } from '../data/sevenAxesData';
 import {
   AdventurerParty,
@@ -137,12 +139,18 @@ export function PartyAssignModal({
       selectedParty &&
       quest.designatedPartyId !== selectedParty.id
   );
+  const blockedByCurfew = Boolean(
+    quest &&
+      selectedParty?.npcBlockedQuestFaction &&
+      selectedParty.npcBlockedQuestFaction === getQuestFaction(quest)
+  );
   const canAddHere = Boolean(
     selectedParty &&
       selectedParty.condition === 'ready' &&
       !isFull &&
       !blockedByBossRule &&
       !blockedByDesignated &&
+      !blockedByCurfew &&
       quest
   );
 
@@ -213,7 +221,9 @@ export function PartyAssignModal({
             <span>
               {blockedByDesignated
                 ? `${quest.designatedPartyName ?? '指定部隊'}への指名依頼です`
-                : isInjured
+                : blockedByCurfew
+                  ? `禁足令中（${FACTION_META[selectedParty!.npcBlockedQuestFaction!].name}依頼は制限）`
+                  : isInjured
                   ? '療養中のため渡せません'
                   : isOnMission
                     ? '遠征中のため渡せません'

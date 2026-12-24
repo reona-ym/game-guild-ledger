@@ -18,24 +18,33 @@ import {
   DayReport,
   FactionStanding,
   GuildFacilities,
+  NpcActorState,
+  PlayerHandCard,
   Quest,
   ScenarioRoute,
   ScenarioTrack,
   SurveyRegionId,
   SurveyRegionState,
   TownDevelopment,
+  TurnPhase,
 } from '../types/game';
+import {
+  createInitialNpcStates,
+  getInitialPartyPurse,
+  refillPlayerHand,
+} from '../data/npcCardData';
 
 export type ResumableGameState =
+  | 'CARD_BATTLE'
   | 'PLAYING'
   | 'ROUND_SUMMARY'
   | 'SUNRISE'
   | 'VICTORY';
 
-export const APP_SEMVER = '1.1.1';
+export const APP_SEMVER = '2.1.0';
 export const APP_VERSION = `V${APP_SEMVER}`;
-// 1.1.0 未満のセーブデータは「つづきから」無効（人脈バランス再調整・聖衣店新設・魔法系装備名導入のため）
-export const MIN_COMPATIBLE_SAVE_VERSION = '1.1.0';
+// 2.1.0 未満のセーブデータは「つづきから」無効（四大勢力介入・競合ボーナス・新対立軸/属性対応・手数制導入のため）
+export const MIN_COMPATIBLE_SAVE_VERSION = '2.1.0';
 
 export interface SavedGameData {
   version: 1;
@@ -79,6 +88,10 @@ export interface SavedGameData {
   sanctuaryWardUsedWeek?: number;
   merchantDiscountTicket?: boolean;
   freeSwapBonus?: number;
+  npcActors?: NpcActorState[];
+  playerHand?: PlayerHandCard[];
+  turnPhase?: TurnPhase;
+  remainingBattleActions?: number;
 }
 
 export interface ClearedRouteRecord {
@@ -101,6 +114,7 @@ const VALID_ROUTES: ReadonlySet<ScenarioRoute> = new Set([
 ]);
 
 const VALID_RESUME_STATES: ReadonlySet<ResumableGameState> = new Set([
+  'CARD_BATTLE',
   'PLAYING',
   'ROUND_SUMMARY',
   'SUNRISE',
@@ -365,6 +379,31 @@ export function loadSavedGame(): SavedGameData | null {
           morale: typeof p.morale === 'number' ? p.morale : 65,
           bondLevel: typeof p.bondLevel === 'number' ? p.bondLevel : 15,
           satisfaction: typeof p.satisfaction === 'number' ? p.satisfaction : 70,
+          purseGold:
+            typeof p.purseGold === 'number' && Number.isFinite(p.purseGold)
+              ? Math.max(0, Math.round(p.purseGold))
+              : getInitialPartyPurse(clampedLv),
+          debt:
+            typeof p.debt === 'number' && Number.isFinite(p.debt)
+              ? Math.max(0, Math.round(p.debt))
+              : 0,
+          debtGraceWeeks:
+            typeof p.debtGraceWeeks === 'number' &&
+            Number.isFinite(p.debtGraceWeeks)
+              ? Math.max(0, Math.floor(p.debtGraceWeeks))
+              : 0,
+          underTierStreak:
+            typeof p.underTierStreak === 'number' &&
+            Number.isFinite(p.underTierStreak)
+              ? Math.max(0, Math.floor(p.underTierStreak))
+              : 0,
+          npcBonusPowerPct:
+            typeof p.npcBonusPowerPct === 'number' &&
+            Number.isFinite(p.npcBonusPowerPct)
+              ? Math.max(0, Math.min(20, Math.round(p.npcBonusPowerPct)))
+              : 0,
+          innCoveredThisWeek: Boolean(p.innCoveredThisWeek),
+          npcBlockedQuestFaction: p.npcBlockedQuestFaction ?? null,
           members:
             Array.isArray(p.members) && p.members.length > 0
               ? p.members
@@ -445,6 +484,22 @@ export function loadSavedGame(): SavedGameData | null {
         parsed.freeSwapBonus >= 0
           ? Math.floor(parsed.freeSwapBonus)
           : 0,
+      npcActors:
+        Array.isArray(parsed.npcActors) &&
+        parsed.npcActors.length === 4 &&
+        parsed.npcActors.some((n) => n?.id === 'explorers')
+          ? parsed.npcActors
+          : createInitialNpcStates(),
+      playerHand: Array.isArray(parsed.playerHand)
+        ? parsed.playerHand
+        : refillPlayerHand([]),
+      turnPhase:
+        parsed.turnPhase === 'npc_turn' ? 'npc_turn' : 'player_turn',
+      remainingBattleActions:
+        typeof parsed.remainingBattleActions === 'number' &&
+        Number.isFinite(parsed.remainingBattleActions)
+          ? Math.max(0, Math.min(2, Math.floor(parsed.remainingBattleActions)))
+          : 2,
     };
   } catch {
     return null;

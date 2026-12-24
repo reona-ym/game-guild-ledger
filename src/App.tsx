@@ -42,6 +42,10 @@ import {
 } from './components/game/TownPanel';
 import { TutorialTip } from './components/game/TutorialTip';
 import {
+  CardBattleScreen,
+  type BattlePlayCardPayload,
+} from './components/game/CardBattleScreen';
+import {
   createStarterParties,
   DESK_TEXTURE_PATH,
   DEVELOPMENT_SECTOR_META,
@@ -85,6 +89,7 @@ import {
   getFactionAidCost,
   getHealDiscountRate,
   getMarketPolicy,
+  getQuestFaction,
   getSwapDiscountRate,
   getTrainingPolicy,
   INITIAL_FACTION_STANDING,
@@ -93,6 +98,23 @@ import {
   isTavernUnlockedByFaction,
   SURVEY_REGION_META,
 } from './data/sevenAxesData';
+import {
+  MAX_BATTLE_ACTIONS_PER_TURN,
+  MAX_DRAWN_HAND_SIZE,
+  QUEST_SUPPORT_META,
+  addQuestSupport,
+  createInitialNpcStates,
+  drawOneCardForBattle,
+  drawRandomOpeningHand,
+  executeNpcTurnPhase,
+  getBattleAttributeShiftCost,
+  getBattleLevelShiftCost,
+  hasActivePenaltyContract,
+  hasQuestSupport,
+  isQuestPenaltyWaived,
+  refillPlayerHand,
+  removeQuestInterventionsByKind,
+} from './data/npcCardData';
 import {
   AdventurerParty,
   ChronicleEntry,
@@ -106,6 +128,9 @@ import {
   FactionStanding,
   GameState,
   GuildFacilities,
+  NpcActionCard,
+  NpcActorState,
+  PlayerHandCard,
   Quest,
   ScenarioRoute,
   ScenarioTrack,
@@ -113,9 +138,11 @@ import {
   SurveyRegionId,
   SurveyRegionState,
   TownDevelopment,
+  TurnPhase,
 } from './types/game';
 import {
   addProsperityToDevelopment,
+  applyQuestDifficultyShift,
   autoAssignQuests,
   drawSingleQuest,
   generateDailyQuestHand,
@@ -155,6 +182,14 @@ const FREE_DISMISS_REP_PENALTY = 5;
 const REROLL_SCOUT_COST = 15;
 const INVEST_PROSPERITY_GAIN_MIN = 25;
 const INVEST_PROSPERITY_GAIN_MAX = 320;
+const ELEMENT_JP_LABEL: Record<ElementType, string> = {
+  fire: '火',
+  water: '水',
+  wind: '風',
+  earth: '地',
+  light: '光',
+  dark: '闇',
+};
 
 export default function App() {
   const [gameState, setGameState] = useState<GameState>('TITLE_MENU');
@@ -254,6 +289,22 @@ export default function App() {
   const [merchantDiscountTicket, setMerchantDiscountTicket] =
     useState<boolean>(false);
   const [freeSwapBonus, setFreeSwapBonus] = useState<number>(0);
+  const [npcActors, setNpcActors] = useState<NpcActorState[]>(() =>
+    createInitialNpcStates()
+  );
+  const [playerHand, setPlayerHand] = useState<PlayerHandCard[]>([]);
+  const [turnPhase, setTurnPhase] = useState<TurnPhase>('player_turn');
+  const [remainingBattleActions, setRemainingBattleActions] = useState<number>(
+    MAX_BATTLE_ACTIONS_PER_TURN
+  );
+  const [npcRevealQueue, setNpcRevealQueue] = useState<NpcActionCard[]>([]);
+  const [npcRevealIndex, setNpcRevealIndex] = useState<number>(0);
+  const [drawnCardNotice, setDrawnCardNotice] = useState<{
+    cardName: string | null;
+    reason: 'drawn' | 'full';
+    count?: number;
+  } | null>(null);
+  const [battleLogMessage, setBattleLogMessage] = useState<string | null>(null);
   const [isRecordsOpen, setIsRecordsOpen] = useState<boolean>(false);
   const [isPartyDrawerOpen, setIsPartyDrawerOpen] = useState<boolean>(false);
   const [isTownSheetOpen, setIsTownSheetOpen] = useState<boolean>(false);
@@ -273,6 +324,28 @@ export default function App() {
   useEffect(() => {
     return sound.bindUnlock();
   }, []);
+
+  useEffect(() => {
+    if (gameState !== 'CARD_BATTLE' || turnPhase !== 'npc_turn') return;
+    if (npcRevealQueue.length === 0 || npcRevealIndex >= npcRevealQueue.length) {
+      setTurnPhase('player_turn');
+      setNpcRevealQueue([]);
+      setNpcRevealIndex(0);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setNpcRevealIndex((prev) => {
+        const next = prev + 1;
+        if (next >= npcRevealQueue.length) {
+          setTurnPhase('player_turn');
+          setNpcRevealQueue([]);
+          return 0;
+        }
+        return next;
+      });
+    }, 2100);
+    return () => window.clearTimeout(timer);
+  }, [gameState, turnPhase, npcRevealQueue, npcRevealIndex]);
 
   const anyModalOpen =
     isRecordsOpen ||
@@ -363,6 +436,10 @@ export default function App() {
       sanctuaryWardUsedWeek,
       merchantDiscountTicket,
       freeSwapBonus,
+      npcActors,
+      playerHand,
+      turnPhase,
+      remainingBattleActions,
     });
   }, [
     gameState,
@@ -401,6 +478,10 @@ export default function App() {
     sanctuaryWardUsedWeek,
     merchantDiscountTicket,
     freeSwapBonus,
+    npcActors,
+    playerHand,
+    turnPhase,
+    remainingBattleActions,
     tutorialDismissed,
     victoryAcknowledged,
   ]);
@@ -680,6 +761,15 @@ export default function App() {
       1,
       INITIAL_FACTION_STANDING
     );
+    const initNpcs = createInitialNpcStates();
+    const npcResult = executeNpcTurnPhase(
+      initNpcs,
+      starterParties,
+      initialHand,
+      1,
+      1
+    );
+    const freshCards = drawRandomOpeningHand(2);
     setDay(1);
     setGold(100);
     setMaterials(INITIAL_MATERIALS);
@@ -691,25 +781,42 @@ export default function App() {
     setSectorInvestCounts(INITIAL_TOWN_DEVELOPMENT);
     setTownLevel(1);
     setReputation(INITIAL_REPUTATION);
-    setThreat(0);
+    setThreat(npcResult.threatDelta);
     setFreeRecruitTickets(0);
-    setParties(starterParties);
-    setDeskQuests(initialHand);
+    setParties(npcResult.nextParties);
+    setDeskQuests(npcResult.nextDeskQuests);
     setScenarioQuest(initialScenario);
     setBossAssaultCommitted(false);
     setDetailModalQuest(null);
     setAssignModalQuest(null);
     setHandCapacity(getDailyHandSize(starterParties.length));
     setPartyAssignments({});
-    setSelectedQuestId(sortQuests(initialHand)[0]?.id ?? null);
+    setSelectedQuestId(sortQuests(npcResult.nextDeskQuests)[0]?.id ?? null);
     setDetailPartyId(null);
     setDayReport(null);
     setDispatchTransition(null);
+    setNpcActors(npcResult.nextNpcs);
+    setPlayerHand(freshCards);
+    setRemainingBattleActions(MAX_BATTLE_ACTIONS_PER_TURN);
+    setNpcRevealQueue(npcResult.actions);
+    setNpcRevealIndex(0);
+    setDrawnCardNotice({
+      cardName: freshCards.map((c) => c.name).join('・'),
+      reason: 'drawn',
+      count: freshCards.length,
+    });
+    setBattleLogMessage(null);
+    setTurnPhase(npcResult.actions.length > 0 ? 'npc_turn' : 'player_turn');
     setChronicle([
+      ...npcResult.actions.map((a) => ({
+        day: 1,
+        message: `【NPC先手】${a.npcName}「${a.title}」：${a.summary}`,
+        kind: 'info' as const,
+      })),
       {
         day: 1,
         message:
-          '辺境の開拓村にギルド出張所を開いた。まずは届いた依頼を捌き、この土地の暮らしを立て直さねば。',
+          '辺境の開拓村にギルド出張所を開いた。NPCの先行手番に対抗しつつ、届いた依頼を捌こう。',
         kind: 'info',
       },
     ]);
@@ -745,7 +852,7 @@ export default function App() {
     setIsConfirmNextDayOpen(false);
     setIsConfirmNewGameOpen(false);
     setScoutCandidates([]);
-    setGameState('PLAYING');
+    setGameState('CARD_BATTLE');
     sound.playPaperSelect();
   }
 
@@ -863,6 +970,18 @@ export default function App() {
     setSanctuaryWardUsedWeek(data.sanctuaryWardUsedWeek ?? 0);
     setMerchantDiscountTicket(Boolean(data.merchantDiscountTicket));
     setFreeSwapBonus(data.freeSwapBonus ?? 0);
+    setNpcActors(data.npcActors ?? createInitialNpcStates());
+    setPlayerHand((data.playerHand ?? refillPlayerHand([])).slice(0, MAX_DRAWN_HAND_SIZE));
+    setRemainingBattleActions(
+      typeof data.remainingBattleActions === 'number'
+        ? Math.max(0, Math.min(MAX_BATTLE_ACTIONS_PER_TURN, data.remainingBattleActions))
+        : MAX_BATTLE_ACTIONS_PER_TURN
+    );
+    setTurnPhase('player_turn');
+    setNpcRevealQueue([]);
+    setNpcRevealIndex(0);
+    setDrawnCardNotice(null);
+    setBattleLogMessage(null);
     setActiveServiceFacility(null);
     setSwapModalQuestId(null);
     setQuestCooldowns(data.questCooldowns ?? {});
@@ -949,6 +1068,12 @@ export default function App() {
     }
     const targetParty = parties.find((p) => p.id === partyId);
     if (!targetParty || targetParty.condition !== 'ready') return;
+    if (
+      targetParty.npcBlockedQuestFaction &&
+      targetParty.npcBlockedQuestFaction === getQuestFaction(handedQuest)
+    ) {
+      return;
+    }
 
     const currentList = partyAssignments[partyId] ?? [];
     if (currentList.length >= MAX_QUESTS_PER_PARTY) return;
@@ -1782,12 +1907,69 @@ export default function App() {
       setDailyQuestSwapCount((c) => c + 1);
       sound.playPaperSelect();
     }
+    if (gameState === 'CARD_BATTLE') {
+      setBattleLogMessage(
+        `【差替】「${targetQuest.title}」を「${replacement.title}」へ差し替えた（${swapCost}G）。`
+      );
+    }
   }
 
-  function handleSwapQuestClick() {
-    if (!selectedQuest || selectedQuest.isScenario) return;
-    setSwapModalQuestId(selectedQuest.id);
-    sound.playPaperSelect();
+  function handleFixedAttributeShift(questId: string, targetElement: ElementType) {
+    if (gameState !== 'CARD_BATTLE' || turnPhase !== 'player_turn') return;
+    if (remainingBattleActions <= 0) return;
+    const cost = getBattleAttributeShiftCost(townLevel);
+    if (gold < cost) return;
+    const targetQ = deskQuests.find((q) => q.id === questId);
+    if (!targetQ || targetQ.isScenario || targetQ.isBoss) return;
+    if (targetQ.weakness === targetElement) return;
+    setGold((g) => Math.max(0, g - cost));
+    setRemainingBattleActions((n) => Math.max(0, n - 1));
+    setDeskQuests((prev) =>
+      prev.map((q) =>
+        q.id === questId
+          ? {
+              ...q,
+              originalWeakness: q.originalWeakness ?? q.weakness,
+              weakness: targetElement,
+            }
+          : q
+      )
+    );
+    const logMsg = `【属性変更(${cost}G)】「${targetQ.title}」の弱点を ${ELEMENT_JP_LABEL[targetQ.weakness]} → ${ELEMENT_JP_LABEL[targetElement]} へ変更した。`;
+    setBattleLogMessage(logMsg);
+    setChronicle((prev) => [
+      { day, message: logMsg, kind: 'growth' as const },
+      ...prev,
+    ].slice(0, 140));
+    sound.playStamp();
+  }
+
+  function handleFixedLevelShift(
+    questId: string,
+    targetDifficulty: 1 | 2 | 3 | 4 | 5
+  ) {
+    if (gameState !== 'CARD_BATTLE' || turnPhase !== 'player_turn') return;
+    if (remainingBattleActions <= 0) return;
+    const cost = getBattleLevelShiftCost(townLevel);
+    if (gold < cost) return;
+    const targetQ = deskQuests.find((q) => q.id === questId);
+    if (!targetQ || targetQ.isScenario || targetQ.isBoss) return;
+    if (targetQ.difficulty === targetDifficulty) return;
+    const maxDiff = getTownStage(townLevel).maxQuestDifficulty;
+    if (targetDifficulty > maxDiff) return;
+    const updated = applyQuestDifficultyShift(targetQ, targetDifficulty);
+    setGold((g) => Math.max(0, g - cost));
+    setRemainingBattleActions((n) => Math.max(0, n - 1));
+    setDeskQuests((prev) =>
+      prev.map((q) => (q.id === questId ? updated : q))
+    );
+    const logMsg = `【レベル変更(${cost}G)】「${targetQ.title}」を ☆${targetQ.difficulty} → ☆${targetDifficulty}（報酬 ${updated.rewardGold}G）へ変更した。`;
+    setBattleLogMessage(logMsg);
+    setChronicle((prev) => [
+      { day, message: logMsg, kind: 'growth' as const },
+      ...prev,
+    ].slice(0, 140));
+    sound.playStamp();
   }
 
   function investInSector(sector: DevelopmentSector) {
@@ -2038,6 +2220,7 @@ export default function App() {
         nextPrereqEligibleWeek,
         nextBossEligibleWeek,
         sanctuaryWardUsedWeek,
+        npcActors,
       }
     );
 
@@ -2329,16 +2512,25 @@ export default function App() {
         kind: 'warning',
       });
     }
-    if ((report.securityUpkeepGold ?? 0) > 0 || (report.reputationPenaltyGold ?? 0) > 0) {
+    if (
+      (report.securityUpkeepGold ?? 0) > 0 ||
+      (report.reputationPenaltyGold ?? 0) > 0 ||
+      (report.contractPenaltyGold ?? 0) > 0 ||
+      (report.contractPenaltyShortfall ?? 0) > 0
+    ) {
       const upkeep = report.securityUpkeepGold ?? 0;
       const repFine = report.reputationPenaltyGold ?? 0;
+      const contractFine = report.contractPenaltyGold ?? 0;
+      const contractShortfall = report.contractPenaltyShortfall ?? 0;
       const parts = [
         upkeep > 0 ? `治安対策費 -${upkeep}G` : null,
         repFine > 0 ? `不信賠償・手数料 -${repFine}G` : null,
+        contractFine > 0 ? `違約金 -${contractFine}G` : null,
+        contractShortfall > 0 ? `（資金不足により ${contractShortfall}G 未納）` : null,
       ].filter(Boolean);
       newLogs.push({
         day,
-        message: `【運営負担】${parts.join('・')} を支払った。`,
+        message: `【運営負担】${parts.join('・')} を処理した。`,
         kind: 'warning',
       });
     }
@@ -2469,9 +2661,48 @@ export default function App() {
       nextBossEligibleWeek,
       factions
     );
+    const npcResult = executeNpcTurnPhase(
+      npcActors,
+      parties,
+      freshHand,
+      townLevel,
+      nextDayNumber
+    );
+    const { nextHand: refilledHand, drawnCard } =
+      drawOneCardForBattle(playerHand);
     setDay(nextDayNumber);
     setQuestCooldowns(nextCooldowns);
-    setDeskQuests(freshHand);
+    setDeskQuests(npcResult.nextDeskQuests);
+    setParties(npcResult.nextParties);
+    setNpcActors(npcResult.nextNpcs);
+    setPlayerHand(refilledHand);
+    setRemainingBattleActions(MAX_BATTLE_ACTIONS_PER_TURN);
+    setDrawnCardNotice({
+      cardName: drawnCard?.name ?? null,
+      reason: drawnCard ? 'drawn' : 'full',
+    });
+    setBattleLogMessage(null);
+    if (npcResult.threatDelta > 0) {
+      setThreat((t) => Math.min(100, t + npcResult.threatDelta));
+    }
+    setNpcRevealQueue(npcResult.actions);
+    setNpcRevealIndex(0);
+    setTurnPhase(npcResult.actions.length > 0 ? 'npc_turn' : 'player_turn');
+    if (npcResult.actions.length > 0 || npcResult.threatEvents.length > 0) {
+      setChronicle((prev) => [
+        ...npcResult.threatEvents.map((ev) => ({
+          day: nextDayNumber,
+          message: `【勢力脅威化】${ev.npcName}：${ev.title}（脅威${ev.threatLevelAfter}/3）`,
+          kind: 'warning' as const,
+        })),
+        ...npcResult.actions.map((a) => ({
+          day: nextDayNumber,
+          message: `【勢力介入】${a.npcName}「${a.title}」${a.triggeredConflict ? `［競合 ${a.conflictLabel}］` : ''}：${a.summary}`,
+          kind: 'info' as const,
+        })),
+        ...prev,
+      ].slice(0, 140));
+    }
     setScenarioQuest(nextScenario);
     setBossAssaultCommitted(false);
     setDetailModalQuest(null);
@@ -2484,7 +2715,7 @@ export default function App() {
     setSwapModalQuestId(null);
     setPartyAssignments({});
     setSurveyAssignments({});
-    setSelectedQuestId(sortQuests(freshHand)[0]?.id ?? null);
+    setSelectedQuestId(sortQuests(npcResult.nextDeskQuests)[0]?.id ?? null);
     setScoutCandidates([]);
     setDayReport(null);
     setIsPartyAssignOpen(false);
@@ -2495,8 +2726,252 @@ export default function App() {
     setIsRecordsOpen(false);
     setIsPartyDrawerOpen(false);
     setIsTownSheetOpen(false);
+    setGameState('CARD_BATTLE');
+    sound.playPaperSelect();
+  }
+
+  function skipNpcTurn() {
+    setTurnPhase('player_turn');
+    setNpcRevealQueue([]);
+    setNpcRevealIndex(0);
+    sound.playPaperSelect();
+  }
+
+  function passCardBattle() {
+    setDrawnCardNotice(null);
+    setBattleLogMessage(null);
+    setTurnPhase('player_turn');
+    setNpcRevealQueue([]);
+    setNpcRevealIndex(0);
     setGameState('PLAYING');
     sound.playPaperSelect();
+  }
+
+  function handlePlayCard(payload: BattlePlayCardPayload) {
+    if (gameState !== 'CARD_BATTLE' || turnPhase !== 'player_turn') return;
+    if (remainingBattleActions <= 0) return;
+    const { card, targetQuestId, targetPartyId, targetNpcId, targetElement } =
+      payload;
+    if (card.goldCost > gold) return;
+
+    let applied = false;
+    let logMsg = '';
+
+    if (card.kind === 'cancel_designation' && targetQuestId) {
+      const target = deskQuests.find((q) => q.id === targetQuestId);
+      if (target && target.designatedPartyId) {
+        setDeskQuests((prev) =>
+          prev.map((q) =>
+            q.id === targetQuestId
+              ? removeQuestInterventionsByKind(
+                  {
+                    ...q,
+                    designatedPartyId: undefined,
+                    designatedPartyName: undefined,
+                  },
+                  ['designate']
+                )
+              : q
+          )
+        );
+        applied = true;
+        logMsg = `【対策】「指名解除」で「${target.title}」の指名拘束を解除した。`;
+      }
+    } else if (card.kind === 'reassign_party' && targetQuestId && targetPartyId) {
+      const targetQ = deskQuests.find((q) => q.id === targetQuestId);
+      const targetP = parties.find((p) => p.id === targetPartyId);
+      if (targetQ && targetP && targetQ.designatedPartyId) {
+        setDeskQuests((prev) =>
+          prev.map((q) =>
+            q.id === targetQuestId
+              ? {
+                  ...q,
+                  designatedPartyId: targetP.id,
+                  designatedPartyName: targetP.name,
+                }
+              : q
+          )
+        );
+        applied = true;
+        logMsg = `【対策】「指名変更」で「${targetQ.title}」の担当を「${targetP.name}」へ変更した。`;
+      }
+    } else if (card.kind === 'purify_trouble' && targetQuestId) {
+      const targetQ = deskQuests.find((q) => q.id === targetQuestId);
+      if (targetQ && targetQ.isTrouble) {
+        setDeskQuests((prev) =>
+          prev.map((q) =>
+            q.id === targetQuestId
+              ? removeQuestInterventionsByKind(
+                  {
+                    ...q,
+                    isTrouble: false,
+                    isPersistent: false,
+                    troubleThreatValue: undefined,
+                    hushCost: undefined,
+                  },
+                  ['troubleify']
+                )
+              : q
+          )
+        );
+        applied = true;
+        logMsg = `【対策】「厄介鎮静」で「${targetQ.title}」を通常依頼へ戻した。`;
+      }
+    } else if (
+      card.kind === 'shift_attribute' &&
+      targetQuestId &&
+      targetElement
+    ) {
+      const targetQ = deskQuests.find((q) => q.id === targetQuestId);
+      if (targetQ && targetQ.weakness !== targetElement) {
+        setDeskQuests((prev) =>
+          prev.map((q) =>
+            q.id === targetQuestId
+              ? {
+                  ...q,
+                  originalWeakness: q.originalWeakness ?? q.weakness,
+                  weakness: targetElement,
+                }
+              : q
+          )
+        );
+        applied = true;
+        logMsg = `【対策】「属性補正」で「${targetQ.title}」の弱点を ${ELEMENT_JP_LABEL[targetQ.weakness]} → ${ELEMENT_JP_LABEL[targetElement]} へ変更した。`;
+      }
+    } else if (
+      (card.kind === 'cover_inn' ||
+        card.kind === 'debt_negotiate' ||
+        card.kind === 'rally_morale') &&
+      targetQuestId
+    ) {
+      const targetQ = deskQuests.find((q) => q.id === targetQuestId);
+      const supportKind = card.kind;
+      if (targetQ && !targetQ.isScenario && !targetQ.isBoss && !hasQuestSupport(targetQ, supportKind)) {
+        setDeskQuests((prev) =>
+          prev.map((q) =>
+            q.id === targetQuestId ? addQuestSupport(q, supportKind) : q
+          )
+        );
+        const meta = QUEST_SUPPORT_META[supportKind];
+        applied = true;
+        logMsg = `【付与】「${meta.label}」を「${targetQ.title}」へ付与した（${meta.desc}）。`;
+      }
+    } else if (card.kind === 'cancel_penalty' && targetQuestId) {
+      const targetQ = deskQuests.find((q) => q.id === targetQuestId);
+      if (
+        targetQ &&
+        hasActivePenaltyContract(targetQ) &&
+        !isQuestPenaltyWaived(targetQ)
+      ) {
+        setDeskQuests((prev) =>
+          prev.map((q) =>
+            q.id === targetQuestId ? { ...q, penaltyWaived: true } : q
+          )
+        );
+        applied = true;
+        logMsg = `【免責】「${targetQ.title}」の違約金（双方 ${targetQ.penaltyAmount}G）を無効化した（報酬上乗せは維持）。`;
+      }
+    } else if (card.kind === 'swap_quest' && targetQuestId) {
+      const targetQ = deskQuests.find((q) => q.id === targetQuestId);
+      if (targetQ && !targetQ.isScenario && !targetQ.isBoss) {
+        const excludes = new Set(deskQuests.map((q) => q.title));
+        const drawn = drawSingleQuest(day, townLevel, excludes, {
+          development,
+          cooldownTitles: new Set(Object.keys(questCooldowns)),
+        });
+        setDeskQuests((prev) =>
+          prev.map((q) => (q.id === targetQuestId ? drawn : q))
+        );
+        if (selectedQuestId === targetQuestId) {
+          setSelectedQuestId(drawn.id);
+        }
+        applied = true;
+        logMsg = `【対策】「依頼差替」で「${targetQ.title}」を「${drawn.title}」へ差し替えた。`;
+      }
+    } else if (card.kind === 'check_npc' && targetNpcId) {
+      const targetN = npcActors.find((n) => n.id === targetNpcId);
+      if (targetN) {
+        setNpcActors((prev) =>
+          prev.map((n) =>
+            n.id === targetNpcId
+              ? {
+                  ...n,
+                  gauge: Math.max(0, n.gauge - 18),
+                  weakenedThisWeek: true,
+                }
+              : n
+          )
+        );
+        applied = true;
+        logMsg = `【対策】「牽制・異議」で${targetN.name}のゲージを-18%、次手を弱体化した。`;
+      }
+    } else if (card.kind === 'wildcard_resolve') {
+      if (targetQuestId) {
+        const targetQ = deskQuests.find((q) => q.id === targetQuestId);
+        if (targetQ) {
+          setDeskQuests((prev) =>
+            prev.map((q) => {
+              if (q.id !== targetQuestId) return q;
+              const restored =
+                q.originalDifficulty !== undefined &&
+                q.originalDifficulty !== q.difficulty
+                  ? applyQuestDifficultyShift(q, q.originalDifficulty)
+                  : q;
+              return removeQuestInterventionsByKind(
+                {
+                  ...restored,
+                  designatedPartyId: undefined,
+                  designatedPartyName: undefined,
+                  isTrouble: false,
+                  isPersistent: false,
+                  troubleThreatValue: undefined,
+                  hushCost: undefined,
+                  weakness: restored.originalWeakness ?? restored.weakness,
+                  originalWeakness: undefined,
+                  originalDifficulty: undefined,
+                },
+                'all'
+              );
+            })
+          );
+          setGold((g) => Math.max(0, g - card.goldCost));
+          applied = true;
+          logMsg = `【対策】「万事解決(${card.goldCost}G)」で「${targetQ.title}」の全勢力介入・競合を解除した。`;
+        }
+      } else if (targetPartyId) {
+        const targetP = parties.find((p) => p.id === targetPartyId);
+        if (targetP) {
+          setParties((prev) =>
+            prev.map((p) =>
+              p.id === targetPartyId
+                ? {
+                    ...p,
+                    debt: 0,
+                    debtGraceWeeks: 0,
+                    npcBlockedQuestFaction: null,
+                  }
+                : p
+            )
+          );
+          setGold((g) => Math.max(0, g - card.goldCost));
+          applied = true;
+          logMsg = `【対策】「万事解決(${card.goldCost}G)」で「${targetP.name}」の借金・禁足制約を全解除した。`;
+        }
+      }
+    }
+
+    if (applied) {
+      setPlayerHand((prev) =>
+        prev.filter((c) => c.instanceId !== card.instanceId)
+      );
+      setRemainingBattleActions((n) => Math.max(0, n - 1));
+      setBattleLogMessage(logMsg);
+      setChronicle((prev) => [
+        { day, message: logMsg, kind: 'growth' as const },
+        ...prev,
+      ].slice(0, 140));
+      sound.playStamp();
+    }
   }
 
   function handleNextDayClick() {
@@ -2621,6 +3096,57 @@ export default function App() {
     : activeDispatchedPartiesCount > 0
       ? `次の週へ（${activeDispatchedPartiesCount}組 · ${totalAssignedQuestsCount}件）`
       : '次の週へ';
+
+  if (gameState === 'CARD_BATTLE') {
+    const activeRevealAction =
+      turnPhase === 'npc_turn'
+        ? (npcRevealQueue[npcRevealIndex] ?? null)
+        : null;
+    const revealProgressText =
+      npcRevealQueue.length > 0
+        ? `${Math.min(npcRevealIndex + 1, npcRevealQueue.length)}/${npcRevealQueue.length}`
+        : undefined;
+    return (
+      <>
+        <CardBattleScreen
+          day={day}
+          gold={gold}
+          townLevel={townLevel}
+          npcs={npcActors}
+          deskQuests={deskQuests}
+          parties={parties}
+          hand={playerHand}
+          turnPhase={turnPhase}
+          drawnCardNotice={drawnCardNotice}
+          activeRevealAction={activeRevealAction}
+          revealProgressText={revealProgressText}
+          battleLogMessage={battleLogMessage}
+          remainingActions={remainingBattleActions}
+          maxActions={MAX_BATTLE_ACTIONS_PER_TURN}
+          onSkipNpcTurn={skipNpcTurn}
+          onPlayCard={handlePlayCard}
+          onFixedAttributeShift={handleFixedAttributeShift}
+          onFixedLevelShift={handleFixedLevelShift}
+          onPassToAssign={passCardBattle}
+        />
+        <QuestSwapModal
+          quest={swapModalQuest}
+          isOpen={Boolean(swapModalQuest)}
+          gold={gold}
+          townLevel={townLevel}
+          dailySwapCount={dailyQuestSwapCount}
+          swapDiscountRate={swapDiscountRate}
+          freeSwapBonus={freeSwapBonus}
+          onConfirmSwap={(targetCategory, targetDifficulty) => {
+            if (swapModalQuest) {
+              executeQuestSwap(swapModalQuest, targetCategory, targetDifficulty);
+            }
+          }}
+          onClose={() => setSwapModalQuestId(null)}
+        />
+      </>
+    );
+  }
 
   return (
     <div
@@ -2875,7 +3401,7 @@ export default function App() {
           <main className="relative flex min-h-0 w-full flex-1 flex-col lg:mx-auto lg:max-w-[1440px]">
             <div className="min-h-0 pb-[calc(7.25rem+env(safe-area-inset-bottom))] lg:hidden">
               {activeArea === 'desk' && (
-                <div className="px-3 pt-3">
+                <div className="space-y-2.5 px-3 pt-3">
                   <DeskView
                     variant="mobile"
                     scenarioProgress={scenarioProgress}
@@ -2926,9 +3452,6 @@ export default function App() {
                     isAutoAssignUnlocked={isAutoAssignUnlocked}
                     onAutoAssign={handleAutoAssignQuests}
                     gold={gold}
-                    swapCost={selectedQuestSwapCost}
-                    dailySwapCount={dailyQuestSwapCount}
-                    onSwapQuest={handleSwapQuestClick}
                     openPartySlots={Math.max(0, currentStage.partyCap - parties.length)}
                     freeRecruitTickets={freeRecruitTickets}
                     onOpenScout={openScoutModal}
@@ -2939,6 +3462,7 @@ export default function App() {
                       sound.playPaperSelect();
                     }}
                     onOpenFacilities={openFacilitiesTab}
+                    onOpenFacilityService={setActiveServiceFacility}
                     canUpgradeFatigueFacility={canUpgradeFatigueFacility}
                   />
                 </div>
@@ -3007,9 +3531,8 @@ export default function App() {
                     parties={parties}
                     partyAssignments={partyAssignments}
                     chronicle={chronicle}
-                    freeTickets={freeRecruitTickets}
                     onOpenPartyDetail={(partyId) => setDetailPartyId(partyId)}
-                    onOpenScout={openScoutModal}
+                    onReturnToTitle={() => returnToTitleMenu(false)}
                   />
                 </div>
               )}
@@ -3076,7 +3599,7 @@ export default function App() {
 
               <section
                 aria-label="依頼掲示板"
-                className="desk-scroll min-h-0 overflow-y-auto pb-2 pr-1"
+                className="desk-scroll min-h-0 space-y-2.5 overflow-y-auto pb-2 pr-1"
               >
                 <DeskView
                   variant="desktop"
@@ -3128,9 +3651,6 @@ export default function App() {
                   isAutoAssignUnlocked={isAutoAssignUnlocked}
                   onAutoAssign={handleAutoAssignQuests}
                   gold={gold}
-                  swapCost={selectedQuestSwapCost}
-                  dailySwapCount={dailyQuestSwapCount}
-                  onSwapQuest={handleSwapQuestClick}
                   openPartySlots={Math.max(0, currentStage.partyCap - parties.length)}
                   freeRecruitTickets={freeRecruitTickets}
                   onOpenScout={openScoutModal}
@@ -3141,6 +3661,7 @@ export default function App() {
                     sound.playPaperSelect();
                   }}
                   onOpenFacilities={openFacilitiesTab}
+                  onOpenFacilityService={setActiveServiceFacility}
                   canUpgradeFatigueFacility={canUpgradeFatigueFacility}
                 />
               </section>
@@ -3240,9 +3761,8 @@ export default function App() {
                     parties={parties}
                     partyAssignments={partyAssignments}
                     chronicle={chronicle}
-                    freeTickets={freeRecruitTickets}
                     onOpenPartyDetail={(partyId) => setDetailPartyId(partyId)}
-                    onOpenScout={openScoutModal}
+                    onReturnToTitle={() => returnToTitleMenu(false)}
                   />
                 </div>
               </aside>
@@ -3568,9 +4088,6 @@ export default function App() {
       <QuestDetailModal
         quest={detailModalQuest ?? selectedQuest}
         isOpen={isQuestDetailOpen}
-        gold={gold}
-        swapCost={selectedQuestSwapCost}
-        dailySwapCount={dailyQuestSwapCount}
         parties={parties}
         townLevel={townLevel}
         facilities={facilities}
@@ -3587,7 +4104,6 @@ export default function App() {
           setIsPartyAssignOpen(true);
           sound.playPaperSelect();
         }}
-        onSwapQuest={handleSwapQuestClick}
         onClose={() => {
           setIsQuestDetailOpen(false);
           setDetailModalQuest(null);

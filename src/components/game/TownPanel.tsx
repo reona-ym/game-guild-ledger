@@ -166,7 +166,8 @@ export function FacilitiesList({
                   </p>
                   {linkedFactionId && linkedTier && (
                     <p className="mt-0.5 font-mono-tabular text-[10px] text-[#c8b9a6]">
-                      担当：{FACTION_META[linkedFactionId].name}（
+                      担当：{FACTION_META[linkedFactionId].alignmentLabel}・
+                      {FACTION_META[linkedFactionId].name}（
                       <span
                         className={
                           linkedTier.tone === 'high'
@@ -311,9 +312,27 @@ export function DiplomacyList({
               className="rounded-md border border-[#352920] bg-[#1b140f] p-2.5"
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-bold text-ink">{meta.name}</span>
+                <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                  <span className="text-xs font-bold text-ink">
+                    {meta.alignmentLabel} · {meta.name}
+                  </span>
+                  <span className="font-mono-tabular text-[10px] text-[#cbb89e]">
+                    {meta.primaryElements
+                      .map((el) =>
+                        ({
+                          fire: '火',
+                          water: '水',
+                          wind: '風',
+                          earth: '土',
+                          light: '光',
+                          dark: '闇',
+                        })[el]
+                      )
+                      .join('/')}
+                  </span>
+                </div>
                 <span
-                  className={`font-mono-tabular text-[11px] font-semibold ${
+                  className={`shrink-0 font-mono-tabular text-[11px] font-semibold ${
                     tier.tone === 'high'
                       ? 'text-emerald-300'
                       : tier.tone === 'low'
@@ -426,7 +445,7 @@ export function DiplomacyList({
 
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[10px] text-[#9e8c77]">
-                    対立：{rivalMeta.name}（有料支援は低下なし）
+                    対立：{rivalMeta.alignmentLabel}・{rivalMeta.name}（有料支援は低下なし）
                   </span>
                   <GameButton
                     size="sm"

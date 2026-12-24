@@ -5,7 +5,6 @@ import {
   Crown,
   Flag,
   Flame,
-  RefreshCw,
   Repeat,
   ScrollText,
   Shield,
@@ -24,6 +23,13 @@ import {
   getQuestFatigueCost,
 } from '../data/sevenAxesData';
 import {
+  PENALTY_BONUS_GOLD_PCT,
+  QUEST_SUPPORT_META,
+  getQuestSupports,
+  hasActivePenaltyContract,
+  isQuestPenaltyWaived,
+} from '../data/npcCardData';
+import {
   ARCHETYPE_META,
   inferQuestArchetype,
 } from '../data/archetypeData';
@@ -37,7 +43,6 @@ import {
 import {
   evaluateBossAssault,
   getBossRaidDamageForQuest,
-  getQuestSwapOptionPricing,
 } from '../utils/gameLogic';
 import { DifficultyStars, ElementSymbol } from './AttributeIcon';
 import { SheetFrame } from './game/SheetFrame';
@@ -45,9 +50,6 @@ import { SheetFrame } from './game/SheetFrame';
 interface QuestDetailModalProps {
   quest: Quest | null;
   isOpen: boolean;
-  gold: number;
-  swapCost: number;
-  dailySwapCount: number;
   parties?: AdventurerParty[];
   townLevel?: number;
   facilities?: GuildFacilities;
@@ -56,16 +58,12 @@ interface QuestDetailModalProps {
   bossAssaultCommitted?: boolean;
   onToggleBossAssault?: () => void;
   onOpenAssign: () => void;
-  onSwapQuest: () => void;
   onClose: () => void;
 }
 
 export function QuestDetailModal({
   quest,
   isOpen,
-  gold,
-  swapCost,
-  dailySwapCount,
   parties = [],
   townLevel = 1,
   facilities,
@@ -74,17 +72,9 @@ export function QuestDetailModal({
   bossAssaultCommitted = false,
   onToggleBossAssault,
   onOpenAssign,
-  onSwapQuest,
   onClose,
 }: QuestDetailModalProps) {
   if (!isOpen || !quest) return null;
-  const isNormalSwap =
-    !quest.isScenario && !quest.isTrouble && !quest.designatedPartyId;
-  const omakasePricing = getQuestSwapOptionPricing(
-    dailySwapCount,
-    quest.category,
-    null
-  );
   const bossAssessment =
     quest.isBoss && parties.length > 0
       ? evaluateBossAssault(parties, quest, townLevel, {
@@ -282,8 +272,45 @@ export function QuestDetailModal({
                 </span>
                 <span aria-hidden="true">·</span>
                 <span>
-                  勢力: {FACTION_META[getQuestFaction(quest)].name}（{quest.client}）
+                  勢力: {FACTION_META[getQuestFaction(quest)].alignmentLabel}・
+                  {FACTION_META[getQuestFaction(quest)].name}（{quest.client}）
                 </span>
+                {quest.hasRivalConflict && quest.rivalConflictLabel && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="font-bold text-rose-800">
+                      競合 {quest.rivalConflictLabel}（報酬+25% / EXP+15%）
+                    </span>
+                  </>
+                )}
+                {hasActivePenaltyContract(quest) && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span
+                      className={
+                        isQuestPenaltyWaived(quest)
+                          ? 'font-bold text-emerald-800'
+                          : 'font-bold text-rose-800'
+                      }
+                    >
+                      {isQuestPenaltyWaived(quest)
+                        ? `免責済（報酬+${quest.penaltyBonusGoldPct ?? PENALTY_BONUS_GOLD_PCT}%維持・違約金なし）`
+                        : `違約契約（報酬+${quest.penaltyBonusGoldPct ?? PENALTY_BONUS_GOLD_PCT}% / 失敗時 双方-${quest.penaltyAmount}G）`}
+                    </span>
+                  </>
+                )}
+                {getQuestSupports(quest).length > 0 && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="font-bold text-emerald-800">
+                      付与:{' '}
+                      {getQuestSupports(quest)
+                        .map((s) => QUEST_SUPPORT_META[s].shortBadge)
+                        .join(' / ')}
+                      （クリア時発動）
+                    </span>
+                  </>
+                )}
               </div>
 
               <div>
@@ -426,31 +453,6 @@ export function QuestDetailModal({
                     </span>
                   </button>
                 )}
-                <button
-                  type="button"
-                  disabled={Boolean(quest.isScenario) || (!isNormalSwap && gold < swapCost)}
-                  onClick={onSwapQuest}
-                  className={`inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-md border px-3 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45 sm:h-10 sm:min-h-0 whitespace-nowrap ${
-                    quest.isTrouble
-                      ? 'border-orange-700/70 bg-orange-900/15 text-orange-950 hover:bg-orange-900/25'
-                      : quest.designatedPartyId
-                        ? 'border-purple-700/60 bg-purple-900/10 text-purple-950 hover:bg-purple-900/20'
-                        : 'border-[#9E876A] bg-[#EDE2CE] text-[#2E2218] hover:bg-[#E2D2B7]'
-                  }`}
-                >
-                  <RefreshCw size={13} aria-hidden="true" />
-                  <span>
-                    {quest.isScenario
-                      ? '重要任務のため差し替え不可'
-                      : quest.isTrouble
-                        ? `報酬を上乗せして他にまわす（${swapCost}G）`
-                        : quest.designatedPartyId
-                          ? `キャンセル料を払って断る（${swapCost}G）`
-                          : omakasePricing.cost === 0
-                            ? `他の依頼を探す（同属性 無料 · 通常${swapCost}G）`
-                            : `他の依頼を探す（${omakasePricing.cost}G〜 · 今週${dailySwapCount + 1}回目）`}
-                  </span>
-                </button>
               </div>
             </div>
           </div>

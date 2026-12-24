@@ -151,3 +151,59 @@
 .safe-bottom {
   padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
 }
+
+@keyframes npcCutInBand {
+  0% {
+    opacity: 0;
+    transform: translateY(-8px) scaleY(0.2);
+  }
+  18% {
+    opacity: 1;
+    transform: translateY(0) scaleY(1);
+  }
+  84% {
+    opacity: 1;
+    transform: translateY(0) scaleY(1);
+  }
+  100% {
+    opacity: 0.92;
+    transform: translateY(0) scaleY(1);
+  }
+}
+
+@keyframes npcCutInText {
+  0% {
+    opacity: 0;
+    transform: translateX(-42px) skewX(-6deg);
+  }
+  22% {
+    opacity: 1;
+    transform: translateX(0) skewX(0deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0) skewX(0deg);
+  }
+}
+
+@keyframes npcLineFlow {
+  0% {
+    stroke-dashoffset: 18;
+  }
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+
+.npc-cutin-band {
+  animation: npcCutInBand 0.36s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.npc-cutin-text {
+  animation: npcCutInText 0.42s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.npc-connector-flow {
+  stroke-dasharray: 6 3;
+  animation: npcLineFlow 0.9s linear infinite;
+}

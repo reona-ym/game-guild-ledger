@@ -31,6 +31,7 @@ export type FacilityId =
 export type GuildFacilities = Record<FacilityId, number>;
 
 export type FactionId = 'merchants' | 'lords' | 'sanctuary' | 'explorers';
+export type FactionAlignment = 'justice' | 'good' | 'chaos' | 'evil';
 export type FactionStanding = Record<FactionId, number>;
 
 export type SurveyRegionId =
@@ -86,6 +87,7 @@ export type PersistenceKind = 'patron' | 'recurring' | 'escalating';
 
 export type GameState =
   | 'TITLE_MENU'
+  | 'CARD_BATTLE'
   | 'PLAYING'
   | 'DISPATCH_ANIMATION'
   | 'ROUND_SUMMARY'
@@ -145,6 +147,23 @@ export interface Quest {
   bossTargetLevel?: number;
   bossTownDamage?: number;
   rewardEquipment?: EquipmentItem;
+  npcId?: NpcId;
+  npcActionTitle?: string;
+  npcBonusGoldPct?: number;
+  npcConscripted?: boolean;
+  originalWeakness?: ElementType;
+  originalDifficulty?: 1 | 2 | 3 | 4 | 5;
+  npcModifiedKind?: QuestInterventionKind;
+  factionInterventions?: QuestInterventionEntry[];
+  hasRivalConflict?: boolean;
+  rivalConflictLabel?: string;
+  conflictGoldDelta?: number;
+  conflictExpDelta?: number;
+  supportEffects?: QuestSupportKind[];
+  penaltyAmount?: number;
+  penaltyBonusGoldPct?: number;
+  penaltyGoldDelta?: number;
+  penaltyWaived?: boolean;
   successLogs: [string, string, string];
   failureLogs: [string, string, string];
   ongoingLogs: [string, string, string];
@@ -200,6 +219,13 @@ export interface AdventurerParty {
   completedQuests: number;
   hiredDay?: number;
   isHeroParty?: boolean;
+  purseGold?: number;
+  debt?: number;
+  debtGraceWeeks?: number;
+  innCoveredThisWeek?: boolean;
+  underTierStreak?: number;
+  npcBonusPowerPct?: number;
+  npcBlockedQuestFaction?: FactionId | null;
   members: PartyMember[];
 }
 
@@ -300,6 +326,149 @@ export interface SatisfactionDepartureUpdate {
   partyLevel: number;
   satisfaction: number;
   departureChancePct: number;
+}
+
+export type NpcId = 'merchant' | 'commander' | 'priest' | 'explorers';
+
+export type QuestInterventionKind =
+  | 'attribute_shift'
+  | 'difficulty_up'
+  | 'troubleify'
+  | 'designate'
+  | 'penalty_contract';
+
+export type QuestSupportKind =
+  | 'rally_morale'
+  | 'cover_inn'
+  | 'debt_negotiate';
+
+export interface QuestInterventionEntry {
+  id: string;
+  npcId: NpcId;
+  factionId: FactionId;
+  alignment: FactionAlignment;
+  actorName: string;
+  kind: QuestInterventionKind;
+  label: string;
+}
+
+export type NpcActionKind =
+  | 'designate'
+  | 'attribute_shift'
+  | 'difficulty_up'
+  | 'troubleify'
+  | 'penalty_contract'
+  | 'gear_credit'
+  | 'lucrative_contract'
+  | 'conscription'
+  | 'under_tier_order'
+  | 'sanctuary_offering'
+  | 'curfew';
+
+export interface NpcActionCard {
+  id: string;
+  npcId: NpcId;
+  npcName: string;
+  factionId?: FactionId;
+  alignment?: FactionAlignment;
+  kind: NpcActionKind;
+  title: string;
+  summary: string;
+  upsideText: string;
+  downsideText: string;
+  targetPartyId?: string;
+  targetPartyName?: string;
+  targetQuestId?: string;
+  targetQuestTitle?: string;
+  blockedFaction?: FactionId;
+  gaugeGain: number;
+  debtAdded?: number;
+  bonusGoldPct?: number;
+  bonusPowerPct?: number;
+  weakened?: boolean;
+  triggeredConflict?: boolean;
+  conflictLabel?: string;
+}
+
+export interface NpcActorState {
+  id: NpcId;
+  name: string;
+  title: string;
+  factionId: FactionId;
+  alignment?: FactionAlignment;
+  unlockTownLevel: number;
+  gaugeName: string;
+  gauge: number; // 0..100
+  threatLevel: number; // 0..3
+  lastActionCard: NpcActionCard | null;
+  weakenedThisWeek: boolean;
+  lastIntervenedWeek?: number;
+}
+
+export interface NpcThreatEvent {
+  npcId: NpcId;
+  npcName: string;
+  threatLevelAfter: number;
+  title: string;
+  effectSummary: string;
+}
+
+export type PlayerCardKind =
+  | 'cancel_designation'
+  | 'reassign_party'
+  | 'purify_trouble'
+  | 'shift_attribute'
+  | 'wildcard_resolve'
+  | 'cover_inn'
+  | 'debt_negotiate'
+  | 'swap_quest'
+  | 'rally_morale'
+  | 'cancel_penalty'
+  | 'check_npc';
+
+export interface PlayerHandCard {
+  instanceId: string;
+  kind: PlayerCardKind;
+  name: string;
+  shortEffect: string;
+  goldCost: number;
+  targetType: 'quest' | 'party' | 'npc' | 'constraint' | 'quest_party';
+  roleLabel: string;
+}
+
+export type TurnPhase = 'npc_turn' | 'player_turn';
+
+export interface DebtDisbandUpdate {
+  partyId: string;
+  partyName: string;
+  partyLevel: number;
+  debt: number;
+}
+
+export interface DebtWarningUpdate {
+  partyId: string;
+  partyName: string;
+  debt: number;
+  graceWeeks: number;
+  pausedOnMission: boolean;
+}
+
+export interface InnFeeEvent {
+  partyId: string;
+  partyName: string;
+  fee: number;
+  paid: number;
+  debtAdded: number;
+  coveredByCard: boolean;
+}
+
+export interface PartyPurseUpdate {
+  partyId: string;
+  partyName: string;
+  purseEarned: number;
+  debtPaid: number;
+  purseAfter: number;
+  debtAfter: number;
 }
 
 export interface EnemyRaidEvent {
@@ -442,6 +611,13 @@ export interface DayReport {
     difficultyIncreased: boolean;
   }[];
   expiredRecurringCount?: number;
+  debtDisbands?: DebtDisbandUpdate[];
+  debtWarnings?: DebtWarningUpdate[];
+  innFeeEvents?: InnFeeEvent[];
+  npcThreatEvents?: NpcThreatEvent[];
+  partyPurseUpdates?: PartyPurseUpdate[];
+  contractPenaltyGold?: number;
+  contractPenaltyShortfall?: number;
 }
 
 export interface ChronicleEntry {

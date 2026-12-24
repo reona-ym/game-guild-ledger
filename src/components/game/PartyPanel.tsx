@@ -220,6 +220,43 @@ export function PartyPanel({
               </span>
             </div>
 
+            <div className="mt-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 border-t border-[#2d231b] pt-1 font-mono-tabular text-[10px]">
+              <span className="text-amber-200">
+                財布 {party.purseGold ?? 0}G
+              </span>
+              {(party.debt ?? 0) > 0 ? (
+                <span className="font-bold text-rose-300">
+                  借金 {party.debt}G ·{' '}
+                  {isOnMission
+                    ? '帰還まで猶予'
+                    : (party.debtGraceWeeks ?? 0) > 0
+                      ? `猶予${party.debtGraceWeeks}週`
+                      : '次週解散危機'}
+                </span>
+              ) : party.innCoveredThisWeek ? (
+                <span className="font-semibold text-emerald-300">
+                  今週の宿代立替済
+                </span>
+              ) : (
+                <span className="text-[#8f7e6c]">借金なし</span>
+              )}
+              {(party.underTierStreak ?? 0) >= 1 && (
+                <span className="text-orange-300">
+                  格下連続×{party.underTierStreak}
+                </span>
+              )}
+              {party.npcBlockedQuestFaction && (
+                <span className="font-semibold text-violet-300">
+                  禁足令あり
+                </span>
+              )}
+              {(party.npcBonusPowerPct ?? 0) > 0 && (
+                <span className="text-sky-300">
+                  掛売補正+{party.npcBonusPowerPct}%
+                </span>
+              )}
+            </div>
+
             {condMods.fatigue >= OVERWORK_FATIGUE_THRESHOLD &&
               canUpgradeFatigueFacility &&
               onOpenFacilities && (

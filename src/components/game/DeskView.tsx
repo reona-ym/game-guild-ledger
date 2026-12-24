@@ -4,10 +4,11 @@ import {
   Hammer,
   ListChecks,
   Lock,
-  RefreshCw,
   ScrollText,
   Shield,
   ShieldAlert,
+  Sparkles,
+  Swords,
   Users,
   X,
 } from 'lucide-react';
@@ -31,9 +32,10 @@ import {
   SurveyRegionId,
   SurveyRegionState,
 } from '../../types/game';
-import { getQuestSwapOptionPricing, getTownStage } from '../../utils/gameLogic';
+import { getTownStage } from '../../utils/gameLogic';
 import { DifficultyStars, ElementSymbol } from '../AttributeIcon';
 import { ChapterObjectiveCard } from './ChapterObjectiveCard';
+import type { ServiceFacilityId } from './FacilityServiceModal';
 import { GameButton } from './GameButton';
 import { Badge } from './Panel';
 import { PartyContractNotice } from './PartyContractNotice';
@@ -82,9 +84,6 @@ interface DeskViewProps {
   isAutoAssignUnlocked: boolean;
   onAutoAssign: () => void;
   gold: number;
-  swapCost: number;
-  dailySwapCount: number;
-  onSwapQuest: () => void;
   openPartySlots: number;
   freeRecruitTickets: number;
   onOpenScout: () => void;
@@ -92,6 +91,7 @@ interface DeskViewProps {
   healCost: number;
   onOpenParty: () => void;
   onOpenFacilities?: () => void;
+  onOpenFacilityService?: (facilityId: ServiceFacilityId) => void;
   canUpgradeFatigueFacility?: boolean;
 }
 
@@ -132,9 +132,6 @@ export function DeskView({
   isAutoAssignUnlocked,
   onAutoAssign,
   gold,
-  swapCost,
-  dailySwapCount,
-  onSwapQuest,
   openPartySlots,
   freeRecruitTickets,
   onOpenScout,
@@ -142,6 +139,7 @@ export function DeskView({
   healCost,
   onOpenParty,
   onOpenFacilities,
+  onOpenFacilityService,
   canUpgradeFatigueFacility = false,
 }: DeskViewProps) {
   const [deskTab, setDeskTab] = useState<DeskTab>('quests');
@@ -244,6 +242,70 @@ export function DeskView({
         clearedRoutes={clearedRoutes}
         onStartNextScenarioRoute={onStartNextScenarioRoute}
       />
+
+      {/* Promoted Party Growth Quick-Bar: Training · Equipment · Vestments · Facilities */}
+      {(onOpenFacilityService || onOpenFacilities) && (
+        <div
+          aria-label="パーティー育成と施設"
+          className="flex flex-wrap items-center gap-1.5 rounded-lg border border-[#3a2c22] bg-[#1a130f]/95 px-2.5 py-2"
+        >
+          <span className="mr-1 text-[11px] font-bold text-[#c2b29f]">
+            育成・整備
+          </span>
+          {onOpenFacilityService && (
+            <>
+              <button
+                type="button"
+                onClick={() => onOpenFacilityService('training')}
+                className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-md border border-amber-500/45 bg-[#261b12] px-2.5 text-xs font-semibold text-amber-100 transition-colors hover:border-amber-400 hover:bg-amber-900/35 whitespace-nowrap"
+              >
+                <Swords size={13} className="text-amber-300" aria-hidden="true" />
+                <span>訓練場</span>
+                <span className="font-mono-tabular text-[10px] text-amber-300/90">
+                  Lv.{facilities.training ?? 0}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenFacilityService('smithy')}
+                className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-md border border-[#4a3b2f] bg-[#211813] px-2.5 text-xs font-semibold text-[#f3e8d8] transition-colors hover:border-amber-400/70 hover:bg-[#2c2018] whitespace-nowrap"
+              >
+                <Hammer size={13} className="text-orange-300" aria-hidden="true" />
+                <span>鍛冶</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenFacilityService('armory')}
+                className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-md border border-[#4a3b2f] bg-[#211813] px-2.5 text-xs font-semibold text-[#f3e8d8] transition-colors hover:border-amber-400/70 hover:bg-[#2c2018] whitespace-nowrap"
+              >
+                <Shield size={13} className="text-sky-300" aria-hidden="true" />
+                <span>防具</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenFacilityService('vestment')}
+                className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-md border border-[#4a3b2f] bg-[#211813] px-2.5 text-xs font-semibold text-[#f3e8d8] transition-colors hover:border-amber-400/70 hover:bg-[#2c2018] whitespace-nowrap"
+              >
+                <Sparkles size={13} className="text-violet-300" aria-hidden="true" />
+                <span>聖衣</span>
+              </button>
+            </>
+          )}
+          {onOpenFacilities && (
+            <button
+              type="button"
+              onClick={onOpenFacilities}
+              className={`ml-auto inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-md border px-2.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                canUpgradeFatigueFacility
+                  ? 'border-emerald-500/60 bg-emerald-950/35 text-emerald-100 hover:bg-emerald-900/45'
+                  : 'border-[#4a3b2f] bg-[#211813] text-[#d8cbb9] hover:border-amber-400/70'
+              }`}
+            >
+              <span>施設強化</span>
+            </button>
+          )}
+        </div>
+      )}
 
       <section
         aria-label="依頼デスクと周辺開拓"
@@ -437,42 +499,6 @@ export function DeskView({
                     <span>{bossAssaultCommitted ? '総力戦予定中' : '割り振る'}</span>
                   </GameButton>
                 </div>
-                {!selectedQuest.isScenario && (() => {
-                  const isNormalSwap =
-                    !selectedQuest.isTrouble && !selectedQuest.designatedPartyId;
-                  const omakasePricing = getQuestSwapOptionPricing(
-                    dailySwapCount,
-                    selectedQuest.category,
-                    null
-                  );
-                  return (
-                    <div className="mt-1.5">
-                      <button
-                        type="button"
-                        disabled={!isNormalSwap && gold < swapCost}
-                        onClick={onSwapQuest}
-                        className={`inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-md border px-2.5 text-[11px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
-                          selectedQuest.isTrouble
-                            ? 'border-orange-500/55 bg-orange-950/35 text-orange-200 hover:bg-orange-950/55'
-                            : selectedQuest.designatedPartyId
-                              ? 'border-purple-500/50 bg-purple-950/30 text-purple-200 hover:bg-purple-950/50'
-                              : 'border-line bg-[#241b15] text-[#d8cbb9] hover:border-amber-500/50'
-                        }`}
-                      >
-                        <RefreshCw size={11} aria-hidden="true" />
-                        <span>
-                          {selectedQuest.isTrouble
-                            ? `報酬を上乗せして他にまわす（${swapCost}G）`
-                            : selectedQuest.designatedPartyId
-                              ? `キャンセル料を払って断る（${swapCost}G）`
-                              : omakasePricing.cost === 0
-                                ? `他の依頼を探す（無料〜${swapCost}G）`
-                                : `他の依頼を探す（${omakasePricing.cost}G〜 · 今週${dailySwapCount + 1}回目）`}
-                        </span>
-                      </button>
-                    </div>
-                  );
-                })()}
               </div>
             )}
           </>
@@ -672,12 +698,8 @@ export function DeskView({
       {!isMobile && deskTab === 'quests' && selectedQuest && (
         <QuestParchment
           quest={selectedQuest}
-          gold={gold}
-          swapCost={swapCost}
-          dailySwapCount={dailySwapCount}
           bossAssaultCommitted={bossAssaultCommitted}
           onOpenAssign={onOpenAssign}
-          onSwapQuest={onSwapQuest}
         />
       )}
     </div>

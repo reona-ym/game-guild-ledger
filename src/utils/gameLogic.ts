@@ -78,11 +78,27 @@ import {
   mitigateDissatisfaction,
 } from '../data/sevenAxesData';
 import {
+  COVER_INN_FATIGUE_REDUCE_PCT,
+  DEBT_NEGOTIATE_FALLBACK_GOLD,
+  QUEST_SUPPORT_META,
+  RALLY_BONUS_GOLD_PCT,
+  getInitialPartyPurse,
+  getInnFeeForParty,
+  getNpcBossPenaltyPct,
+  getPartyQuestShareRate,
+  getQuestRallyGoldBonus,
+  getQuestSupports,
+  hasActivePenaltyContract,
+  isQuestPenaltyWaived,
+} from '../data/npcCardData';
+import {
   AdventurerParty,
   BossAssaultAssessment,
   BossAssaultParticipant,
   BossAssaultReport,
   DayReport,
+  DebtDisbandUpdate,
+  DebtWarningUpdate,
   DevelopmentSector,
   DispatchOutcome,
   ElementType,
@@ -92,8 +108,11 @@ import {
   FactionId,
   FactionStanding,
   GuildFacilities,
+  InnFeeEvent,
+  NpcActorState,
   OngoingMissionUpdate,
   PartyIdleUpdate,
+  PartyPurseUpdate,
   PersistenceKind,
   Quest,
   QuestCategory,
@@ -642,6 +661,52 @@ function buildTroubleQuest(
   });
 }
 
+const DIFFICULTY_REWARD_MULT: Record<1 | 2 | 3 | 4 | 5, number> = {
+  1: 1.0,
+  2: 1.45,
+  3: 2.0,
+  4: 2.75,
+  5: 3.6,
+};
+
+/**
+ * カードバトルの固定カード「レベル変更」で依頼難易度を変更し、報酬・EXP・発展度・疲労を比例調整する。
+ */
+export function applyQuestDifficultyShift(
+  quest: Quest,
+  nextDifficulty: 1 | 2 | 3 | 4 | 5
+): Quest {
+  if (quest.difficulty === nextDifficulty) return quest;
+  const fromMult = DIFFICULTY_REWARD_MULT[quest.difficulty] ?? 1;
+  const toMult = DIFFICULTY_REWARD_MULT[nextDifficulty] ?? 1;
+  const ratio = toMult / fromMult;
+  const nextGold = Math.max(20, Math.round((quest.rewardGold * ratio) / 5) * 5);
+  const nextExp = Math.max(10, Math.round(quest.rewardExp * ratio));
+  const nextProsperity = Math.max(
+    4,
+    Math.round(quest.rewardProsperity * (0.6 + 0.4 * ratio))
+  );
+  const diffDelta = nextDifficulty - quest.difficulty;
+  const nextFatigue = Math.max(
+    8,
+    Math.min(48, (quest.fatigueCost ?? 14 + quest.difficulty * 4) + diffDelta * 4)
+  );
+  return {
+    ...quest,
+    difficulty: nextDifficulty,
+    rewardGold: nextGold,
+    rewardExp: nextExp,
+    rewardProsperity: nextProsperity,
+    fatigueCost: nextFatigue,
+    cancelFee: quest.designatedPartyId
+      ? getDesignatedCancelCost(nextDifficulty)
+      : quest.cancelFee,
+    hushCost: quest.isTrouble
+      ? 60 + nextDifficulty * 20
+      : quest.hushCost,
+  };
+}
+
 export function drawSingleQuest(
   day: number,
   townLevel: number,
@@ -925,36 +990,9 @@ export function generateDailyQuestHand(
     usedTitles.add(drawnPrereq.title);
   }
 
-  // 1. Reserve Trouble slots (Day 2+, capped at 2 normally or 1 during active Boss)
+  // 1. Natural spawning of Trouble quests is currently disabled (NPC-only from Town Lv.2).
   const keptTroublesCount = kept.filter((q) => q.isTrouble).length;
-  const troubleCap = hasActiveBoss ? MAX_TROUBLES_WITH_BOSS : MAX_TROUBLES_NORMAL;
-  const baseTroubleChance = getTroubleChanceForDevelopment(
-    currentThreat,
-    development
-  );
-  let targetNewTroubles = 0;
-  if (day >= 2 && slotsNeeded > 0 && keptTroublesCount < troubleCap) {
-    if (keptTroublesCount === 0) {
-      const firstTroubleChance = Math.min(0.6, 0.35 + baseTroubleChance * 0.8);
-      if (Math.random() < firstTroubleChance) {
-        targetNewTroubles = 1;
-        if (
-          troubleCap >= 2 &&
-          slotsNeeded >= 2 &&
-          Math.random() < Math.min(0.2, (baseTroubleChance + 0.08) * 0.5)
-        ) {
-          targetNewTroubles = 2;
-        }
-      }
-    } else if (Math.random() < Math.min(0.18, baseTroubleChance * 0.5)) {
-      targetNewTroubles = 1;
-    }
-  }
-  targetNewTroubles = Math.min(
-    targetNewTroubles,
-    Math.max(0, troubleCap - keptTroublesCount),
-    slotsNeeded
-  );
+  const targetNewTroubles = 0;
 
   // Count ONLY newly dealt quests below effectiveStandard (carried quests are excluded)
   let newBelowCount = 0;
@@ -1081,28 +1119,9 @@ export function generateDailyQuestHand(
 
   selectedTemplates.sort((a, b) => a.difficulty - b.difficulty);
 
-  // 3. Optionally designate 1 patron (party-specific) request from Day 2+ if none active on desk
-  const keptPatronCount = kept.filter(
-    (q) => !q.isScenario && !q.isTrouble && q.isPersistent
-  ).length;
-  let patronTargetIdx = -1;
-  let patronTargetParty: AdventurerParty | null = null;
-  if (
-    day >= 2 &&
-    keptPatronCount < MAX_PATRON_ON_DESK &&
-    selectedTemplates.length >= 2 &&
-    activeParties.length > 0 &&
-    Math.random() < (hasActiveBoss ? 0.08 : 0.14)
-  ) {
-    const candidateIdx = selectedTemplates.length - 1;
-    patronTargetParty = pickDesignatedPartyForQuest(
-      selectedTemplates[candidateIdx],
-      activeParties
-    );
-    if (patronTargetParty) {
-      patronTargetIdx = candidateIdx;
-    }
-  }
+  // 3. Natural spawning of Patron/Designated quests is currently disabled (NPC-only from Town Lv.2).
+  const patronTargetIdx = -1;
+  const patronTargetParty: AdventurerParty | null = null;
 
   const newlyDrawnNormals: Quest[] = selectedTemplates.map((tpl, idx) => {
     if (idx === patronTargetIdx && patronTargetParty) {
@@ -1177,6 +1196,7 @@ export function evaluateBossAssault(
     facilities?: GuildFacilities;
     factions?: FactionStanding;
     surveyRegions?: SurveyRegionState[];
+    npcActors?: NpcActorState[];
   }
 ): BossAssaultAssessment {
   const readyParties = parties.filter((p) => p.condition === 'ready');
@@ -1267,6 +1287,7 @@ export function evaluateBossAssault(
   const lordsSupportPct = lordsTrust >= 60 ? 4 : lordsTrust < 30 ? -4 : 0;
   const explorerIntelBonusPct = (context?.factions?.explorers ?? 50) >= 75 ? 6 : 0;
   const totalIntelBonusPct = surveyIntelBonusPct + explorerIntelBonusPct;
+  const npcBossPenaltyPct = getNpcBossPenaltyPct(context?.npcActors);
 
   const successRate = Math.max(
     5,
@@ -1281,7 +1302,8 @@ export function evaluateBossAssault(
           avgConditionBonus +
           totalIntelBonusPct +
           lordsSupportPct -
-          gearCheck.penaltyPct
+          gearCheck.penaltyPct -
+          npcBossPenaltyPct
       )
     )
   );
@@ -1447,7 +1469,7 @@ export function evaluateSynthesizedQuests(
 
   const batchBonus = getSynthesisBatchBonus(questCount);
   const totalGold = Math.round(
-    quests.reduce((s, q) => s + q.rewardGold, 0) *
+    quests.reduce((s, q) => s + q.rewardGold + getQuestRallyGoldBonus(q), 0) *
       batchBonus *
       longSynthRewardMult *
       merchantGoldMult
@@ -1594,6 +1616,8 @@ export function evaluateSynthesizedQuests(
     'normal'
   );
 
+  const npcBonusPowerPct = Math.max(0, Math.min(20, party.npcBonusPowerPct ?? 0));
+
   const successRate = Math.max(
     5,
     Math.min(
@@ -1602,6 +1626,7 @@ export function evaluateSynthesizedQuests(
         elementBonus +
         archetypeBonusPct +
         equipmentBonusPct +
+        npcBonusPowerPct +
         condMods.netSuccessModifierPct -
         longSynthRatePenalty -
         normalGearCheck.penaltyPct
@@ -2000,6 +2025,12 @@ export function createNewParty(
     satisfaction: INITIAL_PARTY_SATISFACTION,
     completedQuests: 0,
     isHeroParty: false,
+    purseGold: getInitialPartyPurse(clampedLv),
+    debt: 0,
+    debtGraceWeeks: 0,
+    underTierStreak: 0,
+    npcBonusPowerPct: 0,
+    npcBlockedQuestFaction: null,
     members: createMembersForParty(
       tpl.membersNote,
       tpl.memberCount,
@@ -2323,6 +2354,7 @@ export function resolveDayDispatches(
     nextPrereqEligibleWeek?: number;
     nextBossEligibleWeek?: number;
     sanctuaryWardUsedWeek?: number;
+    npcActors?: NpcActorState[];
   }
 ): {
   updatedParties: AdventurerParty[];
@@ -2352,11 +2384,65 @@ export function resolveDayDispatches(
     morale: p.morale ?? 65,
     bondLevel: p.bondLevel ?? 15,
     satisfaction: p.satisfaction ?? INITIAL_PARTY_SATISFACTION,
+    purseGold: p.purseGold ?? getInitialPartyPurse(p.level),
+    debt: Math.max(0, p.debt ?? 0),
+    debtGraceWeeks: Math.max(0, p.debtGraceWeeks ?? 0),
+    underTierStreak: Math.max(0, p.underTierStreak ?? 0),
+    npcBonusPowerPct: Math.max(0, p.npcBonusPowerPct ?? 0),
     members: (p.members ?? []).map((m) => ({
       ...m,
       equipment: { ...m.equipment },
     })),
   }));
+  const npcActors = scenarioQuestContext?.npcActors ?? [];
+  const partyShareRate = getPartyQuestShareRate(npcActors);
+  const innFeeEvents: InnFeeEvent[] = [];
+  const partyPurseUpdates: PartyPurseUpdate[] = [];
+  const justEnteredDebtIds = new Set<string>();
+  const applyPursePayout = (p: AdventurerParty, missionGoldEarned: number) => {
+    if (missionGoldEarned <= 0) return;
+    const purseEarned = Math.max(5, Math.round(missionGoldEarned * partyShareRate));
+    let debtPaid = 0;
+    let remaining = purseEarned;
+    const curDebt = Math.max(0, p.debt ?? 0);
+    if (curDebt > 0) {
+      debtPaid = Math.min(curDebt, remaining);
+      p.debt = curDebt - debtPaid;
+      remaining -= debtPaid;
+      if ((p.debt ?? 0) === 0) {
+        p.debtGraceWeeks = 0;
+      }
+    }
+    p.purseGold = Math.max(0, (p.purseGold ?? 0) + remaining);
+    partyPurseUpdates.push({
+      partyId: p.id,
+      partyName: p.name,
+      purseEarned,
+      debtPaid,
+      purseAfter: p.purseGold ?? 0,
+      debtAfter: p.debt ?? 0,
+    });
+  };
+  const applyUnderTierStreak = (p: AdventurerParty, quests: Quest[]) => {
+    const isAllUnderTier =
+      quests.length > 0 &&
+      quests.every(
+        (q) =>
+          !q.isBoss &&
+          !q.isScenario &&
+          q.difficulty < p.level &&
+          !(p.level >= 5 && q.difficulty >= 5)
+      );
+    if (isAllUnderTier) {
+      const nextStreak = (p.underTierStreak ?? 0) + 1;
+      p.underTierStreak = nextStreak;
+      if (nextStreak >= 2) {
+        p.satisfaction = Math.max(0, (p.satisfaction ?? INITIAL_PARTY_SATISFACTION) - 10);
+      }
+    } else if (quests.some((q) => q.difficulty >= p.level || q.isBoss)) {
+      p.underTierStreak = 0;
+    }
+  };
   const startReadyPartyIds = new Set(
     parties.filter((p) => p.condition === 'ready').map((p) => p.id)
   );
@@ -2422,6 +2508,8 @@ export function resolveDayDispatches(
   let defeatedFinalBossTitle: string | null = null;
 
   let grossGoldEarned = 0;
+  let rawContractPenaltyGold = 0;
+  const newlyCoveredInnPartyIds = new Set<string>();
   let totalProsperityGain = 0;
   let totalMaterialsEarned = 0;
   let smithySalvageMaterials = 0;
@@ -2587,6 +2675,8 @@ export function resolveDayDispatches(
         onConsumeSanctuaryWard: consumeSanctuaryWard,
       });
       grossGoldEarned += resolved.resolution.goldEarned;
+      rawContractPenaltyGold += resolved.guildPenaltyGold;
+      if (resolved.earnedInnCover) newlyCoveredInnPartyIds.add(party.id);
       totalProsperityGain += Math.max(0, resolved.resolution.prosperityEarned);
       totalMaterialsEarned += resolved.resolution.materialsEarned ?? 0;
       smithySalvageMaterials += resolved.salvageMaterials;
@@ -2597,6 +2687,8 @@ export function resolveDayDispatches(
       handleResolutionOutcomeTracking(mission.quests, resolved.resolution.outcome);
       if (resolved.wipedOut) {
         lostPartyIds.add(party.id);
+      } else {
+        applyPursePayout(party, resolved.resolution.goldEarned);
       }
       party.activeMission = null;
       resolutions.push(resolved.resolution);
@@ -2635,7 +2727,41 @@ export function resolveDayDispatches(
         continue;
       }
 
-      // Constructive rest & guild training (no departure!)
+      // Constructive rest & guild training (inn fee charged; shortfall becomes debt)
+      const innFee = getInnFeeForParty(party, facilities, npcActors);
+      if (party.innCoveredThisWeek) {
+        innFeeEvents.push({
+          partyId: party.id,
+          partyName: party.name,
+          fee: innFee,
+          paid: 0,
+          debtAdded: 0,
+          coveredByCard: true,
+        });
+        party.innCoveredThisWeek = false;
+      } else {
+        const purseBefore = Math.max(0, party.purseGold ?? 0);
+        const paid = Math.min(purseBefore, innFee);
+        const debtAdded = Math.max(0, innFee - paid);
+        party.purseGold = purseBefore - paid;
+        if (debtAdded > 0) {
+          const wasDebtFree = (party.debt ?? 0) === 0;
+          party.debt = (party.debt ?? 0) + debtAdded;
+          if (wasDebtFree) {
+            party.debtGraceWeeks = 1;
+            justEnteredDebtIds.add(party.id);
+          }
+        }
+        innFeeEvents.push({
+          partyId: party.id,
+          partyName: party.name,
+          fee: innFee,
+          paid,
+          debtAdded,
+          coveredByCard: false,
+        });
+      }
+
       const fatigueBefore = party.fatigue ?? 0;
       const fatigueRecovery = getIdleFatigueRecovery(facilities);
       const fatigueAfter = Math.max(0, fatigueBefore - fatigueRecovery);
@@ -2700,6 +2826,7 @@ export function resolveDayDispatches(
     }
 
     dispatchedOrOngoingCount += 1;
+    applyUnderTierStreak(party, assignedQuests);
     const assessment = evaluateSynthesizedQuests(assignedQuests, party, {
       factions: workingFactions,
       facilities,
@@ -2744,6 +2871,8 @@ export function resolveDayDispatches(
         onConsumeSanctuaryWard: consumeSanctuaryWard,
       });
       grossGoldEarned += resolved.resolution.goldEarned;
+      rawContractPenaltyGold += resolved.guildPenaltyGold;
+      if (resolved.earnedInnCover) newlyCoveredInnPartyIds.add(party.id);
       totalProsperityGain += Math.max(0, resolved.resolution.prosperityEarned);
       totalMaterialsEarned += resolved.resolution.materialsEarned ?? 0;
       smithySalvageMaterials += resolved.salvageMaterials;
@@ -2754,6 +2883,8 @@ export function resolveDayDispatches(
       handleResolutionOutcomeTracking(assignedQuests, resolved.resolution.outcome);
       if (resolved.wipedOut) {
         lostPartyIds.add(party.id);
+      } else {
+        applyPursePayout(party, resolved.resolution.goldEarned);
       }
       resolutions.push(resolved.resolution);
     }
@@ -2771,6 +2902,7 @@ export function resolveDayDispatches(
         facilities,
         factions: workingFactions,
         surveyRegions: workingSurveyRegions,
+        npcActors,
       }
     );
     const roll = Math.random() * 100;
@@ -3377,8 +3509,83 @@ export function resolveDayDispatches(
     }
   }
 
+  const debtDisbands: DebtDisbandUpdate[] = [];
+  const debtWarnings: DebtWarningUpdate[] = [];
+  const debtDisbandedIds = new Set<string>();
+  for (const party of survivingAfterMissions) {
+    // Clear weekly temporary flags
+    party.npcBlockedQuestFaction = null;
+    if (!newlyCoveredInnPartyIds.has(party.id)) {
+      party.innCoveredThisWeek = false;
+    }
+
+    if (
+      reputationDepartedIds.has(party.id) ||
+      satisfactionDepartedIds.has(party.id)
+    ) {
+      continue;
+    }
+
+    const curDebt = Math.max(0, party.debt ?? 0);
+    if (curDebt <= 0) {
+      party.debtGraceWeeks = 0;
+      continue;
+    }
+
+    // Pause grace period while party is away on a multi-week mission
+    if (party.condition === 'on_mission' && party.activeMission) {
+      debtWarnings.push({
+        partyId: party.id,
+        partyName: party.name,
+        debt: curDebt,
+        graceWeeks: Math.max(1, party.debtGraceWeeks ?? 1),
+        pausedOnMission: true,
+      });
+      continue;
+    }
+
+    if (justEnteredDebtIds.has(party.id)) {
+      debtWarnings.push({
+        partyId: party.id,
+        partyName: party.name,
+        debt: curDebt,
+        graceWeeks: 1,
+        pausedOnMission: false,
+      });
+      continue;
+    }
+
+    if ((party.debtGraceWeeks ?? 0) > 0) {
+      party.debtGraceWeeks = Math.max(0, (party.debtGraceWeeks ?? 0) - 1);
+      debtWarnings.push({
+        partyId: party.id,
+        partyName: party.name,
+        debt: curDebt,
+        graceWeeks: party.debtGraceWeeks,
+        pausedOnMission: false,
+      });
+      continue;
+    }
+
+    // Grace period exhausted while still in debt -> party disbands!
+    debtDisbandedIds.add(party.id);
+    debtDisbands.push({
+      partyId: party.id,
+      partyName: party.name,
+      partyLevel: party.level,
+      debt: curDebt,
+    });
+    totalReputationDelta -= 20;
+    reputationNotes.push(
+      `借金未返済による「${party.name}」の解散（${curDebt}G） -20`
+    );
+  }
+
   const updatedParties = survivingAfterMissions.filter(
-    (p) => !reputationDepartedIds.has(p.id) && !satisfactionDepartedIds.has(p.id)
+    (p) =>
+      !reputationDepartedIds.has(p.id) &&
+      !satisfactionDepartedIds.has(p.id) &&
+      !debtDisbandedIds.has(p.id)
   );
   const survivingPartyIds = new Set(updatedParties.map((p) => p.id));
   updatedCarriedDeskQuests = updatedCarriedDeskQuests.filter(
@@ -3507,15 +3714,25 @@ export function resolveDayDispatches(
     dark: nextDevelopment.dark - currentDevelopment.dark,
   };
 
-  const totalGoldDelta =
+  const prePenaltyGoldDelta =
     grossGoldEarned +
     rankUpGoldBonus -
     securityDeductionGold -
     securityUpkeepGold -
     reputationPenaltyGold;
+  const prePenaltyProjected = currentGold + prePenaltyGoldDelta;
+  const contractPenaltyGold =
+    rawContractPenaltyGold > 0
+      ? Math.min(Math.max(0, prePenaltyProjected), rawContractPenaltyGold)
+      : 0;
+  const contractPenaltyShortfall = Math.max(
+    0,
+    rawContractPenaltyGold - contractPenaltyGold
+  );
+  const totalGoldDelta = prePenaltyGoldDelta - contractPenaltyGold;
   const projectedGold = currentGold + totalGoldDelta;
-  const bankrupt = projectedGold < 0;
-  const bankruptShortfall = bankrupt ? Math.abs(projectedGold) : 0;
+  const bankrupt = prePenaltyProjected < 0;
+  const bankruptShortfall = bankrupt ? Math.abs(prePenaltyProjected) : 0;
 
   let unlockedBossTitle: string | null = null;
   const currentNextPrereqWeek = scenarioQuestContext?.nextPrereqEligibleWeek ?? 1;
@@ -3758,6 +3975,10 @@ export function resolveDayDispatches(
       totalProsperityLost,
       completedScenarioTitles,
       unlockedBossTitle,
+      debtDisbands,
+      debtWarnings,
+      innFeeEvents,
+      partyPurseUpdates,
       lockedScenarioRoute,
       defeatedAttributeRoute,
       finalBossDefeated,
@@ -3765,6 +3986,8 @@ export function resolveDayDispatches(
       updatedCarriedDeskQuests,
       escalatedQuests,
       expiredRecurringCount,
+      contractPenaltyGold,
+      contractPenaltyShortfall,
     },
   };
 }
@@ -3782,7 +4005,13 @@ function finishMissionForParty(
     canUseSanctuaryWard?: boolean;
     onConsumeSanctuaryWard?: (note: string) => void;
   }
-): { resolution: QuestResolution; wipedOut: boolean; salvageMaterials: number } {
+): {
+  resolution: QuestResolution;
+  wipedOut: boolean;
+  salvageMaterials: number;
+  guildPenaltyGold: number;
+  earnedInnCover: boolean;
+} {
   const diffGap = mission.combinedDifficulty - party.level;
   const elementRatio =
     mission.quests.length > 0
@@ -3870,6 +4099,7 @@ function finishMissionForParty(
   let bondDelta = 0;
   let satisfactionDelta = 0;
   let wipedOut = false;
+  let guildPenaltyGold = 0;
   const detailLines: string[] = [];
 
   const troubleQuests = mission.quests.filter((q) => q.isTrouble);
@@ -3883,6 +4113,11 @@ function finishMissionForParty(
       getTavernFatigueMultiplier(context?.facilities, context?.factions)
   );
   const sanctuaryFatiguePenalty = sanctuaryTrust < 30 ? 3 : 0;
+
+  const attachedSupports = mission.quests.flatMap((q) => getQuestSupports(q));
+  const rallyCount = attachedSupports.filter((s) => s === 'rally_morale').length;
+  const coverInnCount = attachedSupports.filter((s) => s === 'cover_inn').length;
+  const debtNegCount = attachedSupports.filter((s) => s === 'debt_negotiate').length;
 
   if (outcome === 'great_success' || outcome === 'success') {
     const mult = outcome === 'great_success' ? 1.3 : 1.0;
@@ -3943,7 +4178,10 @@ function finishMissionForParty(
     }
 
     const prevFatigue = party.fatigue ?? 0;
-    party.fatigue = Math.min(100, prevFatigue + baseFatigueCost + sanctuaryFatiguePenalty);
+    const coverInnFatigueMult =
+      coverInnCount > 0 ? Math.max(0.4, 1 - (COVER_INN_FATIGUE_REDUCE_PCT * coverInnCount) / 100) : 1;
+    const adjustedFatigueCost = Math.round(baseFatigueCost * coverInnFatigueMult);
+    party.fatigue = Math.min(100, prevFatigue + adjustedFatigueCost + sanctuaryFatiguePenalty);
     fatigueDelta = party.fatigue - prevFatigue;
 
     const prevMorale = party.morale ?? 65;
@@ -3951,9 +4189,39 @@ function finishMissionForParty(
       100,
       prevMorale +
         (outcome === 'great_success' ? 8 : 4) +
-        sanctuarySpecialCount * 6
+        sanctuarySpecialCount * 6 +
+        rallyCount * 15
     );
     moraleDelta = party.morale - prevMorale;
+    if (rallyCount > 0) {
+      party.underTierStreak = Math.max(0, (party.underTierStreak ?? 0) - rallyCount);
+      detailLines.push(
+        `【鼓舞・労い】クリアにより報酬+${RALLY_BONUS_GOLD_PCT * rallyCount}%・機嫌+${15 * rallyCount}・満足+${10 * rallyCount}・格下不満緩和が発動！`
+      );
+    }
+    if (coverInnCount > 0) {
+      party.innCoveredThisWeek = true;
+      detailLines.push(
+        `【宿代立替】クリアにより次回宿代が免除され、遠征疲労を軽減した！`
+      );
+    }
+    for (let i = 0; i < debtNegCount; i += 1) {
+      const curDebt = party.debt ?? 0;
+      if (curDebt > 0) {
+        const cut = Math.min(curDebt, Math.max(25, Math.round(curDebt * 0.5)));
+        const nextDebt = Math.max(0, curDebt - cut);
+        party.debt = nextDebt;
+        if (nextDebt === 0) party.debtGraceWeeks = 0;
+        detailLines.push(
+          `【負債交渉】クリアにより負債を ${cut}G 圧縮した（残 ${nextDebt}G）！`
+        );
+      } else {
+        goldEarned += DEBT_NEGOTIATE_FALLBACK_GOLD;
+        detailLines.push(
+          `【負債交渉】負債なしのため臨時報奨 +${DEBT_NEGOTIATE_FALLBACK_GOLD}G を獲得した！`
+        );
+      }
+    }
 
     const prevBond = party.bondLevel ?? 15;
     const bondRes = applyDiminishingBondGain(
@@ -4032,13 +4300,16 @@ function finishMissionForParty(
       ) +
       (outcome === 'great_success' ? 3 : 0) +
       autoEquippedCount * 4 +
-      sanctuarySatBonus;
+      sanctuarySatBonus +
+      rallyCount * 10;
     party.satisfaction = Math.max(0, Math.min(100, prevSatisfaction + rawSatGain));
     satisfactionDelta = party.satisfaction - prevSatisfaction;
 
     return {
       wipedOut,
       salvageMaterials,
+      guildPenaltyGold,
+      earnedInnCover: coverInnCount > 0,
       resolution: {
         partyId: party.id,
         partyName: party.name,
@@ -4228,6 +4499,37 @@ function finishMissionForParty(
     for (const q of mission.quests) {
       detailLines.push(`【${q.title}】${pickRandomLine(q.failureLogs)}`);
     }
+    if (attachedSupports.length > 0) {
+      const names = Array.from(
+        new Set(attachedSupports.map((s) => QUEST_SUPPORT_META[s].label))
+      ).join('・');
+      detailLines.push(
+        `【支援不発】任務失敗のため、付与されていた「${names}」は発動せず消滅した。`
+      );
+    }
+    for (const q of mission.quests) {
+      if (!hasActivePenaltyContract(q)) continue;
+      const amt = q.penaltyAmount ?? 0;
+      if (isQuestPenaltyWaived(q)) {
+        detailLines.push(
+          `【免責契約】「${q.title}」の違約金（双方 ${amt}G）を回避した。`
+        );
+      } else {
+        guildPenaltyGold += amt;
+        const purseBefore = Math.max(0, party.purseGold ?? 0);
+        const paid = Math.min(purseBefore, amt);
+        const debtAdded = Math.max(0, amt - paid);
+        party.purseGold = purseBefore - paid;
+        if (debtAdded > 0) {
+          const wasDebtFree = (party.debt ?? 0) === 0;
+          party.debt = (party.debt ?? 0) + debtAdded;
+          if (wasDebtFree) party.debtGraceWeeks = 1;
+        }
+        detailLines.push(
+          `【違約金発生】「${q.title}」の失敗によりギルド -${amt}G / ${party.name} -${amt}G（財布-${paid}G${debtAdded > 0 ? `・負債+${debtAdded}G` : ''}）。`
+        );
+      }
+    }
   } else {
     wipedOut = true;
     failureSeverity = 'wipeout';
@@ -4249,11 +4551,35 @@ function finishMissionForParty(
         ? `【${leadQuest.title}】${pickRandomLine(leadQuest.failureLogs)} その後、部隊の消息が途絶えた。`
         : '無謀な合成難度に飲まれ、パーティーは帰還しませんでした。'
     );
+    if (attachedSupports.length > 0) {
+      const names = Array.from(
+        new Set(attachedSupports.map((s) => QUEST_SUPPORT_META[s].label))
+      ).join('・');
+      detailLines.push(
+        `【支援不発】全滅により、付与されていた「${names}」は消滅した。`
+      );
+    }
+    for (const q of mission.quests) {
+      if (!hasActivePenaltyContract(q)) continue;
+      const amt = q.penaltyAmount ?? 0;
+      if (isQuestPenaltyWaived(q)) {
+        detailLines.push(
+          `【免責契約】「${q.title}」の違約金（ギルド ${amt}G）を回避した。`
+        );
+      } else {
+        guildPenaltyGold += amt;
+        detailLines.push(
+          `【違約金発生】「${q.title}」の全滅によりギルドへ違約金 -${amt}G が課された。`
+        );
+      }
+    }
   }
 
   return {
     wipedOut,
     salvageMaterials,
+    guildPenaltyGold,
+    earnedInnCover: false,
     resolution: {
       partyId: party.id,
       partyName: party.name,

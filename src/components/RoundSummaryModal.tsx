@@ -320,6 +320,8 @@ export function RoundSummaryModal({
             report.securityDeductionGold > 0 ||
             (report.securityUpkeepGold ?? 0) > 0 ||
             (report.reputationPenaltyGold ?? 0) > 0 ||
+            (report.contractPenaltyGold ?? 0) > 0 ||
+            (report.contractPenaltyShortfall ?? 0) > 0 ||
             report.bankrupt) && (
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="rounded-lg border border-[#3B2F25] bg-[#19130F] p-3.5 text-xs space-y-1.5">
@@ -342,6 +344,16 @@ export function RoundSummaryModal({
                 {(report.reputationPenaltyGold ?? 0) > 0 && (
                   <p className="text-rose-300">
                     ※ 低評判による信用保証・違約金として {report.reputationPenaltyGold} G が徴収されました。
+                  </p>
+                )}
+                {((report.contractPenaltyGold ?? 0) > 0 ||
+                  (report.contractPenaltyShortfall ?? 0) > 0) && (
+                  <p className="text-rose-300">
+                    ※ 違約契約付き依頼の失敗により、ギルド違約金 -{report.contractPenaltyGold ?? 0} G が発生しました
+                    {(report.contractPenaltyShortfall ?? 0) > 0
+                      ? `（資金不足により ${report.contractPenaltyShortfall} G 未納）`
+                      : ''}
+                    。
                   </p>
                 )}
                 {report.scandalEvent && (
@@ -389,6 +401,56 @@ export function RoundSummaryModal({
                   </p>
                 </div>
               )}
+            </div>
+          )}
+
+          {/* V2.0: NPC Threat-up, Inn Fees, Purse/Debt & Disbands */}
+          {((report.npcThreatEvents?.length ?? 0) > 0 ||
+            (report.debtDisbands?.length ?? 0) > 0 ||
+            (report.debtWarnings?.length ?? 0) > 0 ||
+            (report.innFeeEvents?.length ?? 0) > 0 ||
+            (report.partyPurseUpdates?.length ?? 0) > 0) && (
+            <div className="rounded-lg border border-[#3B2F25] bg-[#19130F] p-3.5 text-xs space-y-2">
+              <p className="font-semibold text-amber-200">
+                主要NPC・宿代・冒険者財布の精算
+              </p>
+              {report.npcThreatEvents?.map((ev, idx) => (
+                <p key={`npct-${idx}`} className="font-semibold text-rose-300">
+                  【脅威化】{ev.npcName} — {ev.title}（脅威{ev.threatLevelAfter}/3 · {ev.effectSummary}）
+                </p>
+              ))}
+              {report.debtDisbands?.map((d) => (
+                <p key={`dd-${d.partyId}`} className="font-bold text-rose-300">
+                  【借金解散】「{d.partyName}」が借金 {d.debt}G を返済できず解散しました（評判 -20）。
+                </p>
+              ))}
+              {report.debtWarnings?.map((w) => (
+                <p key={`dw-${w.partyId}`} className="text-orange-300">
+                  【借金注意】「{w.partyName}」借金 {w.debt}G（
+                  {w.pausedOnMission
+                    ? '遠征中につき帰還まで猶予'
+                    : w.graceWeeks > 0
+                      ? `猶予残り ${w.graceWeeks}週`
+                      : '次週返済できなければ解散！'}
+                  ）
+                </p>
+              ))}
+              {report.innFeeEvents?.map((ev) => (
+                <p key={`inn-${ev.partyId}`} className="font-mono-tabular text-[#cbb89e]">
+                  宿休養「{ev.partyName}」：
+                  {ev.coveredByCard
+                    ? 'カードで宿代立替済（0G）'
+                    : `宿代 ${ev.fee}G（財布から ${ev.paid}G${ev.debtAdded > 0 ? ` · 不足 ${ev.debtAdded}G を借金化` : ''}）`}
+                </p>
+              ))}
+              {report.partyPurseUpdates?.map((u) => (
+                <p key={`pu-${u.partyId}`} className="font-mono-tabular text-emerald-300/90">
+                  報酬配分「{u.partyName}」：取り分 +{u.purseEarned}G
+                  {u.debtPaid > 0 ? `（借金返済 -${u.debtPaid}G）` : ''}
+                  {` · 財布 ${u.purseAfter}G`}
+                  {u.debtAfter > 0 ? ` / 残借金 ${u.debtAfter}G` : ''}
+                </p>
+              ))}
             </div>
           )}
 
@@ -913,6 +975,7 @@ export function RoundSummaryModal({
                         if (delta === 0) return null;
                         return (
                           <span key={fId} className="text-[#DDD0BF]">
+                            {FACTION_META[fId].alignmentLabel}・
                             {FACTION_META[fId].name}{' '}
                             <strong
                               className={

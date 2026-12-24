@@ -1,12 +1,10 @@
 import {
   AlertTriangle,
   Award,
-  ChevronRight,
   Compass,
+  Home,
   ScrollText,
   ShieldAlert,
-  Ticket,
-  UserPlus,
 } from 'lucide-react';
 import { MAX_QUESTS_PER_PARTY } from '../../data/guildData';
 import { getSatisfactionMeta } from '../../data/sevenAxesData';
@@ -29,9 +27,8 @@ interface RecordsViewProps {
   parties: AdventurerParty[];
   partyAssignments: Record<string, Quest[]>;
   chronicle: ChronicleEntry[];
-  freeTickets: number;
   onOpenPartyDetail: (partyId: string) => void;
-  onOpenScout: () => void;
+  onReturnToTitle: () => void;
   className?: string;
 }
 
@@ -44,9 +41,8 @@ export function RecordsView({
   parties,
   partyAssignments,
   chronicle,
-  freeTickets,
   onOpenPartyDetail,
-  onOpenScout,
+  onReturnToTitle,
   className = '',
 }: RecordsViewProps) {
   const effectivePenaltyLevel = Math.max(townLevel, highestTownLevel);
@@ -221,23 +217,9 @@ export function RecordsView({
       </Panel>
 
       <div className="flex flex-col gap-2">
-        <GameButton
-          variant="secondary"
-          fullWidth
-          onClick={onOpenScout}
-          className={
-            freeTickets > 0
-              ? '!border-emerald-600/60 !bg-emerald-950/30 !text-emerald-200 hover:!bg-emerald-900/40'
-              : ''
-          }
-        >
-          {freeTickets > 0 ? (
-            <Ticket size={14} className="text-emerald-300" aria-hidden="true" />
-          ) : (
-            <UserPlus size={14} aria-hidden="true" />
-          )}
-          <span>評判に応じた候補を見る（4択募集）</span>
-          <ChevronRight size={13} className="ml-auto" aria-hidden="true" />
+        <GameButton variant="secondary" fullWidth onClick={onReturnToTitle}>
+          <Home size={14} aria-hidden="true" />
+          <span>トップに戻る</span>
         </GameButton>
       </div>
     </div>
