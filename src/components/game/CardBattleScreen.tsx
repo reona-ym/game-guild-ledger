@@ -1,15 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react';
 import {
-  AlertTriangle,
   ArrowRight,
   Coins,
   Compass,
   FastForward,
   Lock,
   Shield,
-  ShieldCheck,
   Sparkles,
-  UserCheck,
+  Star,
   Users,
   X,
 } from 'lucide-react';
@@ -27,11 +25,9 @@ import {
   MAX_NPC_THREAT_LEVEL,
   MAX_PLAYER_HAND_SIZE,
   NPC_META,
-  QUEST_SUPPORT_META,
   getBattleAttributeShiftCost,
   getBattleLevelShiftCost,
   getQuestInterventions,
-  getQuestSupports,
   hasActivePenaltyContract,
   hasAnyPartyConstraint,
   hasQuestSupport,
@@ -50,6 +46,7 @@ import {
 } from '../../types/game';
 import { getTownStage } from '../../utils/gameLogic';
 import { DifficultyStars, ElementSymbol, PartyEmblem } from '../AttributeIcon';
+import { QuestStatusBadges } from './QuestStatusBadges';
 
 const FIXED_ATTR_CARD_ID = '__fixed_attr_shift__';
 const FIXED_LEVEL_CARD_ID = '__fixed_level_shift__';
@@ -607,7 +604,6 @@ export function CardBattleScreen({
       inspectedNpcId !== null && !isInspectedTarget && !activeCard;
     const modified = isQuestModifiedByNpc(quest);
     const interventions = getQuestInterventions(quest);
-    const hasConflict = Boolean(quest.hasRivalConflict);
     const emphasizeAttr =
       isInspectedTarget &&
       (interventions.some((e) => e.kind === 'attribute_shift') ||
@@ -621,7 +617,6 @@ export function CardBattleScreen({
       (interventions.some((e) => e.kind === 'difficulty_up') ||
         (quest.originalDifficulty !== undefined &&
           quest.originalDifficulty !== quest.difficulty));
-    const supports = getQuestSupports(quest);
     const hasPenalty = hasActivePenaltyContract(quest);
     const penaltyWaived = isQuestPenaltyWaived(quest);
     const emphasizePenalty =
@@ -651,7 +646,7 @@ export function CardBattleScreen({
             if (activeCard) executeCardOnQuest(activeCard, quest);
           }
         }}
-        className={`parchment-sheet relative flex h-[144px] min-w-0 flex-col overflow-hidden rounded-lg border px-2.5 pb-2 pt-2 text-[#231b15] shadow-md transition-all duration-150 sm:h-[164px] sm:pb-2.5 ${
+        className={`parchment-sheet relative flex h-[188px] min-w-0 flex-col overflow-hidden rounded-lg border px-2 pb-1.5 pt-1.5 text-[#231b15] shadow-md transition-all duration-150 sm:h-[200px] sm:px-2.5 sm:pb-2.5 sm:pt-2 ${
           rowIndex === 1 ? 'z-20' : 'z-10'
         } ${
           isHovered
@@ -662,32 +657,39 @@ export function CardBattleScreen({
                 ? 'z-30 scale-[1.03] border-rose-500 ring-2 ring-rose-400 shadow-[0_0_24px_rgba(244,63,94,0.45)]'
                 : isInspectedTarget
                   ? 'z-30 -translate-y-0.5 border-rose-400 ring-2 ring-rose-400/95 shadow-[0_0_22px_rgba(251,113,133,0.42)]'
-                  : hasConflict
-                    ? 'border-rose-700/85 ring-1 ring-amber-500/70'
-                    : modified
-                      ? 'border-amber-700/75'
-                      : 'border-[#b9a585]'
+                  : modified
+                    ? 'border-amber-700/75'
+                    : 'border-[#b9a585]'
         } ${
           (activeCard && !isValidDrop) || isDimmedByInspect ? 'opacity-40' : ''
         }`}
       >
         {/* ALWAYS-VISIBLE TOP BAND: ☆ Stars · Attribute */}
         <div
-          className={`flex items-center justify-between gap-1 border-b border-[#d5c3a6] pb-1.5 ${
+          className={`flex items-center justify-between gap-0.5 border-b border-[#d5c3a6] pb-1 sm:gap-1 sm:pb-1.5 ${
             emphasizeDiff ? 'rounded bg-rose-600/15 px-1' : ''
           }`}
         >
-          <div className="min-w-0">
-            <DifficultyStars difficulty={quest.difficulty} variant="parchment" size={11} />
+          <div className="min-w-0 shrink-0">
+            <span
+              className="inline-flex items-center gap-0.5 font-mono-tabular text-[10px] font-bold leading-none text-amber-800 sm:hidden"
+              aria-label={`難易度 ${quest.difficulty}`}
+            >
+              <Star size={10} className="fill-amber-700 text-amber-800" aria-hidden="true" />
+              <span>{quest.difficulty}</span>
+            </span>
+            <span className="hidden sm:inline-flex">
+              <DifficultyStars difficulty={quest.difficulty} variant="parchment" size={11} />
+            </span>
           </div>
           <span
-            className={`inline-flex shrink-0 items-center gap-0.5 rounded px-1 py-0.5 text-[10px] font-bold transition-colors ${
+            className={`inline-flex shrink-0 items-center gap-0.5 rounded px-1 py-0.5 text-[9px] font-bold leading-none transition-colors sm:text-[10px] ${
               emphasizeAttr
                 ? 'bg-rose-600 text-white ring-2 ring-rose-400/80'
                 : 'bg-[#231b15]/10'
             }`}
           >
-            <ElementSymbol element={quest.weakness} size={12} showLabel={false} />
+            <ElementSymbol element={quest.weakness} size={11} showLabel={false} />
             <span>{ELEMENT_LABEL[quest.weakness]}</span>
           </span>
         </div>
@@ -696,89 +698,32 @@ export function CardBattleScreen({
           {quest.title}
         </p>
 
-        {/* Quiet unboxed rival conflict bonus summary (faction owner shown via highlight) */}
-        {hasConflict && (
-          <p className="mt-1 shrink-0 truncate text-[10px] font-bold leading-tight text-rose-800">
-            競合 {quest.rivalConflictLabel} · +{CONFLICT_BONUS_GOLD_PCT}%G/+{CONFLICT_BONUS_EXP_PCT}%EXP
-          </p>
-        )}
-
-        <div className="mt-1.5 flex min-h-0 flex-1 flex-wrap content-start items-start gap-1 overflow-hidden text-[10px] font-semibold">
-          {quest.designatedPartyName && (
-            <span
-              className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 transition-colors ${
-                emphasizeDesignate
-                  ? 'bg-violet-700 text-white ring-2 ring-rose-400/80'
-                  : 'bg-violet-900/15 text-violet-900'
-              }`}
-            >
-              <UserCheck size={10} aria-hidden="true" />
-              専属:{quest.designatedPartyName}
-            </span>
-          )}
-          {quest.isTrouble && (
-            <span
-              className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 transition-colors ${
-                emphasizeTrouble
-                  ? 'bg-rose-700 text-white ring-2 ring-amber-300/90'
-                  : 'bg-rose-900/15 text-rose-900'
-              }`}
-            >
-              <AlertTriangle size={10} aria-hidden="true" />
-              厄介化
-            </span>
-          )}
-          {quest.originalWeakness && (
-            <span
-              className={`rounded px-1.5 py-0.5 transition-colors ${
-                emphasizeAttr
-                  ? 'bg-amber-600 text-white ring-1 ring-rose-400/80'
-                  : 'bg-amber-900/15 text-amber-900'
-              }`}
-            >
-              元:{ELEMENT_LABEL[quest.originalWeakness]}→{ELEMENT_LABEL[quest.weakness]}
-            </span>
-          )}
-          {quest.originalDifficulty !== undefined &&
-            quest.originalDifficulty !== quest.difficulty && (
-              <span
-                className={`rounded px-1.5 py-0.5 transition-colors ${
-                  emphasizeDiff
-                    ? 'bg-rose-700 text-white ring-1 ring-amber-300/80'
-                    : 'bg-stone-800/12 text-stone-900'
-                }`}
-              >
-                ☆{quest.originalDifficulty}→{quest.difficulty}
-              </span>
-            )}
-          {hasPenalty && (
-            <span
-              className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 transition-colors ${
-                penaltyWaived
-                  ? 'bg-emerald-900/15 text-emerald-900'
-                  : emphasizePenalty
-                    ? 'bg-rose-700 text-white ring-1 ring-amber-300/80'
-                    : 'bg-rose-900/18 text-rose-900'
-              }`}
-            >
-              {penaltyWaived ? (
-                <>
-                  <ShieldCheck size={10} aria-hidden="true" />
-                  免責済
-                </>
-              ) : (
-                <>違約{quest.penaltyAmount}G</>
-              )}
-            </span>
-          )}
-          {supports.map((s) => (
-            <span
-              key={s}
-              className="rounded bg-emerald-900/18 px-1.5 py-0.5 text-emerald-900"
-            >
-              {QUEST_SUPPORT_META[s].shortBadge}
-            </span>
-          ))}
+        <div className="mt-1.5 min-h-0 flex-1 overflow-hidden">
+          <div className="sm:hidden">
+            <QuestStatusBadges
+              quest={quest}
+              variant="parchment"
+              compact
+              includeMutations
+              emphasizeAttr={emphasizeAttr}
+              emphasizeDesignate={emphasizeDesignate}
+              emphasizeTrouble={emphasizeTrouble}
+              emphasizeDiff={emphasizeDiff}
+              emphasizePenalty={emphasizePenalty}
+            />
+          </div>
+          <div className="hidden sm:block">
+            <QuestStatusBadges
+              quest={quest}
+              variant="parchment"
+              includeMutations
+              emphasizeAttr={emphasizeAttr}
+              emphasizeDesignate={emphasizeDesignate}
+              emphasizeTrouble={emphasizeTrouble}
+              emphasizeDiff={emphasizeDiff}
+              emphasizePenalty={emphasizePenalty}
+            />
+          </div>
         </div>
 
         <div className="mt-auto flex shrink-0 items-center justify-between gap-1 pt-1.5 font-mono-tabular text-[10px] text-[#5e4a35]">

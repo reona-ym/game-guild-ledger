@@ -33,6 +33,7 @@ import {
   SurveyRegionState,
 } from '../../types/game';
 import { getTownStage } from '../../utils/gameLogic';
+import { QuestStatusBadges } from './QuestStatusBadges';
 import { DifficultyStars, ElementSymbol } from '../AttributeIcon';
 import { ChapterObjectiveCard } from './ChapterObjectiveCard';
 import type { ServiceFacilityId } from './FacilityServiceModal';
@@ -469,8 +470,12 @@ export function DeskView({
                       {(selectedQuest.rewardMaterials ?? 0) > 0
                         ? ` · 資材+${selectedQuest.rewardMaterials}`
                         : ''}
-                      {selectedQuest.designatedPartyName ? ` · ${selectedQuest.designatedPartyName}専用` : ''}
                     </p>
+                    <QuestStatusBadges
+                      quest={selectedQuest}
+                      variant="dark"
+                      className="mt-1"
+                    />
                     {selectedQuest.rewardEquipment && (
                       <p className="mt-0.5 inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-300">
                         <Shield size={10} aria-hidden="true" />

@@ -33,6 +33,7 @@ import {
   SurveyRegionId,
 } from '../types/game';
 import { evaluateSynthesizedQuests } from '../utils/gameLogic';
+import { QuestStatusBadges } from './game/QuestStatusBadges';
 import { DifficultyStars, ElementSymbol, PartyEmblem } from './AttributeIcon';
 import { PartyFanDeck } from './PartyFanDeck';
 import { SheetFrame } from './game/SheetFrame';
@@ -504,36 +505,45 @@ export function PartyAssignModal({
                           key={q.id}
                           className="flex items-center justify-between gap-2 text-xs text-[#E5D7C6]"
                         >
-                          <span className="flex min-w-0 items-center gap-1.5">
-                            {q.isBoss ? (
-                              <Crown
-                                size={12}
-                                className="shrink-0 text-rose-400"
-                                aria-label="討伐目標"
+                          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                            <span className="flex min-w-0 items-center gap-1.5">
+                              {q.isBoss ? (
+                                <Crown
+                                  size={12}
+                                  className="shrink-0 text-rose-400"
+                                  aria-label="討伐目標"
+                                />
+                              ) : q.isTrouble ? (
+                                <AlertTriangle
+                                  size={12}
+                                  className="shrink-0 text-orange-400"
+                                  aria-label="町の厄介ごと"
+                                />
+                              ) : q.designatedPartyId ? (
+                                <Crown
+                                  size={12}
+                                  className="shrink-0 text-violet-300"
+                                  aria-label="指名依頼"
+                                />
+                              ) : null}
+                              <span className="font-mono-tabular shrink-0 text-amber-300">
+                                ★{q.difficulty}
+                              </span>
+                              <ElementSymbol
+                                element={q.weakness}
+                                size={11}
+                                showLabel={false}
                               />
-                            ) : q.isTrouble ? (
-                              <AlertTriangle
-                                size={12}
-                                className="shrink-0 text-orange-400"
-                                aria-label="町の厄介ごと"
-                              />
-                            ) : q.designatedPartyId ? (
-                              <Crown
-                                size={12}
-                                className="shrink-0 text-violet-300"
-                                aria-label="指名依頼"
-                              />
-                            ) : null}
-                            <span className="font-mono-tabular shrink-0 text-amber-300">
-                              ★{q.difficulty}
+                              <span className="truncate">{q.title}</span>
                             </span>
-                            <ElementSymbol
-                              element={q.weakness}
-                              size={11}
-                              showLabel={false}
+                            <QuestStatusBadges
+                              quest={q}
+                              variant="dark"
+                              compact
+                              includeTrouble={false}
+                              includeDesignated={!q.designatedPartyId}
                             />
-                            <span className="truncate">{q.title}</span>
-                          </span>
+                          </div>
                           <button
                             type="button"
                             onClick={() => onDiscardQuest(selectedParty.id, q.id)}

@@ -1,7 +1,28 @@
 import { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Crown, Flag, Flame, Repeat, Shield, Swords } from 'lucide-react';
+import {
+  AlertTriangle,
+  Crown,
+  Flag,
+  Flame,
+  Repeat,
+  Scale,
+  Shield,
+  ShieldCheck,
+  Swords,
+  UserCheck,
+} from 'lucide-react';
+import {
+  getQuestSupports,
+  hasActivePenaltyContract,
+  isQuestPenaltyWaived,
+} from '../data/npcCardData';
 import { Quest } from '../types/game';
 import { DifficultyStars, ElementSymbol } from './AttributeIcon';
+import {
+  QuestStatusBadges,
+  SUPPORT_SHORT_CHAR,
+  getQuestSupportIcon,
+} from './game/QuestStatusBadges';
 
 interface QuestFanDeckProps {
   quests: Quest[];
@@ -47,7 +68,7 @@ export function QuestFanDeck({
 
   const isWide = containerWidth >= 600;
   const cardWidth = isWide ? 120 : containerWidth < 340 ? 74 : 80;
-  const cardHeight = isWide ? 156 : 116;
+  const cardHeight = isWide ? 176 : 140;
   const selectedLift = Math.round(cardHeight * 0.25);
   const baseTop = selectedLift + 4;
 
@@ -124,6 +145,10 @@ export function QuestFanDeck({
             !isRecurring;
           const isBossRaidActive = Boolean(q.isBoss && (q.boardDaysStayed ?? 1) >= 2);
           const bossRaidDay = Math.max(1, (q.boardDaysStayed ?? 1) - 1);
+          const hasPenalty = hasActivePenaltyContract(q);
+          const penaltyWaived = isQuestPenaltyWaived(q);
+          const supports = getQuestSupports(q);
+          const hasDesignated = Boolean(q.designatedPartyName);
 
           const surfaceClass = isSelected
             ? q.isBoss
@@ -201,7 +226,7 @@ export function QuestFanDeck({
                 <div
                   className={
                     isCovered
-                      ? 'flex flex-col items-center gap-1'
+                      ? 'flex flex-col items-center gap-0.5'
                       : 'flex flex-row items-center gap-1.5'
                   }
                 >
@@ -290,6 +315,54 @@ export function QuestFanDeck({
                                   : '指名'}
                       </span>
                     )}
+                  {isCovered && hasPenalty && (
+                    <span
+                      title={
+                        penaltyWaived
+                          ? '違約金免責済み'
+                          : `失敗時違約金 -${q.penaltyAmount}G`
+                      }
+                      className={`inline-flex flex-col items-center gap-px rounded px-0.5 py-px text-[7px] font-bold leading-none ${
+                        penaltyWaived
+                          ? 'bg-emerald-500/30 text-emerald-100'
+                          : 'bg-rose-500/35 text-rose-100'
+                      }`}
+                    >
+                      {penaltyWaived ? (
+                        <ShieldCheck size={isWide ? 12 : 10} aria-hidden="true" />
+                      ) : (
+                        <Scale size={isWide ? 12 : 10} aria-hidden="true" />
+                      )}
+                      <span>{penaltyWaived ? '免責' : '違約'}</span>
+                    </span>
+                  )}
+                  {isCovered && hasDesignated && !isPatron && (
+                    <span
+                      title={`専属指名: ${q.designatedPartyName}`}
+                      className="inline-flex flex-col items-center gap-px rounded bg-violet-500/30 px-0.5 py-px text-[7px] font-bold leading-none text-violet-100"
+                    >
+                      <UserCheck size={isWide ? 12 : 10} aria-hidden="true" />
+                      <span>専属</span>
+                    </span>
+                  )}
+                  {isCovered &&
+                    supports.slice(0, 2).map((kind) => {
+                      const Icon = getQuestSupportIcon(kind);
+                      return (
+                        <span
+                          key={kind}
+                          className="inline-flex flex-col items-center gap-px rounded bg-emerald-500/30 px-0.5 py-px text-[7px] font-bold leading-none text-emerald-100"
+                        >
+                          <Icon size={isWide ? 11 : 9} aria-hidden="true" />
+                          <span>{SUPPORT_SHORT_CHAR[kind]}</span>
+                        </span>
+                      );
+                    })}
+                  {isCovered && supports.length > 2 && (
+                    <span className="rounded bg-emerald-500/30 px-0.5 py-px text-[7px] font-bold leading-none text-emerald-100">
+                      +{supports.length - 2}
+                    </span>
+                  )}
                 </div>
 
                 {!isCovered &&
@@ -364,6 +437,14 @@ export function QuestFanDeck({
                     >
                       所要 {q.durationDays}週
                     </p>
+                    <QuestStatusBadges
+                      quest={q}
+                      variant={isSelected ? 'parchment' : 'dark'}
+                      compact={!isWide}
+                      includeTrouble={false}
+                      includeDesignated={!isPatron}
+                      className="mt-1 overflow-hidden"
+                    />
                   </div>
 
                   <div
