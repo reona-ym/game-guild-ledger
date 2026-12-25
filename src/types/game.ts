@@ -146,6 +146,7 @@ export interface Quest {
   scenarioStepLabel?: string;
   isBoss?: boolean;
   isFinalBoss?: boolean;
+  heroRecruitStage?: 1 | 2 | 3;
   bossTargetLevel?: number;
   bossTownDamage?: number;
   rewardEquipment?: EquipmentItem;
@@ -239,6 +240,18 @@ export interface ScoutCandidate {
   party: AdventurerParty;
   hireCost: number;
   tierLabel: string;
+}
+
+export type HeroRecruitPhase = 'idle' | 'quest' | 'available';
+
+export interface HeroRecruitState {
+  phase: HeroRecruitPhase;
+  questStage: 0 | 1 | 2 | 3;
+  availableFromDay: number | null;
+  availableUntilDay: number | null;
+  nextEligibleWeek: number | null;
+  candidate: ScoutCandidate | null;
+  lastHeroName?: string;
 }
 
 export type DispatchOutcome = 'great_success' | 'success' | 'failure' | 'wiped_out';
@@ -664,6 +677,9 @@ export interface DayReport {
   partyPurseUpdates?: PartyPurseUpdate[];
   contractPenaltyGold?: number;
   contractPenaltyShortfall?: number;
+  completedHeroRecruitStage?: 1 | 2 | 3 | null;
+  heroLostThisWeek?: boolean;
+  heroRecruitNotices?: string[];
 }
 
 export interface ChronicleEntry {

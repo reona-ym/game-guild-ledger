@@ -1015,6 +1015,7 @@ export function generateDailyQuestHand(
   const validCarried = carriedQuests.filter((q) => {
     if (q.isBoss) return false;
     if (q.isFactionCrisis) return true;
+    if (q.heroRecruitStage) return true;
     if (q.isScenario) {
       return Boolean(
         expectedPrereq &&
@@ -1127,6 +1128,32 @@ export function generateDailyQuestHand(
     !usedTitles.has(q.title) &&
     (!respectCooldown || !(cooldownTitles?.has(q.title) ?? false));
 
+  // When guild reputation is 40 or lower, guarantee 2 difficulty-1 quests (even at Town Lv.4/5)
+  if (reputation <= 40) {
+    const guaranteedDiff1Pool = QUEST_POOL.filter((q) => q.difficulty === 1);
+    const existingDiff1Count = kept.filter(
+      (q) => !q.isScenario && !q.isBoss && q.difficulty === 1
+    ).length;
+    const neededDiff1 = Math.max(0, 2 - existingDiff1Count);
+    for (let i = 0; i < neededDiff1; i += 1) {
+      if (selectedTemplates.length >= normalSlotsNeeded) break;
+      let pool = guaranteedDiff1Pool.filter((q) => isAvailable(q, true));
+      if (pool.length === 0) {
+        pool = guaranteedDiff1Pool.filter((q) => isAvailable(q, false));
+      }
+      if (pool.length === 0) {
+        pool = guaranteedDiff1Pool;
+      }
+      if (pool.length === 0) break;
+      const pick = pickWeightedQuestTemplate(pool, development);
+      selectedTemplates.push(pick);
+      usedTitles.add(pick.title);
+      if (pick.difficulty < effectiveStandard) {
+        newBelowCount += 1;
+      }
+    }
+  }
+
   const remainingBelowSlots =
     effectiveStandard > minDiff
       ? Math.max(0, NEW_BELOW_STANDARD_CAP - newBelowCount)
@@ -1232,7 +1259,11 @@ export function generateDailyQuestHand(
   // Intimate (75+) faction special quests: Lords (special bounty) & Sanctuary (purification)
   if (factions && newlyDrawnNormals.length > 0) {
     const regularIndices = newlyDrawnNormals
-      .map((q, idx) => (!q.isPersistent && !q.isTrouble && !q.isScenario ? idx : -1))
+      .map((q, idx) =>
+        !q.isPersistent && !q.isTrouble && !q.isScenario && !q.heroRecruitStage
+          ? idx
+          : -1
+      )
       .filter((idx) => idx >= 0);
     let cursor = regularIndices.length - 1;
     if ((factions.lords ?? 50) >= 75 && cursor >= 0 && Math.random() < 0.65) {
@@ -2265,8 +2296,8 @@ export function generateScoutCandidates(
   const slotConfigs =
     repBaseLv === 1
       ? [
-          { lv: 1, tierLabel: '駆け出し', costBase: 45, costPerLv: 0 },
-          { lv: 1, tierLabel: '駆け出し', costBase: 55, costPerLv: 0 },
+          { lv: 1, tierLabel: '駆け出し', costBase: 0, costPerLv: 0 },
+          { lv: 1, tierLabel: '駆け出し', costBase: 0, costPerLv: 0 },
           { lv: 2, tierLabel: '有望株', costBase: 40, costPerLv: 40 },
           { lv: 2, tierLabel: '熟練寄り', costBase: 55, costPerLv: 42 },
         ]
@@ -2274,8 +2305,8 @@ export function generateScoutCandidates(
           {
             lv: Math.max(1, repBaseLv - 1),
             tierLabel: '若手枠',
-            costBase: 45,
-            costPerLv: 22,
+            costBase: repBaseLv - 1 <= 1 ? 0 : 45,
+            costPerLv: repBaseLv - 1 <= 1 ? 0 : 22,
           },
           {
             lv: repBaseLv,
@@ -2322,7 +2353,9 @@ export function generateScoutCandidates(
     usedElements.add(party.element);
 
     const hireCost =
-      cfg.costBase + cfg.lv * cfg.costPerLv + (party.memberCount - 2) * 5;
+      cfg.lv <= 1
+        ? 0
+        : cfg.costBase + cfg.lv * cfg.costPerLv + (party.memberCount - 2) * 5;
 
     return {
       id: `scout-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 5)}`,
@@ -2732,6 +2765,7 @@ export function resolveDayDispatches(
   const newlyCompletedScenarioKeys: string[] = [];
   const newlyResolvedCooldownTitles: string[] = [];
   const completedScenarioTitles: string[] = [];
+  let completedHeroRecruitStage: 1 | 2 | 3 | null = null;
   const rawBossRaids: {
     enemyTitle: string;
     reason: 'ignored' | 'failed';
@@ -2860,6 +2894,14 @@ export function resolveDayDispatches(
               summary: `対勢力依頼の達成により${getCrisisDominantName(crisisNpcId)}の専横が解除された。脅威Lvが1下がり、メインストーリーが再開する。`,
             });
           }
+          completedScenarioTitles.push(q.title);
+          continue;
+        }
+        if (q.heroRecruitStage) {
+          completedHeroRecruitStage = Math.max(
+            completedHeroRecruitStage ?? 0,
+            q.heroRecruitStage
+          ) as 1 | 2 | 3;
           completedScenarioTitles.push(q.title);
           continue;
         }
@@ -4047,6 +4089,8 @@ export function resolveDayDispatches(
 
   for (const party of survivingAfterMissions) {
     if (party.condition === 'on_mission') continue;
+    // Lv.1 parties never leave due to reputation or satisfaction
+    if (party.level <= 1) continue;
     if (nextReputation < party.requiredReputation) {
       const gap = party.requiredReputation - nextReputation;
       const departChance = Math.min(0.65, 0.18 + gap * 0.015);
@@ -4142,6 +4186,18 @@ export function resolveDayDispatches(
         partyName: party.name,
         debt: curDebt,
         graceWeeks: party.debtGraceWeeks,
+        pausedOnMission: false,
+      });
+      continue;
+    }
+
+    // Lv.1 parties never leave/disband due to debt
+    if (party.level <= 1) {
+      debtWarnings.push({
+        partyId: party.id,
+        partyName: party.name,
+        debt: curDebt,
+        graceWeeks: Math.max(0, party.debtGraceWeeks ?? 0),
         pausedOnMission: false,
       });
       continue;
@@ -4490,6 +4546,10 @@ export function resolveDayDispatches(
       Math.floor(Math.random() * RECEPTIONIST_DIARY_LOGS.length)
     ];
 
+  const hadHeroBefore = workingParties.some((p) => p.isHeroParty);
+  const hasHeroAfter = updatedParties.some((p) => p.isHeroParty);
+  const heroLostThisWeek = hadHeroBefore && !hasHeroAfter;
+
   const nonZeroFactionDeltas: Partial<Record<FactionId, number>> = {};
   for (const fId of FACTION_ORDER) {
     const val = factionDeltas[fId];
@@ -4585,6 +4645,27 @@ export function resolveDayDispatches(
       expiredRecurringCount,
       contractPenaltyGold,
       contractPenaltyShortfall,
+      completedHeroRecruitStage,
+      heroLostThisWeek,
+      ...(completedHeroRecruitStage === 1
+        ? {
+            heroRecruitNotices: [
+              '連続依頼「勇者候補 1/3」を達成しました。翌週、次の依頼が届きます。',
+            ],
+          }
+        : completedHeroRecruitStage === 2
+          ? {
+              heroRecruitNotices: [
+                '連続依頼「勇者候補 2/3」を達成しました。翌週、最終依頼が届きます。',
+              ],
+            }
+          : completedHeroRecruitStage === 3
+            ? {
+                heroRecruitNotices: [
+                  '連続依頼「勇者候補 3/3」をすべて達成！ 翌週から4週間、特別招集枠に新たな勇者候補（Lv.1）が現れます。',
+                ],
+              }
+            : {}),
     },
   };
 }

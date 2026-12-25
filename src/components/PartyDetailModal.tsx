@@ -192,7 +192,7 @@ export function PartyDetailModal({
           </p>
           {party.isHeroParty && (
             <p className="font-bold text-rose-300">
-              ※ 勇者パーティーは一度契約解除すると、二度と募集には現れません。
+              ※ 勇者パーティーは通常募集には現れません（不在4週以降・評判50以上で稀に新候補の連続依頼が届きます）。
             </p>
           )}
         </div>
@@ -394,7 +394,9 @@ export function PartyDetailModal({
               >
                 {condMods.departureChancePct > 0
                   ? `今週の離脱確率 ${condMods.departureChancePct}%（0で確定）`
-                  : '格上依頼・装備購入で上昇 / Lv.5以上は★5で維持 / 格下で低下'}
+                  : party.level <= 1
+                    ? 'Lv.1のパーティーは離脱しません（格上依頼・装備購入で満足上昇）'
+                    : '格上依頼・装備購入で上昇 / Lv.5以上は★5で維持 / 格下で低下'}
               </p>
             </div>
 

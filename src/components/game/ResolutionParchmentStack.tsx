@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type CSSProperties } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -156,7 +156,11 @@ function ResolutionParchmentCard({ res }: { res: QuestResolution }) {
   const fatigueDelta = res.fatigueDelta ?? 0;
 
   return (
-    <div className="parchment-sheet relative overflow-hidden rounded-lg border border-[#C6B193] p-4 shadow-md">
+    <div className="report-parchment-front relative overflow-hidden p-4 sm:p-5">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-1.5 rounded-[2px] border border-[#8f6f47]/30"
+      />
       {failed && (
         <div
           className="parchment-stain-failure pointer-events-none absolute inset-0"
@@ -170,7 +174,7 @@ function ResolutionParchmentCard({ res }: { res: QuestResolution }) {
               {res.partyName}（{res.memberCount}名）
             </h3>
             {res.leveledUp && (
-              <span className="inline-flex items-center rounded border border-amber-700/50 bg-amber-900/15 px-1.5 py-0.5 text-[11px] font-bold text-amber-900">
+              <span className="inline-flex items-center rounded border border-[#9a7648]/50 bg-[#d8c196]/45 px-1.5 py-0.5 text-[11px] font-bold text-[#6e4512]">
                 成長！ Lv.{res.partyLevelBefore} → Lv.{res.partyLevelAfter}
               </span>
             )}
@@ -189,9 +193,9 @@ function ResolutionParchmentCard({ res }: { res: QuestResolution }) {
           </div>
         </div>
 
-        <div className="mt-3 space-y-1.5 rounded-md border border-[#CBB89C] bg-[#EDE2CE]/80 p-3">
+        <div className="report-parchment-inner-box mt-3 space-y-1.5 rounded-[3px] p-3">
           {res.detailLines.map((line, i) => (
-            <p key={i} className="text-xs leading-relaxed text-[#33271D]">
+            <p key={i} className="text-xs leading-relaxed text-[#2f2218]">
               {line}
             </p>
           ))}
@@ -204,7 +208,7 @@ function ResolutionParchmentCard({ res }: { res: QuestResolution }) {
         </div>
 
         {(res.equipmentGains?.length ?? 0) > 0 && (
-          <div className="mt-2.5 space-y-1 rounded-md border border-emerald-700/45 bg-emerald-900/10 px-3 py-2 text-xs">
+          <div className="mt-2.5 space-y-1 rounded-[3px] border border-emerald-800/35 bg-emerald-900/10 px-3 py-2 text-xs">
             {res.equipmentGains!.map((eg, idx) => (
               <div
                 key={`${eg.item.id}-${idx}`}
@@ -236,7 +240,7 @@ function ResolutionParchmentCard({ res }: { res: QuestResolution }) {
           </div>
         )}
 
-        <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-[#D3C2A8] pt-2.5 text-xs font-mono-tabular text-[#4A3828]">
+        <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-[#b4966a]/65 pt-2.5 text-xs font-mono-tabular text-[#463322]">
           <span>取り分 +{res.goldEarned} G</span>
           <span>経験値 +{res.expEarned} EXP</span>
           <span
@@ -262,7 +266,11 @@ function OngoingParchmentCard({
   mission: OngoingMissionUpdate;
 }) {
   return (
-    <div className="parchment-sheet relative overflow-hidden rounded-lg border border-[#C6B193] p-4 shadow-md">
+    <div className="report-parchment-front relative overflow-hidden p-4 sm:p-5">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-1.5 rounded-[2px] border border-[#8f6f47]/30"
+      />
       <div className="relative z-10">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2">
@@ -277,12 +285,12 @@ function OngoingParchmentCard({
           </div>
         </div>
 
-        <div className="mt-3 space-y-1.5 rounded-md border border-[#CBB89C] bg-[#EDE2CE]/80 p-3">
-          <p className="text-xs leading-relaxed text-[#33271D]">
+        <div className="report-parchment-inner-box mt-3 space-y-1.5 rounded-[3px] p-3">
+          <p className="text-xs leading-relaxed text-[#2f2218]">
             {mission.detailLine}
           </p>
           {mission.quests.length > 0 && (
-            <p className="text-xs leading-relaxed text-[#5E4D3E]">
+            <p className="text-xs leading-relaxed text-[#574231]">
               派遣依頼：
               {mission.quests.map((q) => `「${q.title}」`).join('・')}
             </p>
@@ -295,7 +303,11 @@ function OngoingParchmentCard({
 
 function IdleParchmentCard({ idle }: { idle: PartyIdleUpdate }) {
   return (
-    <div className="parchment-sheet relative overflow-hidden rounded-lg border border-[#C6B193] p-4 shadow-md">
+    <div className="report-parchment-front relative overflow-hidden p-4 sm:p-5">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-1.5 rounded-[2px] border border-[#8f6f47]/30"
+      />
       <div className="relative z-10">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
@@ -303,7 +315,7 @@ function IdleParchmentCard({ idle }: { idle: PartyIdleUpdate }) {
               {idle.partyName}
             </h3>
             {idle.leveledUp && idle.partyLevelAfter && (
-              <span className="inline-flex items-center rounded border border-amber-700/50 bg-amber-900/15 px-1.5 py-0.5 text-[11px] font-bold text-amber-900">
+              <span className="inline-flex items-center rounded border border-[#9a7648]/50 bg-[#d8c196]/45 px-1.5 py-0.5 text-[11px] font-bold text-[#6e4512]">
                 成長！ Lv.{idle.partyLevelAfter}昇格!
               </span>
             )}
@@ -314,7 +326,7 @@ function IdleParchmentCard({ idle }: { idle: PartyIdleUpdate }) {
           </div>
         </div>
 
-        <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 rounded-md border border-[#CBB89C] bg-[#EDE2CE]/80 p-3 font-mono-tabular text-xs text-[#33271D]">
+        <div className="report-parchment-inner-box mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 rounded-[3px] p-3 font-mono-tabular text-xs text-[#2f2218]">
           <span>
             疲労 {idle.fatigueBefore}% →{' '}
             <strong className="text-emerald-800">{idle.fatigueAfter}%</strong>
@@ -378,6 +390,8 @@ export function ResolutionParchmentStack({
 
   const top = ordered[0];
   const rest = ordered.slice(1);
+  const backSheets = [...rest].reverse();
+  const visualLayers = Math.min(backSheets.length, 3);
 
   const bringToFront = (key: string) => {
     setHasSwitched(true);
@@ -388,48 +402,72 @@ export function ResolutionParchmentStack({
   };
 
   return (
-    <div className="relative">
-      {rest.length > 0 && (
-        <div className="relative z-0 flex flex-col">
-          {[...rest].reverse().map((item, revIdx) => {
-            const meta = getTabMeta(item);
-            const TabIcon = meta.icon;
-            const isTopmost = revIdx === 0;
-            const partyName =
-              item.kind === 'resolution'
-                ? item.res.partyName
-                : item.kind === 'ongoing'
-                  ? item.mission.partyName
-                  : item.idle.partyName;
-            const subText =
-              item.kind === 'resolution'
-                ? `（${item.res.memberCount}名）`
-                : item.kind === 'ongoing'
-                  ? `（全${item.mission.totalDays}週行程）`
-                  : item.idle.leveledUp && item.idle.partyLevelAfter
-                    ? `Lv.${item.idle.partyLevelAfter}昇格!`
-                    : '';
-            return (
-              <button
-                key={item.key}
-                type="button"
-                onClick={() => bringToFront(item.key)}
-                aria-label={getTabAriaLabel(item)}
-                className={`parchment-sheet-muted relative flex min-h-[40px] w-full items-center justify-between gap-2 border border-b-0 border-[#C6B193] px-3 py-1.5 text-left text-xs shadow-sm transition-[filter] hover:brightness-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-700/70 ${
-                  isTopmost ? 'rounded-t-lg' : ''
-                }`}
-                style={{ zIndex: rest.length - revIdx }}
+    <div className="report-parchment-stack relative px-1 py-1.5">
+      <div className="relative">
+        {backSheets.map((item, idx) => {
+          const meta = getTabMeta(item);
+          const TabIcon = meta.icon;
+          const depthFromFront = backSheets.length - idx;
+          const shift = Math.max(0, visualLayers - depthFromFront);
+          const bottomInset = Math.min(depthFromFront, 3) * 6;
+          const rotationDeg =
+            depthFromFront === 1 ? 0.55 : depthFromFront === 2 ? -0.75 : 0.7;
+          const sheetToneClass =
+            depthFromFront === 1
+              ? 'report-parchment-mid'
+              : 'report-parchment-back';
+
+          const partyName =
+            item.kind === 'resolution'
+              ? item.res.partyName
+              : item.kind === 'ongoing'
+                ? item.mission.partyName
+                : item.idle.partyName;
+          const subText =
+            item.kind === 'resolution'
+              ? `（${item.res.memberCount}名）`
+              : item.kind === 'ongoing'
+                ? `（全${item.mission.totalDays}週行程）`
+                : item.idle.leveledUp && item.idle.partyLevelAfter
+                  ? `Lv.${item.idle.partyLevelAfter}昇格!`
+                  : '';
+
+          return (
+            <button
+              key={item.key}
+              type="button"
+              onClick={() => bringToFront(item.key)}
+              aria-label={getTabAriaLabel(item)}
+              className={`report-parchment-back-sheet ${sheetToneClass} absolute flex flex-col items-stretch justify-start overflow-hidden p-0 text-left text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-600/80`}
+              style={
+                {
+                  width: `calc(100% - ${visualLayers} * var(--stack-step-x))`,
+                  left: `calc(${shift} * var(--stack-step-x))`,
+                  top: `calc(${shift} * var(--stack-band-h))`,
+                  bottom: `${bottomInset}px`,
+                  zIndex: 1 + idx,
+                  '--sheet-rot': `${rotationDeg}deg`,
+                } as CSSProperties
+              }
+            >
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-1.5 rounded-[2px] border border-[#7c5f3a]/28"
+              />
+              <span
+                className="relative z-10 flex w-full shrink-0 items-center justify-between gap-2 px-3"
+                style={{ height: 'var(--stack-band-h)' }}
               >
                 <span className="inline-flex min-w-0 items-center gap-1.5">
-                  <span className="truncate font-semibold text-[#3B2C20]">
+                  <span className="truncate font-semibold text-[#312317]">
                     {partyName}
                   </span>
                   {subText && (
                     <span
-                      className={`shrink-0 text-[11px] ${
+                      className={`hidden shrink-0 text-[11px] sm:inline ${
                         item.kind === 'idle'
-                          ? 'font-mono-tabular font-bold text-amber-800'
-                          : 'text-[#6B5847]'
+                          ? 'font-mono-tabular font-bold text-amber-900'
+                          : 'text-[#5b4735]'
                       }`}
                     >
                       {subText}
@@ -437,30 +475,43 @@ export function ResolutionParchmentStack({
                   )}
                 </span>
                 <span
-                  className={`inline-flex shrink-0 items-center gap-1 font-bold ${meta.colorClass}`}
+                  className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap font-bold ${meta.colorClass}`}
                 >
                   <TabIcon size={13} aria-hidden="true" />
                   <span>{meta.text}</span>
                 </span>
-              </button>
-            );
-          })}
-        </div>
-      )}
+              </span>
+            </button>
+          );
+        })}
 
-      <motion.div
-        key={top.key}
-        className={`relative z-10 ${rest.length > 0 ? '-mt-1' : ''}`}
-        initial={
-          reduceMotion || !hasSwitched
-            ? false
-            : { opacity: 0, y: -10, scale: 0.985 }
-        }
-        animate={{ opacity: 1, y: 0, scale: 1 }}
-        transition={{ duration: reduceMotion ? 0 : 0.2, ease: 'easeOut' }}
-      >
-        {renderCard(top)}
-      </motion.div>
+        <div
+          className="pointer-events-none relative z-20"
+          style={
+            visualLayers > 0
+              ? {
+                  marginLeft: `calc(${visualLayers} * var(--stack-step-x))`,
+                  paddingTop: `calc(${visualLayers} * var(--stack-band-h))`,
+                }
+              : undefined
+          }
+        >
+          <motion.div
+            key={top.key}
+            className="pointer-events-auto"
+            initial={
+              reduceMotion || !hasSwitched
+                ? false
+                : { opacity: 0, y: -12, scale: 0.985 }
+            }
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            transition={{ duration: reduceMotion ? 0 : 0.2, ease: 'easeOut' }}
+          >
+            {renderCard(top)}
+          </motion.div>
+        </div>
+      </div>
     </div>
   );
 }
+

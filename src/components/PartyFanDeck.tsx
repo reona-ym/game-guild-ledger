@@ -282,7 +282,11 @@ export function PartyFanDeck({
                             : 'text-orange-300'
                       }
                       aria-label={
-                        (party.satisfaction ?? 70) < 40 ? '満足度低下・離脱注意' : '高疲労注意'
+                        (party.satisfaction ?? 70) < 40
+                          ? party.level <= 1
+                            ? '満足度低下'
+                            : '満足度低下・離脱注意'
+                          : '高疲労注意'
                       }
                     />
                   ) : null}

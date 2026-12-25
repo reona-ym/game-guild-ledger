@@ -775,6 +775,20 @@ export function RoundSummaryModal({
             </div>
           )}
 
+          {(report.heroRecruitNotices?.length ?? 0) > 0 && (
+            <div className="rounded-lg border border-amber-500/45 bg-amber-950/30 p-4 space-y-1.5">
+              <div className="flex items-center gap-2 text-xs font-semibold text-amber-200">
+                <Sparkles size={14} aria-hidden="true" />
+                <span>新たな勇者候補の動き</span>
+              </div>
+              {report.heroRecruitNotices!.map((line, idx) => (
+                <p key={idx} className="text-xs leading-relaxed text-[#F5E9D6]">
+                  {line}
+                </p>
+              ))}
+            </div>
+          )}
+
           {/* Reputation departures */}
           {report.reputationDepartures.length > 0 && (
             <div className="rounded-lg border border-rose-700/50 bg-rose-950/25 p-4 space-y-2">

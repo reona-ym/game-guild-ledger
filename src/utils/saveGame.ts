@@ -20,6 +20,7 @@ import {
   FactionDominanceState,
   FactionStanding,
   GuildFacilities,
+  HeroRecruitState,
   NpcActorState,
   NpcId,
   PlayerHandCard,
@@ -80,6 +81,7 @@ export interface SavedGameData {
   completedScenarioKeys?: string[];
   mainStoryVersion?: number;
   factionDominance?: FactionDominanceState;
+  heroRecruitState?: HeroRecruitState;
   highestTownLevel?: number;
   tutorialDismissed?: boolean;
   sectorInvestCounts?: TownDevelopment;
@@ -661,6 +663,42 @@ export function loadSavedGame(): SavedGameData | null {
               ? Math.max(1, Math.floor(raw.startedWeek))
               : null,
           pendingCheck: Boolean(raw && raw.pendingCheck),
+        };
+      })(),
+      heroRecruitState: (() => {
+        const raw = parsed.heroRecruitState;
+        if (!raw || typeof raw !== 'object') return undefined;
+        const phase =
+          raw.phase === 'quest' || raw.phase === 'available'
+            ? raw.phase
+            : 'idle';
+        const questStage =
+          raw.questStage === 1 || raw.questStage === 2 || raw.questStage === 3
+            ? raw.questStage
+            : 0;
+        const safeNum = (v: unknown): number | null =>
+          typeof v === 'number' && Number.isFinite(v) && v >= 1
+            ? Math.floor(v)
+            : null;
+        return {
+          phase,
+          questStage,
+          availableFromDay: safeNum(raw.availableFromDay),
+          availableUntilDay: safeNum(raw.availableUntilDay),
+          nextEligibleWeek: safeNum(raw.nextEligibleWeek),
+          candidate:
+            raw.candidate &&
+            typeof raw.candidate === 'object' &&
+            raw.candidate.party &&
+            typeof raw.candidate.party === 'object'
+              ? {
+                  ...raw.candidate,
+                  hireCost: 0,
+                }
+              : null,
+          ...(typeof raw.lastHeroName === 'string' && raw.lastHeroName.trim()
+            ? { lastHeroName: raw.lastHeroName }
+            : {}),
         };
       })(),
       highestTownLevel: parsedHighestTownLevel,

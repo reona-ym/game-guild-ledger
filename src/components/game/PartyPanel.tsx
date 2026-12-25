@@ -40,6 +40,7 @@ interface PartyPanelProps {
   townLevel: number;
   gold: number;
   freeTickets: number;
+  heroCandidateRemainingWeeks?: number;
   chronicle?: ChronicleEntry[];
   healCost: number;
   bossAssaultCommitted?: boolean;
@@ -63,6 +64,7 @@ export function PartyPanel({
   townLevel,
   gold,
   freeTickets,
+  heroCandidateRemainingWeeks = 0,
   chronicle,
   healCost,
   bossAssaultCommitted = false,
@@ -247,7 +249,9 @@ export function PartyPanel({
                     ? '帰還まで猶予'
                     : (party.debtGraceWeeks ?? 0) > 0
                       ? `猶予${party.debtGraceWeeks}週`
-                      : '次週解散危機'}
+                      : party.level <= 1
+                        ? '返済待ち'
+                        : '次週解散危機'}
                 </span>
               ) : party.innCoveredThisWeek ? (
                 <span className="font-semibold text-emerald-300">
@@ -343,19 +347,33 @@ export function PartyPanel({
         variant="secondary"
         onClick={onOpenScout}
         className={
-          freeTickets > 0
-            ? '!border-emerald-600/60 !bg-emerald-950/30 !text-emerald-200 hover:!bg-emerald-900/40'
-            : ''
+          heroCandidateRemainingWeeks > 0
+            ? '!border-amber-500/65 !bg-amber-950/35 !text-amber-100 hover:!bg-amber-900/45'
+            : freeTickets > 0
+              ? '!border-emerald-600/60 !bg-emerald-950/30 !text-emerald-200 hover:!bg-emerald-900/40'
+              : ''
         }
       >
-        {freeTickets > 0 ? (
+        {freeTickets > 0 && heroCandidateRemainingWeeks === 0 ? (
           <Ticket size={14} className="text-emerald-300" aria-hidden="true" />
         ) : (
-          <UserPlus size={14} aria-hidden="true" />
+          <UserPlus
+            size={14}
+            className={heroCandidateRemainingWeeks > 0 ? 'text-amber-300' : ''}
+            aria-hidden="true"
+          />
         )}
-        <span>新たな部隊を招集（4択）</span>
+        <span>
+          {heroCandidateRemainingWeeks > 0
+            ? '新たな部隊を招集（勇者候補あり）'
+            : '新たな部隊を招集（4択）'}
+        </span>
         <span className="ml-auto font-mono-tabular text-[10px]">
-          {freeTickets > 0 ? `無料 ${freeTickets}回` : `評判 ${reputation}`}
+          {heroCandidateRemainingWeeks > 0
+            ? `残${heroCandidateRemainingWeeks}週`
+            : freeTickets > 0
+              ? `無料 ${freeTickets}回`
+              : `評判 ${reputation}`}
         </span>
       </GameButton>
 

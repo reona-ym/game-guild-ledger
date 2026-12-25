@@ -1139,7 +1139,7 @@ export function getPartyConditionModifiers(party: AdventurerParty): {
     satisfaction,
     satisfactionLabel: satMeta.label,
     satisfactionTone: satMeta.tone,
-    departureChancePct: satMeta.departureChancePct,
+    departureChancePct: party.level <= 1 ? 0 : satMeta.departureChancePct,
     dissatisfactionMitigationPct,
     bondRank,
     fatigueStatusLabel,

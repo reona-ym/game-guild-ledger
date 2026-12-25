@@ -12,6 +12,9 @@ interface ScoutModalProps {
   reputation: number;
   gold: number;
   freeTickets: number;
+  heroCandidate?: ScoutCandidate | null;
+  heroCandidateRemainingWeeks?: number;
+  onSelectHeroCandidate?: () => void;
   partyCount: number;
   partyCap: number;
   rerollCost: number;
@@ -26,6 +29,9 @@ export function ScoutModal({
   reputation,
   gold,
   freeTickets,
+  heroCandidate = null,
+  heroCandidateRemainingWeeks = 0,
+  onSelectHeroCandidate,
   partyCount,
   partyCap,
   rerollCost,
@@ -99,12 +105,84 @@ export function ScoutModal({
             </div>
           )}
 
+          {heroCandidate && onSelectHeroCandidate && (
+            <section
+              aria-label="特別招集：新たな勇者候補"
+              className="rounded-lg border border-amber-500/55 bg-[#23190f] p-4 shadow-[0_6px_18px_rgba(0,0,0,0.4)]"
+            >
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-amber-500/25 pb-2">
+                <p className="font-display text-sm font-bold text-amber-200">
+                  特別招集 · 新たな勇者候補
+                </p>
+                <span className="font-mono-tabular text-[11px] font-semibold text-amber-300">
+                  滞在 残り{heroCandidateRemainingWeeks}週 · 入れ替え対象外
+                </span>
+              </div>
+
+              <div className="flex flex-col gap-3">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <PartyEmblem element={heroCandidate.party.element} size={42} />
+                    <div className="min-w-0">
+                      <p className="text-[11px] text-amber-200/80">
+                        {heroCandidate.party.originTag} · {heroCandidate.party.classTitle}
+                      </p>
+                      <h3 className="truncate font-display text-base font-bold text-[#FAF2E6]">
+                        {heroCandidate.party.name}
+                      </h3>
+                    </div>
+                  </div>
+                  <span className="shrink-0 font-mono-tabular text-sm font-bold text-amber-300">
+                    Lv.{heroCandidate.party.level}
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#E5D7C6]">
+                  <ElementSymbol element={heroCandidate.party.element} size={13} />
+                  <span>·</span>
+                  <span className="inline-flex items-center gap-1 font-mono-tabular">
+                    <Users size={12} aria-hidden="true" />
+                    <span>{heroCandidate.party.memberCount}名</span>
+                  </span>
+                  <span>·</span>
+                  <span className="font-mono-tabular">
+                    初期装備戦力計 {getPartyEquipmentBonus(heroCandidate.party).totalGearPower}
+                  </span>
+                  <span>·</span>
+                  <span className="text-amber-200/90">最大Lv.8</span>
+                </div>
+
+                <p className="text-xs leading-relaxed text-[#D0C0AC]">
+                  {heroCandidate.party.backstory}
+                </p>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-amber-500/20 pt-3">
+                  <span className="font-mono-tabular text-xs font-semibold text-emerald-300">
+                    契約金: 0 G（無料 · 招待枠消費なし）
+                  </span>
+                  <button
+                    type="button"
+                    disabled={isRosterFull}
+                    onClick={onSelectHeroCandidate}
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-amber-600 px-4 text-xs font-semibold text-white transition-colors hover:bg-amber-500 disabled:cursor-not-allowed disabled:bg-[#352A21] disabled:text-[#8E7D6A] sm:h-9 sm:min-h-0 whitespace-nowrap shrink-0"
+                  >
+                    <UserPlus size={13} aria-hidden="true" />
+                    <span>
+                      {isRosterFull ? '在籍上限のため契約不可' : '勇者候補を迎える（0G）'}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            </section>
+          )}
+
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             {candidates.map((cand) => {
               const p = cand.party;
-              const effectiveCost = freeTickets > 0 ? 0 : cand.hireCost;
+              const useFreeTicket = freeTickets > 0 && cand.hireCost > 0;
+              const effectiveCost = useFreeTicket ? 0 : cand.hireCost;
               const canAfford = gold >= effectiveCost;
-              const repInsufficient = reputation < p.requiredReputation;
+              const repInsufficient = p.level > 1 && reputation < p.requiredReputation;
               const canHire = !isRosterFull && canAfford;
 
               return (
@@ -182,9 +260,13 @@ export function ScoutModal({
 
                   <div className="mt-4 flex items-center justify-between gap-2 border-t border-[#2E241C] pt-3">
                     <div className="font-mono-tabular text-xs">
-                      {freeTickets > 0 ? (
+                      {useFreeTicket ? (
                         <span className="font-semibold text-emerald-300">
                           無料招待枠適用（通常 {cand.hireCost}G → 0G）
+                        </span>
+                      ) : cand.hireCost === 0 ? (
+                        <span className="font-semibold text-emerald-300">
+                          契約金: 0 G（無料）
                         </span>
                       ) : (
                         <span
@@ -205,7 +287,7 @@ export function ScoutModal({
                     >
                       <UserPlus size={13} aria-hidden="true" />
                       <span>
-                        {freeTickets > 0
+                        {useFreeTicket
                           ? '無料枠で招集'
                           : `契約する（${cand.hireCost}G）`}
                       </span>

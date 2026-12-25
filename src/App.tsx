@@ -76,6 +76,12 @@ import {
   getDominanceCandidate,
 } from './data/dominanceData';
 import {
+  HERO_RECRUIT_COOLDOWN_WEEKS,
+  advanceHeroRecruitState,
+  createInitialHeroRecruitState,
+  getHeroCandidateRemainingWeeks,
+} from './data/heroRecruitData';
+import {
   buildGuildSupplyItem,
   buildMerchantCustomOrderItem,
   buildSanctuaryCustomOrderItem,
@@ -137,6 +143,7 @@ import {
   FactionStanding,
   GameState,
   GuildFacilities,
+  HeroRecruitState,
   NpcActionCard,
   NpcActorState,
   PlayerHandCard,
@@ -306,6 +313,9 @@ export default function App() {
   );
   const [factionDominance, setFactionDominance] =
     useState<FactionDominanceState>(INITIAL_FACTION_DOMINANCE);
+  const [heroRecruitState, setHeroRecruitState] = useState<HeroRecruitState>(
+    () => createInitialHeroRecruitState()
+  );
   const [playerHand, setPlayerHand] = useState<PlayerHandCard[]>([]);
   const [turnPhase, setTurnPhase] = useState<TurnPhase>('player_turn');
   const [remainingBattleActions, setRemainingBattleActions] = useState<number>(
@@ -437,6 +447,7 @@ export default function App() {
       completedScenarioKeys,
       mainStoryVersion: 2,
       factionDominance,
+      heroRecruitState,
       highestTownLevel,
       tutorialDismissed,
       victoryAcknowledged,
@@ -483,6 +494,7 @@ export default function App() {
     activeScenarioTrack,
     completedScenarioKeys,
     factionDominance,
+    heroRecruitState,
     highestTownLevel,
     dailyQuestSwapCount,
     questCooldowns,
@@ -831,6 +843,7 @@ export default function App() {
     setDispatchTransition(null);
     setNpcActors(npcResult.nextNpcs);
     setFactionDominance(INITIAL_FACTION_DOMINANCE);
+    setHeroRecruitState(createInitialHeroRecruitState());
     setPlayerHand(freshCards);
     setRemainingBattleActions(MAX_BATTLE_ACTIONS_PER_TURN);
     setNpcRevealQueue(npcResult.actions);
@@ -1040,6 +1053,7 @@ export default function App() {
     setFreeSwapBonus(data.freeSwapBonus ?? 0);
     setNpcActors(data.npcActors ?? createInitialNpcStates());
     setFactionDominance(restoredDominance);
+    setHeroRecruitState(data.heroRecruitState ?? createInitialHeroRecruitState());
     setPlayerHand((data.playerHand ?? refillPlayerHand([])).slice(0, MAX_DRAWN_HAND_SIZE));
     setRemainingBattleActions(
       typeof data.remainingBattleActions === 'number'
@@ -1382,13 +1396,13 @@ export default function App() {
 
   function hireScoutCandidate(candidate: ScoutCandidate) {
     if (parties.length >= currentStage.partyCap) return;
-    const useTicket = freeRecruitTickets > 0;
+    const useTicket = freeRecruitTickets > 0 && candidate.hireCost > 0;
     const cost = useTicket ? 0 : candidate.hireCost;
     if (gold < cost) return;
 
     if (useTicket) {
       setFreeRecruitTickets((t) => Math.max(0, t - 1));
-    } else {
+    } else if (cost > 0) {
       setGold((g) => g - cost);
     }
 
@@ -1400,7 +1414,39 @@ export default function App() {
         day,
         message: useTicket
           ? `無料招待枠を使用し、「${candidate.party.name}（Lv.${candidate.party.level} · ${candidate.party.memberCount}名）」をギルドへ招き入れた。`
-          : `契約金 ${cost}G を投じ、「${candidate.party.name}（Lv.${candidate.party.level} · ${candidate.party.memberCount}名）」と契約した。`,
+          : cost === 0
+            ? `契約金 0G で、「${candidate.party.name}（Lv.${candidate.party.level} · ${candidate.party.memberCount}名）」と契約した。`
+            : `契約金 ${cost}G を投じ、「${candidate.party.name}（Lv.${candidate.party.level} · ${candidate.party.memberCount}名）」と契約した。`,
+        kind: 'growth',
+      },
+      ...prev,
+    ]);
+    sound.playLevelUp();
+  }
+
+  function hireHeroRecruitCandidate() {
+    if (
+      heroRecruitState.phase !== 'available' ||
+      !heroRecruitState.candidate ||
+      parties.length >= currentStage.partyCap
+    ) {
+      return;
+    }
+    const candidate = heroRecruitState.candidate;
+    const heroParty: AdventurerParty = {
+      ...candidate.party,
+      hiredDay: day,
+    };
+    setParties((prev) => [...prev, heroParty]);
+    setHeroRecruitState({
+      ...createInitialHeroRecruitState(),
+      lastHeroName: heroParty.name,
+    });
+    setIsScoutOpen(false);
+    setChronicle((prev) => [
+      {
+        day,
+        message: `【特別招集】新たな勇者候補「${heroParty.name}（Lv.1 · ${heroParty.memberCount}名）」を迎え入れた（契約金 0G）。`,
         kind: 'growth',
       },
       ...prev,
@@ -1492,6 +1538,16 @@ export default function App() {
     }
 
     setParties((prev) => prev.filter((p) => p.id !== partyId));
+    if (
+      target.isHeroParty &&
+      !parties.some((p) => p.id !== partyId && p.isHeroParty)
+    ) {
+      setHeroRecruitState((prev) => ({
+        ...createInitialHeroRecruitState(),
+        nextEligibleWeek: day + HERO_RECRUIT_COOLDOWN_WEEKS,
+        lastHeroName: target.name || prev.lastHeroName,
+      }));
+    }
     setDetailPartyId(null);
     sound.playSkip();
   }
@@ -2832,6 +2888,32 @@ export default function App() {
         nextDominance = { ...nextDominance, pendingCheck: false };
       }
     }
+    const heroRecruitAdvance = advanceHeroRecruitState({
+      current: heroRecruitState,
+      nextDay: nextDayNumber,
+      reputation,
+      hasHeroInRoster: parties.some((p) => p.isHeroParty),
+      heroLostWeek: dayReport?.heroLostThisWeek ? day : null,
+      completedStage: dayReport?.completedHeroRecruitStage ?? null,
+      existingParties: parties,
+      activeQuests: [
+        ...nextDeskQuests,
+        ...parties.flatMap((p) => p.activeMission?.quests ?? []),
+      ],
+    });
+    if (heroRecruitAdvance.spawnedQuest) {
+      const heroQuest = heroRecruitAdvance.spawnedQuest;
+      if (!nextDeskQuests.some((q) => q.heroRecruitStage === heroQuest.heroRecruitStage)) {
+        nextDeskQuests = [heroQuest, ...nextDeskQuests];
+      }
+    }
+    const heroRecruitLogs: ChronicleEntry[] = heroRecruitAdvance.notices.map(
+      (msg) => ({
+        day: nextDayNumber,
+        message: msg,
+        kind: msg.includes('旅立ちました') ? 'info' : 'growth',
+      })
+    );
     const { nextHand: refilledHand, drawnCard } =
       drawOneCardForBattle(playerHand);
     setDay(nextDayNumber);
@@ -2840,6 +2922,7 @@ export default function App() {
     setParties(npcResult.nextParties);
     setNpcActors(npcResult.nextNpcs);
     setFactionDominance(nextDominance);
+    setHeroRecruitState(heroRecruitAdvance.nextState);
     setPlayerHand(refilledHand);
     setRemainingBattleActions(MAX_BATTLE_ACTIONS_PER_TURN);
     setDrawnCardNotice({
@@ -2856,9 +2939,11 @@ export default function App() {
     if (
       npcResult.actions.length > 0 ||
       npcResult.threatEvents.length > 0 ||
-      dominanceLogs.length > 0
+      dominanceLogs.length > 0 ||
+      heroRecruitLogs.length > 0
     ) {
       setChronicle((prev) => [
+        ...heroRecruitLogs,
         ...dominanceLogs,
         ...npcResult.threatEvents.map((ev) => ({
           day: nextDayNumber,
@@ -3641,6 +3726,10 @@ export default function App() {
                     townLevel={townLevel}
                     gold={gold}
                     freeTickets={freeRecruitTickets}
+                    heroCandidateRemainingWeeks={getHeroCandidateRemainingWeeks(
+                      heroRecruitState,
+                      day
+                    )}
                     healCost={healInjuryCost}
                     bossAssaultCommitted={bossAssaultCommitted}
                     onOpenDetail={(partyId) => setDetailPartyId(partyId)}
@@ -3824,6 +3913,10 @@ export default function App() {
                   townLevel={townLevel}
                   gold={gold}
                   freeTickets={freeRecruitTickets}
+                  heroCandidateRemainingWeeks={getHeroCandidateRemainingWeeks(
+                    heroRecruitState,
+                    day
+                  )}
                   healCost={healInjuryCost}
                   bossAssaultCommitted={bossAssaultCommitted}
                   onOpenDetail={(partyId) => setDetailPartyId(partyId)}
@@ -3957,6 +4050,10 @@ export default function App() {
                     townLevel={townLevel}
                     gold={gold}
                     freeTickets={freeRecruitTickets}
+                    heroCandidateRemainingWeeks={getHeroCandidateRemainingWeeks(
+                      heroRecruitState,
+                      day
+                    )}
                     healCost={healInjuryCost}
                     bossAssaultCommitted={bossAssaultCommitted}
                     onOpenDetail={(partyId) => {
@@ -4335,6 +4432,16 @@ export default function App() {
         reputation={reputation}
         gold={gold}
         freeTickets={freeRecruitTickets}
+        heroCandidate={
+          heroRecruitState.phase === 'available'
+            ? heroRecruitState.candidate
+            : null
+        }
+        heroCandidateRemainingWeeks={getHeroCandidateRemainingWeeks(
+          heroRecruitState,
+          day
+        )}
+        onSelectHeroCandidate={hireHeroRecruitCandidate}
         partyCount={parties.length}
         partyCap={currentStage.partyCap}
         rerollCost={effectiveRerollScoutCost}
