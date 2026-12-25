@@ -6,9 +6,6 @@ import {
   TOWN_STAGES,
 } from '../src/data/guildData';
 import {
-  ROUTE_ORDER,
-} from '../src/data/scenarioData';
-import {
   addProsperityToDevelopment,
   autoAssignQuests,
   evaluateBossAssault,
@@ -80,8 +77,6 @@ const SECTORS: DevelopmentSector[] = [
   'water',
   'wind',
   'earth',
-  'light',
-  'dark',
 ];
 
 function combinations<T>(items: T[], size: number): T[][] {
@@ -892,20 +887,25 @@ console.log(
   `${auto80Lv2.median <= 4 ? 'PASS' : 'FAIL'} Auto80 reaches Lv.2 easily (${auto80Lv2.median.toFixed(1)}d) while Lv.3+ needs manual (${(auto80FailRate * 100).toFixed(1)}% uncleared/lost on auto-only)`
 );
 
-console.log('\n=== 6-Route Forced Branch Verification (20 runs per route) ===');
+console.log('\n=== 4-Sector Forced Focus Verification (20 runs per sector) ===');
 const routeRuns = Math.max(10, Math.min(20, runs));
-for (const route of ROUTE_ORDER) {
+for (const sector of SECTORS) {
   const perRoute: RunResult[] = [];
   for (let i = 0; i < routeRuns; i += 1) {
-    perRoute.push(simulateSeededRun('synth65', 300000 + i * 7 + ROUTE_ORDER.indexOf(route), route));
+    perRoute.push(
+      simulateSeededRun(
+        'synth65',
+        300000 + i * 7 + SECTORS.indexOf(sector),
+        sector
+      )
+    );
   }
-  const lockedExpected = perRoute.filter((r) => r.scenarioRoute === route).length;
   const clearedList = perRoute
     .map((r) => r.campaignClearDay)
     .filter((v): v is number => v !== null);
   const clearMedian =
     clearedList.length > 0 ? summarize(clearedList).median.toFixed(1) : 'N/A';
   console.log(
-    `Route [${route}]: matchedLock ${lockedExpected}/${routeRuns}, cleared ${clearedList.length}/${routeRuns} (median ${clearMedian}d)`
+    `Sector [${sector}]: cleared ${clearedList.length}/${routeRuns} (median ${clearMedian}d)`
   );
 }

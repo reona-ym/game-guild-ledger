@@ -68,8 +68,8 @@ interface DeskViewProps {
   onToggleBossAssault: () => void;
   onLaunchBossAssaultNow: () => void;
   onSwitchScenarioTrack?: (track: ScenarioTrack) => void;
-  clearedRoutes?: Partial<Record<ScenarioRoute, unknown>>;
-  onStartNextScenarioRoute?: (route: ScenarioRoute) => void;
+  completedScenarioKeys?: string[];
+  dominantNpcId?: import('../../types/game').NpcId | null;
   tutorialTip: { title: string; body: string } | null;
   onDismissTutorial: () => void;
   sortedQuests: Quest[];
@@ -116,8 +116,8 @@ export function DeskView({
   onToggleBossAssault,
   onLaunchBossAssaultNow,
   onSwitchScenarioTrack,
-  clearedRoutes,
-  onStartNextScenarioRoute,
+  completedScenarioKeys = [],
+  dominantNpcId = null,
   tutorialTip,
   onDismissTutorial,
   sortedQuests,
@@ -240,8 +240,8 @@ export function DeskView({
         onToggleBossAssault={onToggleBossAssault}
         onLaunchBossAssaultNow={onLaunchBossAssaultNow}
         onSwitchScenarioTrack={onSwitchScenarioTrack}
-        clearedRoutes={clearedRoutes}
-        onStartNextScenarioRoute={onStartNextScenarioRoute}
+        completedScenarioKeys={completedScenarioKeys}
+        dominantNpcId={dominantNpcId}
       />
 
       {/* Promoted Party Growth Quick-Bar: Training · Equipment · Vestments · Facilities */}

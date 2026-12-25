@@ -15,7 +15,7 @@ import {
   QuestInterventionKind,
   QuestSupportKind,
 } from '../types/game';
-import { ALIGNMENT_LABEL, FACTION_META } from './sevenAxesData';
+import { FACTION_META } from './sevenAxesData';
 
 export const MAX_PLAYER_HAND_SIZE = 8;
 export const FIXED_TOOL_CARDS_COUNT = 2;
@@ -103,7 +103,7 @@ const DIFFICULTY_REWARD_MULT_LOCAL: Record<number, number> = {
   5: 3.6,
 };
 
-/** 四大勢力の表示順（正義・善・混沌・悪） */
+/** 四大勢力の表示順 */
 export const NPC_ORDER: NpcId[] = ['commander', 'priest', 'explorers', 'merchant'];
 
 const ALL_ELEMENTS: ElementType[] = [
@@ -127,10 +127,8 @@ const ELEMENT_JP: Record<ElementType, string> = {
 export interface NpcMeta {
   id: NpcId;
   name: string;
-  title: string;
   factionId: FactionId;
   alignment: FactionAlignment;
-  alignmentLabel: string;
   rivalNpcId: NpcId;
   unlockTownLevel: number;
   gaugeName: string;
@@ -143,10 +141,8 @@ export const NPC_META: Record<NpcId, NpcMeta> = {
   commander: {
     id: 'commander',
     name: '領主衛兵隊',
-    title: '正義',
     factionId: 'lords',
     alignment: 'justice',
-    alignmentLabel: ALIGNMENT_LABEL.justice,
     rivalNpcId: 'explorers',
     unlockTownLevel: 2,
     gaugeName: '秩序圧力',
@@ -157,10 +153,8 @@ export const NPC_META: Record<NpcId, NpcMeta> = {
   priest: {
     id: 'priest',
     name: '聖堂魔術院',
-    title: '善',
     factionId: 'sanctuary',
     alignment: 'good',
-    alignmentLabel: ALIGNMENT_LABEL.good,
     rivalNpcId: 'merchant',
     unlockTownLevel: 2,
     gaugeName: '聖堂権威',
@@ -171,10 +165,8 @@ export const NPC_META: Record<NpcId, NpcMeta> = {
   explorers: {
     id: 'explorers',
     name: '冒険者連盟',
-    title: '混沌',
     factionId: 'explorers',
     alignment: 'chaos',
-    alignmentLabel: ALIGNMENT_LABEL.chaos,
     rivalNpcId: 'commander',
     unlockTownLevel: 2,
     gaugeName: '自由旋風',
@@ -185,10 +177,8 @@ export const NPC_META: Record<NpcId, NpcMeta> = {
   merchant: {
     id: 'merchant',
     name: '商業組合',
-    title: '悪',
     factionId: 'merchants',
     alignment: 'evil',
-    alignmentLabel: ALIGNMENT_LABEL.evil,
     rivalNpcId: 'priest',
     unlockTownLevel: 2,
     gaugeName: '市場独占',
@@ -257,7 +247,7 @@ export const PLAYER_CARD_META: Record<PlayerCardKind, PlayerCardMeta> = {
   wildcard_resolve: {
     kind: 'wildcard_resolve',
     name: '万事解決',
-    shortEffect: '90Gで依頼の介入・競合・制約を全解除',
+    shortEffect: '90Gで依頼の介入・制約を全解除',
     goldCost: WILDCARD_GOLD_COST,
     targetType: 'constraint',
     roleLabel: '万能',
@@ -320,7 +310,6 @@ export function createInitialNpcStates(): NpcActorState[] {
     return {
       id,
       name: meta.name,
-      title: meta.title,
       factionId: meta.factionId,
       alignment: meta.alignment,
       unlockTownLevel: meta.unlockTownLevel,
@@ -341,7 +330,8 @@ export function getInitialPartyPurse(level: number): number {
 export function getInnFeeForParty(
   party: AdventurerParty,
   facilities?: GuildFacilities | null,
-  npcActors?: NpcActorState[] | null
+  npcActors?: NpcActorState[] | null,
+  extraThreatMult = 0
 ): number {
   const base = 20 + Math.max(1, party.level) * 10;
   const onsenLv = Math.max(0, facilities?.onsen ?? 0);
@@ -349,7 +339,7 @@ export function getInnFeeForParty(
   const facilityDiscount = Math.min(0.4, onsenLv * 0.1 + infirmaryLv * 0.08);
   const merchantThreat =
     npcActors?.find((n) => n.id === 'merchant')?.threatLevel ?? 0;
-  const threatMult = 1 + merchantThreat * 0.2;
+  const threatMult = 1 + merchantThreat * 0.2 + Math.max(0, extraThreatMult);
   return Math.max(10, Math.round(base * (1 - facilityDiscount) * threatMult));
 }
 
@@ -492,28 +482,22 @@ export function getQuestRallyGoldBonus(quest: Quest): number {
   return Math.max(10, Math.round((quest.rewardGold * RALLY_BONUS_GOLD_PCT) / 100));
 }
 
-function findRivalConflictLabel(
-  entries: QuestInterventionEntry[]
-): string | null {
+function hasRivalConflict(entries: QuestInterventionEntry[]): boolean {
   for (let i = 0; i < entries.length; i += 1) {
     const a = entries[i];
     const rivalFaction = FACTION_META[a.factionId]?.rivalId;
     if (!rivalFaction) continue;
     for (let j = i + 1; j < entries.length; j += 1) {
-      const b = entries[j];
-      if (b.factionId === rivalFaction) {
-        return `${ALIGNMENT_LABEL[a.alignment]} × ${ALIGNMENT_LABEL[b.alignment]}`;
-      }
+      if (entries[j].factionId === rivalFaction) return true;
     }
   }
-  return null;
+  return false;
 }
 
 /** 介入履歴から対抗勢力の競合ボーナス（+25%G / +15%EXP）を整合的に反映・解除する */
 export function reconcileQuestConflictBonus(quest: Quest): Quest {
   const entries = getQuestInterventions(quest);
-  const conflictLabel = findRivalConflictLabel(entries);
-  const hasConflict = Boolean(conflictLabel);
+  const hasConflict = hasRivalConflict(entries);
   const prevGoldDelta = quest.conflictGoldDelta ?? 0;
   const prevExpDelta = quest.conflictExpDelta ?? 0;
 
@@ -531,7 +515,6 @@ export function reconcileQuestConflictBonus(quest: Quest): Quest {
       rewardGold: quest.rewardGold + goldDelta,
       rewardExp: quest.rewardExp + expDelta,
       hasRivalConflict: true,
-      rivalConflictLabel: conflictLabel!,
       conflictGoldDelta: goldDelta,
       conflictExpDelta: expDelta,
     };
@@ -543,7 +526,6 @@ export function reconcileQuestConflictBonus(quest: Quest): Quest {
       rewardGold: Math.max(10, quest.rewardGold - prevGoldDelta),
       rewardExp: Math.max(5, quest.rewardExp - prevExpDelta),
       hasRivalConflict: false,
-      rivalConflictLabel: undefined,
       conflictGoldDelta: 0,
       conflictExpDelta: 0,
     };
@@ -552,7 +534,6 @@ export function reconcileQuestConflictBonus(quest: Quest): Quest {
   return {
     ...quest,
     hasRivalConflict: hasConflict,
-    rivalConflictLabel: conflictLabel ?? undefined,
   };
 }
 
@@ -623,7 +604,7 @@ function applyGaugeGain(
     }
     threatEvent = {
       npcId: npc.id,
-      npcName: `${meta.alignmentLabel}・${meta.name}`,
+      npcName: meta.name,
       threatLevelAfter: nextThreatLv,
       title: meta.threatTitle,
       effectSummary: meta.threatEffect,
@@ -705,7 +686,8 @@ export function executeNpcTurnPhase(
   parties: AdventurerParty[],
   deskQuests: Quest[],
   townLevel: number,
-  day: number
+  day: number,
+  excludedNpcId: NpcId | null = null
 ): NpcTurnResult {
   const nextParties = parties.map((p) => ({ ...p }));
   const nextDeskQuests: Quest[] = deskQuests.map((q) => ({
@@ -722,8 +704,13 @@ export function executeNpcTurnPhase(
   const maxTargetQuests = getMaxIntervenedQuests(townLevel);
   const maxDiff = getMaxUnlockedDifficultyByTownLevel(townLevel);
 
-  const normalQuests = nextDeskQuests.filter((q) => !q.isScenario && !q.isBoss);
-  if (maxFactions <= 0 || normalQuests.length === 0) {
+  const normalQuests = nextDeskQuests.filter(
+    (q) => !q.isScenario && !q.isBoss && !q.isFactionCrisis
+  );
+  const actingPool = excludedNpcId
+    ? npcs.filter((n) => n.id !== excludedNpcId)
+    : npcs;
+  if (maxFactions <= 0 || normalQuests.length === 0 || actingPool.length === 0) {
     const idleNpcs = npcs.map((n) => ({
       ...n,
       lastActionCard: null,
@@ -740,7 +727,7 @@ export function executeNpcTurnPhase(
   }
 
   // Pick intervening factions rotating away from last week's actors (unbiased Fisher-Yates tie-break)
-  const shuffledPool = [...npcs];
+  const shuffledPool = [...actingPool];
   for (let i = shuffledPool.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
     [shuffledPool[i], shuffledPool[j]] = [shuffledPool[j], shuffledPool[i]];
@@ -752,7 +739,7 @@ export function executeNpcTurnPhase(
     shuffledPool.slice(0, Math.min(maxFactions, shuffledPool.length)).map((n) => n.id)
   );
   // Keep deterministic alignment order for cut-in clarity
-  const selectedNpcs = npcs.filter((n) => selectedIds.has(n.id));
+  const selectedNpcs = actingPool.filter((n) => selectedIds.has(n.id));
 
   const partyElements = new Set<ElementType>(nextParties.map((p) => p.element));
   const readyParties = () => nextParties.filter((p) => p.condition === 'ready');
@@ -769,7 +756,7 @@ export function executeNpcTurnPhase(
 
     // Select quest following the cap & 65% rival pile-on clustering rule
     const currentNormalQuests = nextDeskQuests.filter(
-      (q) => !q.isScenario && !q.isBoss
+      (q) => !q.isScenario && !q.isBoss && !q.isFactionCrisis
     );
     const alreadyIntervened = currentNormalQuests.filter((q) =>
       intervenedQuestIds.has(q.id)
@@ -820,7 +807,7 @@ export function executeNpcTurnPhase(
     if (!q.designatedPartyId && targetParty) eligibleKinds.push('designate');
     if (!hasActivePenaltyContract(q)) {
       eligibleKinds.push('penalty_contract');
-      // Evil/Justice factions lean slightly more toward strict penalty contracts
+      // Merchant commander factions lean slightly more toward strict penalty contracts
       if (npc.id === 'merchant' || npc.id === 'commander') {
         eligibleKinds.push('penalty_contract');
       }
@@ -831,7 +818,6 @@ export function executeNpcTurnPhase(
     const kindPool = freshKinds.length > 0 ? freshKinds : eligibleKinds;
     const chosen = kindPool[Math.floor(Math.random() * kindPool.length)];
 
-    const hadConflictBefore = Boolean(q.hasRivalConflict);
     let action: NpcActionCard | null = null;
     let entryLabel = '';
 
@@ -848,7 +834,7 @@ export function executeNpcTurnPhase(
       action = {
         id: `npc-d${day}-${npc.id}-attr-${Math.random().toString(36).slice(2, 6)}`,
         npcId: npc.id,
-        npcName: `${meta.alignmentLabel}・${meta.name}`,
+        npcName: meta.name,
         factionId: meta.factionId,
         alignment: meta.alignment,
         kind: 'attribute_shift',
@@ -867,7 +853,7 @@ export function executeNpcTurnPhase(
       action = {
         id: `npc-d${day}-${npc.id}-diff-${Math.random().toString(36).slice(2, 6)}`,
         npcId: npc.id,
-        npcName: `${meta.alignmentLabel}・${meta.name}`,
+        npcName: meta.name,
         factionId: meta.factionId,
         alignment: meta.alignment,
         kind: 'difficulty_up',
@@ -892,7 +878,7 @@ export function executeNpcTurnPhase(
       action = {
         id: `npc-d${day}-${npc.id}-trb-${Math.random().toString(36).slice(2, 6)}`,
         npcId: npc.id,
-        npcName: `${meta.alignmentLabel}・${meta.name}`,
+        npcName: meta.name,
         factionId: meta.factionId,
         alignment: meta.alignment,
         kind: 'troubleify',
@@ -915,7 +901,7 @@ export function executeNpcTurnPhase(
       action = {
         id: `npc-d${day}-${npc.id}-des-${Math.random().toString(36).slice(2, 6)}`,
         npcId: npc.id,
-        npcName: `${meta.alignmentLabel}・${meta.name}`,
+        npcName: meta.name,
         factionId: meta.factionId,
         alignment: meta.alignment,
         kind: 'designate',
@@ -949,7 +935,7 @@ export function executeNpcTurnPhase(
       action = {
         id: `npc-d${day}-${npc.id}-pen-${Math.random().toString(36).slice(2, 6)}`,
         npcId: npc.id,
-        npcName: `${meta.alignmentLabel}・${meta.name}`,
+        npcName: meta.name,
         factionId: meta.factionId,
         alignment: meta.alignment,
         kind: 'penalty_contract',
@@ -971,7 +957,6 @@ export function executeNpcTurnPhase(
         npcId: npc.id,
         factionId: meta.factionId,
         alignment: meta.alignment,
-        actorName: `${meta.alignmentLabel}・${meta.name}`,
         kind: chosen,
         label: entryLabel,
       };
@@ -983,12 +968,6 @@ export function executeNpcTurnPhase(
       const reconciled = reconcileQuestConflictBonus(q);
       nextDeskQuests[qIdx] = reconciled;
       intervenedQuestIds.add(reconciled.id);
-
-      if (!hadConflictBefore && reconciled.hasRivalConflict) {
-        action.triggeredConflict = true;
-        action.conflictLabel = reconciled.rivalConflictLabel;
-        action.upsideText = `${action.upsideText} · 競合+${CONFLICT_BONUS_GOLD_PCT}%G`;
-      }
 
       actions.push(action);
       const { nextNpc, threatEvent, threatDelta: td } = applyGaugeGain(

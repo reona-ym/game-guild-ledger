@@ -17,14 +17,15 @@ import {
   inferPartyArchetype,
 } from '../../data/archetypeData';
 import { getPartyEquipmentBonus } from '../../data/equipmentData';
+import {
+  getCrisisDominantName,
+  getDominanceWeeklyPenalty,
+} from '../../data/dominanceData';
 import { getMaxLevelForParty } from '../../data/guildData';
 import {
-  CONFLICT_BONUS_EXP_PCT,
-  CONFLICT_BONUS_GOLD_PCT,
   MAX_BATTLE_ACTIONS_PER_TURN,
   MAX_NPC_THREAT_LEVEL,
   MAX_PLAYER_HAND_SIZE,
-  NPC_META,
   getBattleAttributeShiftCost,
   getBattleLevelShiftCost,
   getQuestInterventions,
@@ -40,6 +41,7 @@ import {
   ElementType,
   NpcActionCard,
   NpcActorState,
+  NpcId,
   PlayerHandCard,
   Quest,
   TurnPhase,
@@ -87,6 +89,7 @@ interface CardBattleScreenProps {
   gold: number;
   townLevel: number;
   npcs: NpcActorState[];
+  dominantNpcId?: NpcId | null;
   deskQuests: Quest[];
   parties: AdventurerParty[];
   hand: PlayerHandCard[];
@@ -106,6 +109,8 @@ interface CardBattleScreenProps {
   onFixedAttributeShift: (questId: string, targetElement: ElementType) => void;
   onFixedLevelShift: (questId: string, targetDifficulty: 1 | 2 | 3 | 4 | 5) => void;
   onPassToAssign: () => void;
+  openingGuideOpen?: boolean;
+  onCloseOpeningGuide?: () => void;
 }
 
 function getNpcIcon(id: NpcActorState['id']) {
@@ -142,6 +147,7 @@ export function CardBattleScreen({
   gold,
   townLevel,
   npcs,
+  dominantNpcId = null,
   deskQuests,
   parties,
   hand,
@@ -157,6 +163,8 @@ export function CardBattleScreen({
   onFixedAttributeShift,
   onFixedLevelShift,
   onPassToAssign,
+  openingGuideOpen = false,
+  onCloseOpeningGuide,
 }: CardBattleScreenProps) {
   const [draggingCardId, setDraggingCardId] = useState<string | null>(null);
   const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
@@ -426,7 +434,7 @@ export function CardBattleScreen({
   const getCardUnavailableReason = (card: BattleDisplayCard): string | null => {
     if (isLocked) return null;
     if (outOfActions) {
-      return `今週の手数（${maxActions}回）を使い切りました。「パスして割り振りへ」で進んでください。`;
+      return `今週の手数（${maxActions}回）を使い切りました。「業務開始」で進んでください。`;
     }
     if (card.goldCost > gold) {
       return `資金が不足しています（必要: ${card.goldCost}G）`;
@@ -646,7 +654,7 @@ export function CardBattleScreen({
             if (activeCard) executeCardOnQuest(activeCard, quest);
           }
         }}
-        className={`parchment-sheet relative flex h-[188px] min-w-0 flex-col overflow-hidden rounded-lg border px-2 pb-1.5 pt-1.5 text-[#231b15] shadow-md transition-all duration-150 sm:h-[200px] sm:px-2.5 sm:pb-2.5 sm:pt-2 ${
+        className={`parchment-sheet relative flex h-[180px] min-w-0 flex-col overflow-hidden rounded-lg border px-2 pb-1.5 pt-1.5 text-[#231b15] shadow-md transition-all duration-150 sm:h-[200px] sm:px-2.5 sm:pb-2.5 sm:pt-2 ${
           rowIndex === 1 ? 'z-20' : 'z-10'
         } ${
           isHovered
@@ -910,7 +918,7 @@ export function CardBattleScreen({
                   }}
                   className="flex min-h-[42px] items-center justify-between rounded-md border border-violet-500/50 bg-[#211829] px-3 text-xs font-semibold text-violet-100 hover:bg-violet-800/40"
                 >
-                  <span>{n.name}（{n.title}）</span>
+                  <span>{n.name}</span>
                   <span className="font-mono-tabular text-[11px]">
                     {n.gaugeName} {n.gauge}%
                   </span>
@@ -939,6 +947,37 @@ export function CardBattleScreen({
               ))}
             </div>
           )}
+        </div>
+      </div>
+    );
+  };
+
+  const renderOpeningGuideModal = () => {
+    if (!openingGuideOpen) return null;
+    return (
+      <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/75 p-4">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="battle-opening-guide-title"
+          className="game-panel-raised w-full max-w-sm space-y-3 p-4"
+        >
+          <h3
+            id="battle-opening-guide-title"
+            className="font-display text-sm font-bold text-amber-200"
+          >
+            朝の折衝
+          </h3>
+          <p className="text-xs leading-relaxed text-[#e3d5c3]">
+            クエストに対してレベル調整や属性変更ができます
+          </p>
+          <button
+            type="button"
+            onClick={() => onCloseOpeningGuide?.()}
+            className="inline-flex min-h-[42px] w-full items-center justify-center rounded-lg bg-amber-600 px-4 text-sm font-bold text-white transition-colors hover:bg-amber-500"
+          >
+            OK
+          </button>
         </div>
       </div>
     );
@@ -1122,7 +1161,6 @@ export function CardBattleScreen({
               npcs.map((npc) => {
                 const unlocked = townLevel >= npc.unlockTownLevel;
                 const Icon = getNpcIcon(npc.id);
-                const meta = NPC_META[npc.id];
                 if (!unlocked) {
                   return (
                     <span
@@ -1136,10 +1174,19 @@ export function CardBattleScreen({
                 }
                 const impactCount = affectedQuestIdsByNpc(npc.id).length;
                 const isInspecting = inspectedNpcId === npc.id;
+                const isDominant = dominantNpcId === npc.id;
+                const dominancePenalty = isDominant
+                  ? getDominanceWeeklyPenalty(npc.id, townLevel)
+                  : null;
                 return (
                   <button
                     key={npc.id}
                     type="button"
+                    title={
+                      dominancePenalty
+                        ? `${getCrisisDominantName(npc.id)}が専横中：毎週 ${dominancePenalty.specificSummary}／${dominancePenalty.commonSummary}。専横中は介入を休止。`
+                        : undefined
+                    }
                     ref={(el) => {
                       npcButtonRefs.current[npc.id] = el;
                     }}
@@ -1150,7 +1197,9 @@ export function CardBattleScreen({
                       setInspectedNpcId((prev) => (prev === npc.id ? null : npc.id));
                     }}
                     className={`inline-flex min-h-[34px] items-center gap-1 rounded-md border px-2 py-1 text-[10px] transition-all sm:min-h-[36px] sm:gap-1.5 sm:px-2.5 sm:text-[11px] ${
-                      isInspecting
+                      isDominant
+                        ? 'border-rose-400/80 bg-rose-950/55 ring-1 ring-rose-400/50'
+                        : isInspecting
                         ? 'border-rose-400 bg-[#331a18] text-rose-50 ring-2 ring-rose-400/75 shadow-[0_0_16px_rgba(244,63,94,0.4)]'
                         : impactCount > 0
                           ? 'border-amber-500/60 bg-[#2a1f16] hover:border-amber-400 hover:bg-[#35261a]'
@@ -1165,7 +1214,7 @@ export function CardBattleScreen({
                       aria-hidden="true"
                     />
                     <span className="font-bold text-ink">
-                      {meta.alignmentLabel}・{npc.name.slice(0, 2)}
+                      {npc.name}
                     </span>
                     <span className="hidden font-mono-tabular text-[#c4b4a0] md:inline">
                       {npc.gauge}%
@@ -1179,6 +1228,11 @@ export function CardBattleScreen({
                         }`}
                       >
                         影響{impactCount}
+                      </span>
+                    )}
+                    {isDominant && (
+                      <span className="rounded bg-rose-500 px-1 py-0.5 font-mono-tabular text-[9px] font-bold text-white">
+                        専横
                       </span>
                     )}
                     {npc.threatLevel > 0 && (
@@ -1434,7 +1488,7 @@ export function CardBattleScreen({
                 : 'bg-amber-600 hover:bg-amber-500'
             }`}
           >
-            <span>{outOfActions ? '手数完了 · 割り振りへ' : 'パスして割り振りへ'}</span>
+            <span>{outOfActions ? '手数完了 · 業務開始' : '業務開始'}</span>
             <ArrowRight size={16} aria-hidden="true" />
           </button>
         </div>
@@ -1512,11 +1566,6 @@ export function CardBattleScreen({
               <h2 className="font-display text-3xl font-bold tracking-[0.12em] text-[#fff6e8] drop-shadow-[0_4px_18px_rgba(244,63,94,0.65)] sm:text-5xl">
                 {activeRevealAction.npcName}の影響
               </h2>
-              {activeRevealAction.triggeredConflict && (
-                <p className="font-mono-tabular text-sm font-bold tracking-wide text-amber-300 sm:text-base">
-                  競合発生！（{activeRevealAction.conflictLabel}）報酬+{CONFLICT_BONUS_GOLD_PCT}% / EXP+{CONFLICT_BONUS_EXP_PCT}%
-                </p>
-              )}
               <p className="mt-1 max-w-2xl text-sm font-semibold text-[#f3dfd6] sm:text-base">
                 {activeRevealAction.summary}
               </p>
@@ -1539,6 +1588,7 @@ export function CardBattleScreen({
 
       {renderPickerModal()}
       {renderPartyListModal()}
+      {renderOpeningGuideModal()}
     </div>
   );
 }

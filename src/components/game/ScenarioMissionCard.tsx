@@ -9,18 +9,19 @@ import {
   Swords,
   X,
 } from 'lucide-react';
-import { DEVELOPMENT_SECTOR_META } from '../../data/guildData';
 import {
+  isAttributeTrialCompleted,
   ROUTE_ORDER,
   SCENARIO_ROUTES,
   type getScenarioProgress,
 } from '../../data/scenarioData';
+import { getCrisisDominantName } from '../../data/dominanceData';
 import {
   AdventurerParty,
   FactionStanding,
   GuildFacilities,
+  NpcId,
   Quest,
-  ScenarioRoute,
   ScenarioTrack,
   SurveyRegionState,
 } from '../../types/game';
@@ -46,8 +47,8 @@ interface ScenarioMissionCardProps {
   onToggleBossAssault: () => void;
   onLaunchBossAssaultNow: () => void;
   onSwitchScenarioTrack?: (track: ScenarioTrack) => void;
-  clearedRoutes?: Partial<Record<ScenarioRoute, unknown>>;
-  onStartNextScenarioRoute?: (route: ScenarioRoute) => void;
+  completedScenarioKeys?: string[];
+  dominantNpcId?: NpcId | null;
 }
 
 export function ScenarioMissionCard({
@@ -64,11 +65,14 @@ export function ScenarioMissionCard({
   onToggleBossAssault,
   onLaunchBossAssaultNow,
   onSwitchScenarioTrack,
-  clearedRoutes = {},
-  onStartNextScenarioRoute,
+  completedScenarioKeys = [],
+  dominantNpcId = null,
 }: ScenarioMissionCardProps) {
   if (scenarioProgress.isCampaignCompleted) {
-    const remainingRoutes = ROUTE_ORDER.filter((r) => !clearedRoutes[r]);
+    const remainingRoutes = ROUTE_ORDER.filter(
+      (r) => !isAttributeTrialCompleted(completedScenarioKeys, r)
+    );
+    const clearedTrialCount = ROUTE_ORDER.length - remainingRoutes.length;
     return (
       <section
         aria-label="メインシナリオ"
@@ -77,31 +81,31 @@ export function ScenarioMissionCard({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-xs font-bold text-amber-200">
             <Crown size={15} className="shrink-0 text-amber-300" aria-hidden="true" />
-            <span>
-              シナリオ制覇 ·{' '}
-              {scenarioProgress.routeDef?.routeTitle ?? '全5章'}
-            </span>
+            <span>メインストーリー制覇 · 全5章</span>
           </div>
           <Badge tone="brass">
-            制覇 {ROUTE_ORDER.length - remainingRoutes.length}/{ROUTE_ORDER.length}
+            属性試練 {clearedTrialCount}/{ROUTE_ORDER.length}
           </Badge>
         </div>
+        <p className="text-[11px] text-emerald-300">
+          深淵王を討ち、夜明けを取り戻しました。引き続きギルドを運営できます。
+        </p>
 
-        {remainingRoutes.length > 0 && onStartNextScenarioRoute ? (
+        {remainingRoutes.length > 0 && onSwitchScenarioTrack ? (
           <div className="space-y-1.5 border-t border-amber-900/45 pt-2">
             <p className="text-[11px] text-[#d8cbb9]">
-              別ルートを開始（ギルド・部隊・施設・人脈を引き継ぎ）：
+              属性試練（サイドストーリー）に挑戦：
             </p>
             <div className="flex flex-wrap gap-1.5">
               {ROUTE_ORDER.map((route) => {
-                const isCleared = Boolean(clearedRoutes[route]);
+                const isCleared = !remainingRoutes.includes(route);
                 const def = SCENARIO_ROUTES[route];
                 return (
                   <button
                     key={route}
                     type="button"
                     disabled={isCleared}
-                    onClick={() => onStartNextScenarioRoute(route)}
+                    onClick={() => onSwitchScenarioTrack(route)}
                     className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-md border px-2.5 text-[11px] font-semibold transition-colors disabled:cursor-default disabled:opacity-50 ${
                       isCleared
                         ? 'border-emerald-700/45 bg-emerald-950/25 text-emerald-300'
@@ -120,9 +124,28 @@ export function ScenarioMissionCard({
           </div>
         ) : (
           <p className="text-[11px] text-emerald-300">
-            全6ルート制覇 · 引き続きギルドを運営できます
+            全6属性試練制覇 · 引き続きギルドを運営できます
           </p>
         )}
+      </section>
+    );
+  }
+
+  if (scenarioProgress.waitingForFactionDominance) {
+    return (
+      <section
+        aria-label="勢力専横によるメイン中断"
+        className="rounded-xl border border-rose-500/60 bg-gradient-to-r from-[#2c1515]/95 to-[#1d1212]/95 px-3.5 py-2.5"
+      >
+        <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-rose-100">
+          <ShieldAlert size={14} className="shrink-0 text-rose-300" aria-hidden="true" />
+          <span>
+            {getCrisisDominantName(scenarioProgress.waitingForFactionDominance)}が専横中 — メインストーリーは中断しています
+          </span>
+        </div>
+        <p className="mt-1 text-[11px] leading-relaxed text-[#e8d6d0]">
+          手元の対勢力依頼を1本クリアすると専横が解除され、メインストーリーが再開します。放置すると毎週ペナルティが続きます。
+        </p>
       </section>
     );
   }
@@ -372,36 +395,33 @@ export function ScenarioMissionCard({
       >
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
           <span className="text-amber-200/90">
-            未討伐の最高属性「
-            {
-              DEVELOPMENT_SECTOR_META[
-                scenarioProgress.highestUndefeatedAttributeOffer.route
-              ].label
-            }
-            （
-            <span className="font-mono-tabular">
-              {scenarioProgress.highestUndefeatedAttributeOffer.currentValue}
-            </span>
-            ）」の★4試練を手元の依頼表へ受け取れます
+            属性試練（全6属性とも街Lv.3で解放中・順不同）：
           </span>
-          <button
-            type="button"
-            onClick={() =>
-              onSwitchScenarioTrack(
-                scenarioProgress.highestUndefeatedAttributeOffer!.route
-              )
-            }
-            className="inline-flex items-center gap-1 rounded border border-amber-500/45 bg-amber-950/35 px-2.5 py-1 text-[11px] font-semibold text-amber-200 transition-colors hover:bg-amber-900/45"
-          >
-            <ArrowLeftRight size={11} aria-hidden="true" />
-            <span>
-              {
-                scenarioProgress.highestUndefeatedAttributeOffer.routeDef
-                  .routeTitle
-              }
-              （★4）へ切替
-            </span>
-          </button>
+          <div className="flex flex-wrap gap-1.5">
+            {ROUTE_ORDER.filter(
+              (r) => !isAttributeTrialCompleted(completedScenarioKeys, r)
+            ).map((route) => {
+              const def = SCENARIO_ROUTES[route];
+              const isOffer =
+                scenarioProgress.highestUndefeatedAttributeOffer?.route === route;
+              return (
+                <button
+                  key={route}
+                  type="button"
+                  onClick={() => onSwitchScenarioTrack(route)}
+                  className={`inline-flex items-center gap-1 rounded border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                    isOffer
+                      ? 'border-amber-400/70 bg-amber-900/45 text-amber-100 hover:bg-amber-800/50'
+                      : 'border-amber-500/35 bg-amber-950/25 text-amber-200/90 hover:bg-amber-900/45'
+                  }`}
+                >
+                  <ArrowLeftRight size={11} aria-hidden="true" />
+                  <ElementSymbol element={route} size={11} showLabel={false} />
+                  <span>{def.routeTitle}</span>
+                </button>
+              );
+            })}
+          </div>
         </div>
       </section>
     );
@@ -419,7 +439,10 @@ export function ScenarioMissionCard({
       >
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
           <span className="text-emerald-200/90">
-            他属性の第3章試練（★4）を手元の依頼表に配っています
+            {scenarioProgress.currentChapterDef.chapter >= 5 &&
+            scenarioProgress.isBossDefeated
+              ? 'この属性試練は制覇済みです'
+              : `属性試練 · 第${scenarioProgress.currentChapterDef.chapter}章を進行中`}
           </span>
           <button
             type="button"
@@ -427,7 +450,7 @@ export function ScenarioMissionCard({
             className="inline-flex items-center gap-1 rounded border border-emerald-500/45 bg-emerald-950/35 px-2.5 py-1 text-[11px] font-semibold text-emerald-200 transition-colors hover:bg-emerald-900/45"
           >
             <ArrowLeftRight size={11} aria-hidden="true" />
-            <span>主目標（第4・最終章）へ戻る</span>
+            <span>メインストーリーへ戻る</span>
           </button>
         </div>
       </section>
@@ -445,31 +468,8 @@ export function ScenarioMissionCard({
           <div className="flex items-center gap-2 font-semibold text-amber-200">
             <Building2 size={14} className="shrink-0 text-amber-400" aria-hidden="true" />
             <span>
-              次のメインシナリオ（第{nextChapterNum}章{nextChapterNum === 3 ? ' · 属性試練' : ''}）：
+              次のメインシナリオ（第{nextChapterNum}章）と属性試練：
               街Lv.{scenarioProgress.waitingForTownLevel} 到達で解放
-            </span>
-          </div>
-        </div>
-      </section>
-    );
-  }
-
-  if (scenarioProgress.waitingForAttributeThreshold) {
-    const { topSector, currentValue, requiredValue } =
-      scenarioProgress.waitingForAttributeThreshold;
-    const topLabel = DEVELOPMENT_SECTOR_META[topSector].label;
-    return (
-      <section
-        aria-label="メインシナリオ・属性試練開放条件"
-        className="rounded-xl border border-amber-500/45 bg-[#1e1712]/95 px-3.5 py-2.5"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div className="flex flex-wrap items-center gap-2 font-semibold text-amber-200">
-            <ElementSymbol element={topSector} size={14} showLabel={false} />
-            <span>
-              属性試練まで：いずれかの属性を{' '}
-              <span className="font-mono-tabular">{requiredValue}</span> 以上（現在最高：{topLabel}{' '}
-              <span className="font-mono-tabular">{currentValue}/{requiredValue}</span>）
             </span>
           </div>
         </div>

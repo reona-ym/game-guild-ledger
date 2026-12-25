@@ -195,6 +195,25 @@ export function RoundSummaryModal({
             </div>
           )}
 
+          {(report.dominanceEvents?.length ?? 0) > 0 && (
+            <div className="rounded-lg border border-rose-600/60 bg-rose-950/35 p-4">
+              <div className="flex items-start gap-3">
+                <AlertTriangle size={20} className="mt-0.5 shrink-0 text-rose-300" aria-hidden="true" />
+                <div className="space-y-1.5">
+                  <p className="font-display text-base font-bold text-rose-200">
+                    【勢力専横】勢力バランスが崩れています
+                  </p>
+                  {report.dominanceEvents!.map((ev, idx) => (
+                    <p key={idx} className="text-xs text-rose-100/90">
+                      <strong className="text-rose-200">{ev.title}：</strong>
+                      {ev.summary}
+                    </p>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
           {(report.bossApproachingEvents?.length ?? 0) > 0 && (
             <div className="rounded-lg border border-orange-600/60 bg-orange-950/35 p-4">
               <div className="flex items-start gap-3">
@@ -275,9 +294,6 @@ export function RoundSummaryModal({
                       />
                       <span>
                         {SCENARIO_ROUTES[report.lockedScenarioRoute].routeTitle}
-                      </span>
-                      <span className="font-normal text-[#D8CBB9]">
-                        （{DEVELOPMENT_SECTOR_META[report.lockedScenarioRoute].label}路線）
                       </span>
                     </p>
                   )}
@@ -463,7 +479,7 @@ export function RoundSummaryModal({
               </div>
               {report.escalatedQuests!.map((eq, idx) => (
                 <p key={idx} className="text-xs text-rose-100/90">
-                  「{eq.title}」（{DEVELOPMENT_SECTOR_META[eq.sector].label}・滞留{eq.boardDaysStayed}週目）が放置され、脅威度 <strong className="font-mono-tabular text-orange-300">+{eq.threatAdded}%</strong>・分野発展 <strong className="font-mono-tabular text-rose-300">-2</strong>
+                  「{eq.title}」（{DEVELOPMENT_SECTOR_META[eq.sector]?.label ?? '発展'}・滞留{eq.boardDaysStayed}週目）が放置され、脅威度 <strong className="font-mono-tabular text-orange-300">+{eq.threatAdded}%</strong>・分野発展 <strong className="font-mono-tabular text-rose-300">-2</strong>
                   {eq.difficultyIncreased ? '（難易度も上昇）' : ''} となりました。
                 </p>
               ))}
@@ -486,7 +502,7 @@ export function RoundSummaryModal({
                   </span>
                 </div>
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono-tabular">
-                  {(['fire', 'water', 'wind', 'earth', 'light', 'dark'] as DevelopmentSector[]).map(
+                  {(['fire', 'water', 'wind', 'earth'] as DevelopmentSector[]).map(
                     (sector) => {
                       const delta = report.developmentDeltas![sector] ?? 0;
                       if (delta === 0) return null;
@@ -975,7 +991,6 @@ export function RoundSummaryModal({
                         if (delta === 0) return null;
                         return (
                           <span key={fId} className="text-[#DDD0BF]">
-                            {FACTION_META[fId].alignmentLabel}・
                             {FACTION_META[fId].name}{' '}
                             <strong
                               className={

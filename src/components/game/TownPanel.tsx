@@ -9,15 +9,19 @@ import {
   ListOrdered,
   MapPinned,
   Package,
-  Star,
 } from 'lucide-react';
 import {
+  DEV_SECTOR_LABELS,
   DEVELOPMENT_SECTOR_META,
   ELEMENT_INFO,
   TOWN_STAGES,
 } from '../../data/guildData';
 import {
-  ATTRIBUTE_TRIAL_THRESHOLD,
+  ALIGNMENT_META,
+  ALIGNMENT_ORDER,
+  getAlignmentInfluences,
+} from '../../data/factionAlignmentData';
+import {
   SCENARIO_ROUTES,
 } from '../../data/scenarioData';
 import {
@@ -41,6 +45,8 @@ import {
   FactionId,
   FactionStanding,
   GuildFacilities,
+  NpcActorState,
+  NpcId,
   ScenarioRoute,
   TownDevelopment,
 } from '../../types/game';
@@ -51,7 +57,7 @@ import {
   getTownSettlementLabel,
   getTownStage,
 } from '../../utils/gameLogic';
-import { ElementSymbol } from '../AttributeIcon';
+import { DiamondRadarChart, type DiamondRadarAxis } from './DiamondRadarChart';
 import { FacilityThumbnail } from './FacilityThumbnail';
 import { GameButton } from './GameButton';
 import { Panel } from './Panel';
@@ -166,8 +172,7 @@ export function FacilitiesList({
                   </p>
                   {linkedFactionId && linkedTier && (
                     <p className="mt-0.5 font-mono-tabular text-[10px] text-[#c8b9a6]">
-                      担当：{FACTION_META[linkedFactionId].alignmentLabel}・
-                      {FACTION_META[linkedFactionId].name}（
+                      担当：{FACTION_META[linkedFactionId].name}（
                       <span
                         className={
                           linkedTier.tone === 'high'
@@ -314,7 +319,7 @@ export function DiplomacyList({
               <div className="flex items-center justify-between gap-2">
                 <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                   <span className="text-xs font-bold text-ink">
-                    {meta.alignmentLabel} · {meta.name}
+                    {meta.name}
                   </span>
                   <span className="font-mono-tabular text-[10px] text-[#cbb89e]">
                     {meta.primaryElements
@@ -445,7 +450,7 @@ export function DiplomacyList({
 
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[10px] text-[#9e8c77]">
-                    対立：{rivalMeta.alignmentLabel}・{rivalMeta.name}（有料支援は低下なし）
+                    対立：{rivalMeta.name}（有料支援は低下なし）
                   </span>
                   <GameButton
                     size="sm"
@@ -480,6 +485,8 @@ interface TownPanelProps {
   materials: number;
   facilities: GuildFacilities;
   factions: FactionStanding;
+  npcActors?: NpcActorState[];
+  dominantNpcId?: NpcId | null;
   investProsperityGain: number;
   onInvestSector: (sector: DevelopmentSector) => void;
   onUpgradeFacility: (facilityId: FacilityId) => void;
@@ -504,6 +511,8 @@ export function TownPanel({
   materials,
   facilities,
   factions,
+  npcActors = [],
+  dominantNpcId = null,
   investProsperityGain,
   onInvestSector,
   onUpgradeFacility,
@@ -547,13 +556,59 @@ export function TownPanel({
 
   const { sharesPct } = getQuestCategoryWeights(development);
   const currentBaseCost = getBaseInvestCost(townLevel);
-  const maxSectorValue = Math.max(100, ...SECTOR_ORDER.map((s) => development[s]));
-  const avgSectorValue = Math.round(
-    SECTOR_ORDER.reduce((sum, s) => sum + development[s], 0) / SECTOR_ORDER.length
+  const alignmentInfluences = getAlignmentInfluences(
+    factions,
+    npcActors,
+    dominantNpcId
   );
-  const avgMarkerPct = Math.min(
-    98,
-    Math.max(2, Math.round((avgSectorValue / maxSectorValue) * 100))
+  const factionAxes: DiamondRadarAxis[] = ALIGNMENT_ORDER.map((alignment) => {
+    const meta = ALIGNMENT_META[alignment];
+    const entry = alignmentInfluences[alignment];
+    return {
+      key: alignment,
+      label: meta.label,
+      value: entry.influence,
+      valueLabel: String(entry.influence),
+      color: meta.colorHex,
+      badge: entry.isDominant ? '専横' : null,
+      highlighted: entry.isDominant,
+      tooltip: `${meta.label}（${meta.factionName}）: 影響力 ${entry.influence}（信用 ${entry.standing} + 脅威Lv ${entry.threatLevel}×10 + ゲージ ${entry.gauge}×0.1 + 専横 +${entry.dominantBonus}）`,
+    };
+  });
+  const maxDevValue = Math.max(
+    0,
+    ...SECTOR_ORDER.map((sector) => development[sector] ?? 0)
+  );
+  const devChartMax = Math.max(100, Math.ceil(maxDevValue / 50) * 50);
+  const devAxes: DiamondRadarAxis[] = SECTOR_ORDER.map((sector) => {
+    const meta = DEVELOPMENT_SECTOR_META[sector];
+    const value = development[sector] ?? 0;
+    const investCount = sectorInvestCounts[sector] ?? 0;
+    return {
+      key: sector,
+      label: DEV_SECTOR_LABELS[sector],
+      value,
+      valueLabel: String(value),
+      color: ELEMENT_INFO[sector].colorHex,
+      tooltip: `${meta.label}: 発展 ${value}（投資 ${investCount}回 · 依頼率 ${sharesPct[meta.targetCategory]}%）`,
+    };
+  });
+  const factionLegend = (
+    <div className="flex flex-wrap justify-center gap-x-2 gap-y-0.5 text-[9px] leading-tight text-[#9e8c77]">
+      {ALIGNMENT_ORDER.map((alignment) => {
+        const meta = ALIGNMENT_META[alignment];
+        return (
+          <span key={alignment} className="inline-flex items-center gap-1">
+            <span
+              className="inline-block h-1.5 w-1.5 rounded-full"
+              style={{ backgroundColor: meta.colorHex }}
+              aria-hidden="true"
+            />
+            {meta.label}·{meta.factionName}
+          </span>
+        );
+      })}
+    </div>
   );
   const affordableSectorCount = SECTOR_ORDER.filter(
     (sector) => gold >= getSectorInvestCost(sectorInvestCounts[sector] ?? 0, townLevel)
@@ -712,73 +767,41 @@ export function TownPanel({
                 </p>
               </div>
 
-              <div className="space-y-1.5 border-t border-[#2d231b] pt-2" aria-label="分野別発展度グラフ">
-                {SECTOR_ORDER.map((sector) => {
-                  const meta = DEVELOPMENT_SECTOR_META[sector];
-                  const elemInfo = ELEMENT_INFO[sector];
-                  const value = development[sector];
-                  const questShare = sharesPct[meta.targetCategory];
-                  const barPct = Math.max(
-                    3,
-                    Math.min(100, Math.round((value / maxSectorValue) * 100))
-                  );
-                  const isEligibleTrial =
-                    value >= ATTRIBUTE_TRIAL_THRESHOLD && scenarioRoute !== sector;
-                  const isLockedRoute = scenarioRoute === sector;
-                  return (
-                    <div
-                      key={sector}
-                      className="flex items-center gap-2"
-                      title={`${meta.label}: ${value}（平均 ${avgSectorValue} · 依頼率 ${questShare}%）`}
-                    >
-                      <span className="relative inline-flex shrink-0 items-center">
-                        <ElementSymbol element={sector} size={13} showLabel={false} />
-                      </span>
-                      <div
-                        className={`gauge-track relative h-2.5 flex-1 ${
-                          isLockedRoute || (townLevel >= 3 && isEligibleTrial)
-                            ? 'ring-1 ring-amber-400/45'
-                            : ''
-                        }`}
-                        role="progressbar"
-                        aria-label={`${meta.label}の発展度 ${value}`}
-                        aria-valuenow={value}
-                        aria-valuemin={0}
-                        aria-valuemax={maxSectorValue}
-                      >
-                        <div
-                          className="h-full transition-[width] duration-200"
-                          style={{
-                            width: `${barPct}%`,
-                            backgroundColor: elemInfo.colorHex,
-                          }}
-                        />
-                        <div
-                          className="pointer-events-none absolute inset-y-0 w-px bg-amber-200/75"
-                          style={{ left: `${avgMarkerPct}%` }}
-                        />
-                      </div>
-                      {(isLockedRoute || (townLevel >= 3 && isEligibleTrial)) && (
-                        <Star
-                          size={10}
-                          className="shrink-0 fill-amber-300 text-amber-300"
-                          aria-hidden="true"
-                        />
-                      )}
-                      <span className="w-7 shrink-0 text-right font-mono-tabular text-[10px] text-ink-muted">
-                        {value}
-                      </span>
-                    </div>
-                  );
-                })}
+              <div className="space-y-2 border-t border-[#2d231b] pt-2">
+                <div className="diamond-chart-grid">
+                    <section aria-label="勢力影響力ダイヤ">
+                      <DiamondRadarChart
+                        title="勢力影響力"
+                        axes={factionAxes}
+                        max={100}
+                        ariaLabel="勢力影響力ダイヤ（上=善・右=正義・下=悪・左=混沌）"
+                        accentColor="#eab308"
+                        footer={factionLegend}
+                      />
+                    </section>
+                    <section aria-label="投資・発展度ダイヤ">
+                      <DiamondRadarChart
+                        title="投資・発展度"
+                        axes={devAxes}
+                        max={devChartMax}
+                        ariaLabel="投資・発展度ダイヤ（上=火・右=水・下=風・左=土）"
+                        accentColor="#d97706"
+                        footer={
+                          <p className="text-center text-[9px] leading-tight text-[#9e8c77]">
+                            スケール 0〜{devChartMax}（投資回数はツールチップ）
+                          </p>
+                        }
+                      />
+                    </section>
+                </div>
                 <p className="flex items-center gap-1.5 pt-0.5 text-[10px] text-[#cbb89e]">
                   <Flag size={10} className="shrink-0 text-amber-300" aria-hidden="true" />
                   <span className="truncate">
                     {activeRouteDef
-                      ? `主軸ルート：${activeRouteDef.routeTitle}`
+                      ? `属性試練：${activeRouteDef.routeTitle}`
                       : townLevel >= 3
-                        ? `属性試練まで：現最高 ${DEVELOPMENT_SECTOR_META[recommendedRoute].label} ${development[recommendedRoute]}/${ATTRIBUTE_TRIAL_THRESHOLD}`
-                        : `属性試練まで：街Lv.3＆いずれかの属性${ATTRIBUTE_TRIAL_THRESHOLD}以上（現在最上位：${DEVELOPMENT_SECTOR_META[recommendedRoute].label} ${development[recommendedRoute]} → ${forecastRouteDef.routeTitle}）`}
+                        ? 'メインストーリー：第3章進行中（属性試練は全6属性解放中）'
+                        : `属性試練と第3章は街Lv.3で解放（現在の最上位：${forecastRouteDef.routeTitle}）`}
                   </span>
                 </p>
               </div>
@@ -791,7 +814,7 @@ export function TownPanel({
                   </span>
                   <span>· 投資 +{investProsperityGain}</span>
                 </span>
-                <span className="font-mono-tabular">投資可 {affordableSectorCount}/6分野</span>
+                <span className="font-mono-tabular">投資可 {affordableSectorCount}/4分野</span>
               </div>
 
               <div className="grid grid-cols-2 gap-1.5">

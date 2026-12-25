@@ -10,15 +10,18 @@ import {
   getMaxLevelForParty,
   getRequiredReputationForLevel,
 } from '../data/guildData';
-import { getDefeatedAttributeRoutes } from '../data/scenarioData';
+import { getDefeatedAttributeRoutes, MAIN_FINAL_BOSS_KEY } from '../data/scenarioData';
 import { inferPartyArchetype } from '../data/archetypeData';
 import {
   AdventurerParty,
   ChronicleEntry,
   DayReport,
+  DevelopmentSector,
+  FactionDominanceState,
   FactionStanding,
   GuildFacilities,
   NpcActorState,
+  NpcId,
   PlayerHandCard,
   Quest,
   ScenarioRoute,
@@ -41,7 +44,7 @@ export type ResumableGameState =
   | 'SUNRISE'
   | 'VICTORY';
 
-export const APP_SEMVER = '2.1.0';
+export const APP_SEMVER = '2.2.0';
 export const APP_VERSION = `V${APP_SEMVER}`;
 // 2.1.0 未満のセーブデータは「つづきから」無効（四大勢力介入・競合ボーナス・新対立軸/属性対応・手数制導入のため）
 export const MIN_COMPATIBLE_SAVE_VERSION = '2.1.0';
@@ -74,6 +77,8 @@ export interface SavedGameData {
   scenarioRoute?: ScenarioRoute | null;
   activeScenarioTrack?: ScenarioTrack;
   completedScenarioKeys?: string[];
+  mainStoryVersion?: number;
+  factionDominance?: FactionDominanceState;
   highestTownLevel?: number;
   tutorialDismissed?: boolean;
   sectorInvestCounts?: TownDevelopment;
@@ -121,17 +126,188 @@ const VALID_RESUME_STATES: ReadonlySet<ResumableGameState> = new Set([
   'VICTORY',
 ]);
 
+const LEGACY_ALIGNMENT_PREFIX_PATTERN =
+  /(?:正義|善|混沌|悪)・(?=(?:領主衛兵隊|聖堂魔術院|冒険者連盟|商業組合))/g;
+const LEGACY_CONFLICT_LOG_PATTERN = /［競合 [^］]*］/g;
+const LEGACY_CONFLICT_BONUS_SUFFIX_PATTERN = /\s*·\s*競合\+\d+%G$/;
+
+/** 旧セーブに残る属性ラベル・競合ラベルの表示文字列だけを除去する */
+export function normalizeLegacyDisplayText(text: string): string {
+  return text
+    .replace(LEGACY_CONFLICT_LOG_PATTERN, '')
+    .replace(LEGACY_CONFLICT_BONUS_SUFFIX_PATTERN, '')
+    .replace(LEGACY_ALIGNMENT_PREFIX_PATTERN, '');
+}
+
+function normalizeLegacyChronicle(entries: ChronicleEntry[]): ChronicleEntry[] {
+  return entries.map((entry) =>
+    entry && typeof entry === 'object' && typeof entry.message === 'string'
+      ? { ...entry, message: normalizeLegacyDisplayText(entry.message) }
+      : entry
+  );
+}
+
+const DEV_SECTOR_KEYS: DevelopmentSector[] = [
+  'fire',
+  'water',
+  'wind',
+  'earth',
+];
+
+function normalizeLegacySector(value: unknown): DevelopmentSector | null {
+  if (value === 'light') return 'wind';
+  if (value === 'dark') return 'earth';
+  if (
+    value === 'fire' ||
+    value === 'water' ||
+    value === 'wind' ||
+    value === 'earth'
+  ) {
+    return value;
+  }
+  return null;
+}
+
+function normalizeQuestPersistenceSector(quest: Quest): Quest {
+  if (!quest || typeof quest !== 'object' || quest.persistenceSector === undefined) {
+    return quest;
+  }
+  const normalized = normalizeLegacySector(quest.persistenceSector);
+  if (normalized === null) {
+    const { persistenceSector: _drop, ...rest } = quest;
+    return rest;
+  }
+  if (normalized === quest.persistenceSector) return quest;
+  return { ...quest, persistenceSector: normalized };
+}
+
+function normalizeQuestAssignments(
+  assignments: Record<string, Quest[]>
+): Record<string, Quest[]> {
+  const next: Record<string, Quest[]> = {};
+  for (const [partyId, quests] of Object.entries(assignments)) {
+    next[partyId] = Array.isArray(quests)
+      ? quests.map(normalizeQuestPersistenceSector)
+      : quests;
+  }
+  return next;
+}
+
+function migrateReportDevelopmentDeltas(value: unknown): TownDevelopment {
+  const record =
+    value && typeof value === 'object'
+      ? (value as Record<string, unknown>)
+      : {};
+  const num = (key: string) =>
+    typeof record[key] === 'number' && Number.isFinite(record[key])
+      ? (record[key] as number)
+      : 0;
+  const legacyLight = num('light');
+  const legacyDark = num('dark');
+  return {
+    fire: num('fire') + Math.ceil(legacyLight / 2),
+    water: num('water') + Math.floor(legacyDark / 2),
+    wind: num('wind') + Math.floor(legacyLight / 2),
+    earth: num('earth') + Math.ceil(legacyDark / 2),
+  };
+}
+
+function normalizeLegacyDayReport(report: DayReport | null): DayReport | null {
+  if (!report || typeof report !== 'object') return report;
+  const normalized: DayReport = {
+    ...report,
+    developmentDeltas: migrateReportDevelopmentDeltas(
+      (report as unknown as { developmentDeltas?: unknown }).developmentDeltas
+    ),
+    npcThreatEvents: Array.isArray(report.npcThreatEvents)
+      ? report.npcThreatEvents.map((ev) =>
+          ev && typeof ev === 'object' && typeof ev.npcName === 'string'
+            ? { ...ev, npcName: normalizeLegacyDisplayText(ev.npcName) }
+            : ev
+        )
+      : report.npcThreatEvents,
+  };
+  if (Array.isArray(report.escalatedQuests)) {
+    normalized.escalatedQuests = report.escalatedQuests.map((eq) => {
+      const sector = normalizeLegacySector(
+        (eq as unknown as { sector?: unknown }).sector
+      );
+      return sector ? { ...eq, sector } : eq;
+    });
+  }
+  if (Array.isArray(report.updatedCarriedDeskQuests)) {
+    normalized.updatedCarriedDeskQuests = report.updatedCarriedDeskQuests.map(
+      normalizeQuestPersistenceSector
+    );
+  }
+  return normalized;
+}
+
+function normalizeLegacyNpcActors(npcs: NpcActorState[]): NpcActorState[] {
+  return npcs.map((npc) => {
+    if (!npc || typeof npc !== 'object') return npc;
+    const last = npc.lastActionCard;
+    if (!last || typeof last !== 'object') return npc;
+    return {
+      ...npc,
+      lastActionCard: {
+        ...last,
+        npcName:
+          typeof last.npcName === 'string'
+            ? normalizeLegacyDisplayText(last.npcName)
+            : last.npcName,
+        upsideText:
+          typeof last.upsideText === 'string'
+            ? normalizeLegacyDisplayText(last.upsideText)
+            : last.upsideText,
+      },
+    };
+  });
+}
+
 function isValidDevelopment(value: unknown): value is TownDevelopment {
   if (!value || typeof value !== 'object') return false;
   const record = value as Record<string, unknown>;
-  return (
-    typeof record.fire === 'number' &&
-    typeof record.water === 'number' &&
-    typeof record.wind === 'number' &&
-    typeof record.earth === 'number' &&
-    typeof record.light === 'number' &&
-    typeof record.dark === 'number'
+  const hasBase = DEV_SECTOR_KEYS.every(
+    (key) => typeof record[key] === 'number'
   );
+  if (!hasBase) return false;
+  const hasLegacy =
+    record.light !== undefined || record.dark !== undefined;
+  if (!hasLegacy) return true;
+  return typeof record.light === 'number' && typeof record.dark === 'number';
+}
+
+function migrateDevelopment(value: unknown): TownDevelopment {
+  const record =
+    value && typeof value === 'object'
+      ? (value as Record<string, unknown>)
+      : {};
+  const num = (key: string) =>
+    typeof record[key] === 'number' && Number.isFinite(record[key])
+      ? (record[key] as number)
+      : 0;
+  const legacyLight = num('light');
+  const legacyDark = num('dark');
+  return {
+    fire: num('fire') + Math.ceil(legacyLight / 2),
+    water: num('water') + Math.floor(legacyDark / 2),
+    wind: num('wind') + Math.floor(legacyLight / 2),
+    earth: num('earth') + Math.ceil(legacyDark / 2),
+  };
+}
+
+function migrateSectorInvestCounts(value: unknown): TownDevelopment {
+  if (!isValidDevelopment(value)) {
+    return { fire: 0, water: 0, wind: 0, earth: 0 };
+  }
+  const record = value as unknown as Record<string, number>;
+  return {
+    fire: record.fire,
+    water: record.water,
+    wind: record.wind,
+    earth: record.earth,
+  };
 }
 
 function parseSemverParts(version: string): [number, number, number] | null {
@@ -240,6 +416,16 @@ export function loadSavedGame(): SavedGameData | null {
           (k): k is string => typeof k === 'string'
         )
       : [];
+    const legacyFinalCleared = rawCompletedKeys.some(
+      (k) => k === 'ch5_final_boss' || k.endsWith('_ch5_final_boss')
+    );
+    const isLegacyMainSave = parsed.mainStoryVersion !== 2;
+    const migratedCompletedKeys =
+      isLegacyMainSave &&
+      (legacyFinalCleared || parsed.resumeState === 'VICTORY') &&
+      !rawCompletedKeys.includes(MAIN_FINAL_BOSS_KEY)
+        ? [...rawCompletedKeys, MAIN_FINAL_BOSS_KEY]
+        : rawCompletedKeys;
     const defeatedAttrRoutes = getDefeatedAttributeRoutes(rawCompletedKeys);
     const parsedRoute =
       typeof parsed.scenarioRoute === 'string' &&
@@ -358,7 +544,7 @@ export function loadSavedGame(): SavedGameData | null {
         !Array.isArray(parsed.surveyAssignments)
           ? parsed.surveyAssignments
           : {},
-      development: parsed.development,
+      development: migrateDevelopment(parsed.development),
       townLevel: parsed.townLevel,
       reputation: parsed.reputation,
       threat: parsed.threat,
@@ -370,6 +556,14 @@ export function loadSavedGame(): SavedGameData | null {
         const clampedExp = clampedLv >= maxLv ? 0 : Math.max(0, p.exp ?? 0);
         return {
           ...p,
+          activeMission: p.activeMission
+            ? {
+                ...p.activeMission,
+                quests: Array.isArray(p.activeMission.quests)
+                  ? p.activeMission.quests.map(normalizeQuestPersistenceSector)
+                  : p.activeMission.quests,
+              }
+            : p.activeMission,
           archetype: p.archetype ?? inferPartyArchetype(p),
           level: clampedLv,
           exp: clampedExp,
@@ -416,24 +610,46 @@ export function loadSavedGame(): SavedGameData | null {
                 ),
         };
       }),
-      deskQuests: cleanDeskQuests,
+      deskQuests: cleanDeskQuests.map(normalizeQuestPersistenceSector),
       handCapacity: parsed.handCapacity,
-      partyAssignments: parsed.partyAssignments,
+      partyAssignments: normalizeQuestAssignments(
+        parsed.partyAssignments as Record<string, Quest[]>
+      ),
       selectedQuestId:
         typeof parsed.selectedQuestId === 'string'
           ? parsed.selectedQuestId
           : null,
-      dayReport: parsed.dayReport ?? null,
-      chronicle: parsed.chronicle,
+      dayReport: normalizeLegacyDayReport(parsed.dayReport ?? null),
+      chronicle: normalizeLegacyChronicle(parsed.chronicle),
       victoryAcknowledged: Boolean(parsed.victoryAcknowledged),
       scenarioRoute: resolvedRoute,
       activeScenarioTrack: resolvedTrack,
-      completedScenarioKeys: rawCompletedKeys,
+      completedScenarioKeys: migratedCompletedKeys,
+      mainStoryVersion: 2,
+      factionDominance: (() => {
+        const raw = parsed.factionDominance;
+        const validNpcIds: NpcId[] = ['merchant', 'commander', 'priest', 'explorers'];
+        const active =
+          raw &&
+          typeof raw === 'object' &&
+          typeof raw.activeNpcId === 'string' &&
+          validNpcIds.includes(raw.activeNpcId as NpcId)
+            ? (raw.activeNpcId as NpcId)
+            : null;
+        return {
+          activeNpcId: active,
+          startedWeek:
+            active &&
+            typeof raw?.startedWeek === 'number' &&
+            Number.isFinite(raw.startedWeek)
+              ? Math.max(1, Math.floor(raw.startedWeek))
+              : null,
+          pendingCheck: Boolean(raw && raw.pendingCheck),
+        };
+      })(),
       highestTownLevel: parsedHighestTownLevel,
       tutorialDismissed: Boolean(parsed.tutorialDismissed),
-      sectorInvestCounts: isValidDevelopment(parsed.sectorInvestCounts)
-        ? parsed.sectorInvestCounts
-        : { fire: 0, water: 0, wind: 0, earth: 0, light: 0, dark: 0 },
+      sectorInvestCounts: migrateSectorInvestCounts(parsed.sectorInvestCounts),
       dailyQuestSwapCount:
         typeof parsed.dailyQuestSwapCount === 'number' &&
         Number.isFinite(parsed.dailyQuestSwapCount) &&
@@ -450,7 +666,9 @@ export function loadSavedGame(): SavedGameData | null {
               )
             )
           : {},
-      scenarioQuest: resolvedScenarioQuest,
+      scenarioQuest: resolvedScenarioQuest
+        ? normalizeQuestPersistenceSector(resolvedScenarioQuest)
+        : null,
       bossAssaultCommitted: Boolean(
         resolvedScenarioQuest?.isBoss && parsed.bossAssaultCommitted
       ),
@@ -488,7 +706,7 @@ export function loadSavedGame(): SavedGameData | null {
         Array.isArray(parsed.npcActors) &&
         parsed.npcActors.length === 4 &&
         parsed.npcActors.some((n) => n?.id === 'explorers')
-          ? parsed.npcActors
+          ? normalizeLegacyNpcActors(parsed.npcActors)
           : createInitialNpcStates(),
       playerHand: Array.isArray(parsed.playerHand)
         ? parsed.playerHand

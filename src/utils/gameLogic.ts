@@ -6,6 +6,7 @@ import {
   getRequiredReputationForLevel,
   MAX_QUESTS_PER_PARTY,
   PARTY_TEMPLATES,
+  QUEST_CATEGORY_DEVELOPMENT_SECTORS,
   QUEST_CATEGORY_META,
   QUEST_POOL,
   QuestTemplate,
@@ -25,12 +26,18 @@ import {
 import {
   ATTRIBUTE_CH3_BOSS_KEYS,
   ATTRIBUTE_CH3_PREREQ_KEYS,
-  ATTRIBUTE_TRIAL_THRESHOLD,
   ATTRIBUTE_TRIAL_UNLOCK_TOWN_LEVEL,
   buildScenarioQuest,
   getScenarioProgress,
+  isMainScenarioKey,
+  MAIN_FINAL_BOSS_KEY,
   ROUTE_ORDER,
 } from '../data/scenarioData';
+import {
+  getCrisisDominantName,
+  getDominanceFactionTrustDeltas,
+  getDominanceWeeklyPenalty,
+} from '../data/dominanceData';
 import {
   buildExplorerRelicItem,
   buildQuestDropEquipment,
@@ -99,17 +106,20 @@ import {
   DayReport,
   DebtDisbandUpdate,
   DebtWarningUpdate,
+  DominanceEvent,
   DevelopmentSector,
   DispatchOutcome,
   ElementType,
   EnemyRaidEvent,
   EquipmentGainEvent,
   EquipmentItem,
+  FactionDominanceState,
   FactionId,
   FactionStanding,
   GuildFacilities,
   InnFeeEvent,
   NpcActorState,
+  NpcId,
   OngoingMissionUpdate,
   PartyIdleUpdate,
   PartyPurseUpdate,
@@ -376,13 +386,27 @@ const ELEMENT_KEYS: ElementType[] = [
   'dark',
 ];
 
+const DEV_SECTOR_KEYS: DevelopmentSector[] = [
+  'fire',
+  'water',
+  'wind',
+  'earth',
+];
+
+const QUEST_CATEGORY_KEYS: QuestCategory[] = [
+  'fire',
+  'water',
+  'wind',
+  'earth',
+  'light',
+  'dark',
+];
+
 export const INITIAL_TOWN_DEVELOPMENT: TownDevelopment = {
   fire: 0,
   water: 0,
   wind: 0,
   earth: 0,
-  light: 0,
-  dark: 0,
 };
 
 const BASE_INVEST_COST_BY_LEVEL: Record<number, number> = {
@@ -418,14 +442,7 @@ export function getSectorInvestCost(
 }
 
 export function getTotalProsperity(dev: TownDevelopment): number {
-  return (
-    dev.fire +
-    dev.water +
-    dev.wind +
-    dev.earth +
-    dev.light +
-    dev.dark
-  );
+  return DEV_SECTOR_KEYS.reduce((acc, key) => acc + dev[key], 0);
 }
 
 export function getQuestCategoryWeights(dev: TownDevelopment): {
@@ -433,23 +450,32 @@ export function getQuestCategoryWeights(dev: TownDevelopment): {
   sharesPct: Record<QuestCategory, number>;
 } {
   const total = getTotalProsperity(dev);
-  const avg = total / ELEMENT_KEYS.length;
+  const avg = total / DEV_SECTOR_KEYS.length;
   const scale = Math.max(45, total * 0.28 + 45);
 
   const calcWeight = (sectorVal: number) =>
     Math.max(0.55, Math.min(1.65, 1 + (sectorVal - avg) / (scale * 1.45)));
 
-  const weights: Record<QuestCategory, number> = {
-    fire: calcWeight(dev.fire),
-    water: calcWeight(dev.water),
-    wind: calcWeight(dev.wind),
-    earth: calcWeight(dev.earth),
-    light: calcWeight(dev.light),
-    dark: calcWeight(dev.dark),
+  const categoryAverage = (category: QuestCategory) => {
+    const sectors = QUEST_CATEGORY_DEVELOPMENT_SECTORS[category];
+    const sum = sectors.reduce((acc, sector) => acc + dev[sector], 0);
+    return sum / sectors.length;
   };
 
-  const sum = ELEMENT_KEYS.reduce((acc, key) => acc + weights[key], 0);
-  const rawEntries = ELEMENT_KEYS.map((key) => {
+  const weights: Record<QuestCategory, number> = {
+    fire: calcWeight(categoryAverage('fire')),
+    water: calcWeight(categoryAverage('water')),
+    wind: calcWeight(categoryAverage('wind')),
+    earth: calcWeight(categoryAverage('earth')),
+    light: calcWeight(categoryAverage('light')),
+    dark: calcWeight(categoryAverage('dark')),
+  };
+
+  const sum = QUEST_CATEGORY_KEYS.reduce(
+    (acc, key) => acc + weights[key],
+    0
+  );
+  const rawEntries = QUEST_CATEGORY_KEYS.map((key) => {
     const exact = (weights[key] / sum) * 100;
     const floored = Math.floor(exact);
     return { key, floored, remainder: exact - floored };
@@ -458,7 +484,7 @@ export function getQuestCategoryWeights(dev: TownDevelopment): {
   const baseSum = rawEntries.reduce((acc, e) => acc + e.floored, 0);
   let remaining = 100 - baseSum;
   const byRemainder = [...rawEntries].sort((a, b) => b.remainder - a.remainder);
-  const adjusted = new Map<ElementType, number>(
+  const adjusted = new Map<QuestCategory, number>(
     rawEntries.map((e) => [e.key, e.floored])
   );
   for (let i = 0; i < byRemainder.length && remaining > 0; i += 1) {
@@ -485,7 +511,7 @@ export function getSectorCommissionBonusRate(
   dev: TownDevelopment
 ): number {
   const total = getTotalProsperity(dev);
-  const avg = total / ELEMENT_KEYS.length;
+  const avg = total / DEV_SECTOR_KEYS.length;
   if (dev[sector] <= avg) return 0;
   const surplus = (dev[sector] - avg) / Math.max(40, avg);
   return Math.min(0.12, Math.max(0, Number((surplus * 0.12).toFixed(3))));
@@ -496,8 +522,8 @@ export function getTroubleChanceForDevelopment(
   dev: TownDevelopment
 ): number {
   const base = currentThreat >= 50 ? 0.28 : 0.18;
-  const avg = getTotalProsperity(dev) / ELEMENT_KEYS.length;
-  const securityLead = Math.max(0, dev.dark - avg);
+  const avg = getTotalProsperity(dev) / DEV_SECTOR_KEYS.length;
+  const securityLead = Math.max(0, (dev.earth + dev.water) / 2 - avg);
   return Math.max(0.06, base - securityLead * 0.002);
 }
 
@@ -571,7 +597,7 @@ function getSectorDeficitRatio(
   dev: TownDevelopment
 ): number {
   const total = getTotalProsperity(dev);
-  const avg = total / ELEMENT_KEYS.length;
+  const avg = total / DEV_SECTOR_KEYS.length;
   return Math.max(0, (avg - dev[sector]) / Math.max(35, avg));
 }
 
@@ -800,7 +826,9 @@ export function resolveNextScenarioQuestForDay(
   development: TownDevelopment = INITIAL_TOWN_DEVELOPMENT,
   activeScenarioTrack: ScenarioTrack = 'main',
   nextPrereqEligibleWeek?: number,
-  nextBossEligibleWeek?: number
+  nextBossEligibleWeek?: number,
+  preferredTrialRoute: ScenarioRoute | null = null,
+  dominanceNpcId: NpcId | null = null
 ): Quest | null {
   const progress = getScenarioProgress(
     completedScenarioKeys,
@@ -811,10 +839,13 @@ export function resolveNextScenarioQuestForDay(
     activeParties,
     day,
     nextPrereqEligibleWeek,
-    nextBossEligibleWeek
+    nextBossEligibleWeek,
+    preferredTrialRoute,
+    dominanceNpcId
   );
   if (
     progress.waitingForTownLevel ||
+    progress.waitingForFactionDominance ||
     progress.waitingForAttributeThreshold ||
     progress.waitingForPrereqPower ||
     progress.waitingForPrereqInterval ||
@@ -855,7 +886,9 @@ export function generateDailyQuestHand(
   reputation = 30,
   nextPrereqEligibleWeek?: number,
   nextBossEligibleWeek?: number,
-  factions?: FactionStanding
+  factions?: FactionStanding,
+  preferredTrialRoute: ScenarioRoute | null = null,
+  dominanceNpcId: NpcId | null = null
 ): Quest[] {
   const stage = getTownStage(townLevel);
   const maxDiff = stage.maxQuestDifficulty;
@@ -873,31 +906,6 @@ export function generateDailyQuestHand(
     (q) => q.difficulty < effectiveStandard
   );
 
-  let randomTrialRoute: ScenarioRoute | null = null;
-  if (
-    completedScenarioKeys &&
-    !scenarioRoute &&
-    townLevel >= ATTRIBUTE_TRIAL_UNLOCK_TOWN_LEVEL
-  ) {
-    const completedSet = new Set(completedScenarioKeys);
-    const hasInProgressTrial = ROUTE_ORDER.some(
-      (r) =>
-        completedSet.has(ATTRIBUTE_CH3_PREREQ_KEYS[r]) &&
-        !completedSet.has(ATTRIBUTE_CH3_BOSS_KEYS[r])
-    );
-    if (!hasInProgressTrial) {
-      const eligibleTrials = ROUTE_ORDER.filter(
-        (r) =>
-          (development[r] ?? 0) >= ATTRIBUTE_TRIAL_THRESHOLD &&
-          !completedSet.has(ATTRIBUTE_CH3_BOSS_KEYS[r])
-      );
-      if (eligibleTrials.length > 0) {
-        randomTrialRoute =
-          eligibleTrials[Math.floor(Math.random() * eligibleTrials.length)];
-      }
-    }
-  }
-
   const progress = completedScenarioKeys
     ? getScenarioProgress(
         completedScenarioKeys,
@@ -909,12 +917,14 @@ export function generateDailyQuestHand(
         day,
         nextPrereqEligibleWeek,
         nextBossEligibleWeek,
-        randomTrialRoute
+        preferredTrialRoute,
+        dominanceNpcId
       )
     : null;
   const expectedPrereq =
     progress &&
     !progress.waitingForTownLevel &&
+    !progress.waitingForFactionDominance &&
     !progress.waitingForAttributeThreshold &&
     !progress.waitingForPrereqPower &&
     !progress.waitingForPrereqInterval &&
@@ -935,6 +945,7 @@ export function generateDailyQuestHand(
   const activePartyIds = new Set(activeParties.map((p) => p.id));
   const validCarried = carriedQuests.filter((q) => {
     if (q.isBoss) return false;
+    if (q.isFactionCrisis) return true;
     if (q.isScenario) {
       return Boolean(
         expectedPrereq &&
@@ -953,10 +964,10 @@ export function generateDailyQuestHand(
   );
   const isCh3EntryPrereq = Boolean(
     expectedPrereq &&
-      !scenarioRoute &&
-      Object.values(ATTRIBUTE_CH3_PREREQ_KEYS).includes(
+      (Object.values(ATTRIBUTE_CH3_PREREQ_KEYS).includes(
         expectedPrereq.scenarioKey
-      )
+      ) ||
+        expectedPrereq.scenarioKey === 'main_ch3_p1')
   );
   const drawnPrereq: Quest | null =
     expectedPrereq && !prereqAlreadyOnMission && !hasCarriedPrereq
@@ -1875,6 +1886,7 @@ export function autoAssignQuests(
       (q) =>
         !usedQuestIds.has(q.id) &&
         !q.isBoss &&
+        !q.isFactionCrisis &&
         (!q.designatedPartyId || q.designatedPartyId === party.id)
     );
     if (availableQuests.length === 0) continue;
@@ -2144,7 +2156,7 @@ function deductProsperityFromDevelopment(
 
   let remaining = targetLoss;
   // First deduct proportionally across sectors
-  for (const key of ELEMENT_KEYS) {
+  for (const key of DEV_SECTOR_KEYS) {
     if (nextDev[key] <= 0) continue;
     const share = Math.min(
       nextDev[key],
@@ -2156,7 +2168,7 @@ function deductProsperityFromDevelopment(
 
   // Distribute any rounding remainder across remaining non-zero sectors (largest first)
   while (remaining > 0) {
-    const sorted = [...ELEMENT_KEYS].sort((a, b) => nextDev[b] - nextDev[a]);
+    const sorted = [...DEV_SECTOR_KEYS].sort((a, b) => nextDev[b] - nextDev[a]);
     const pick = sorted.find((k) => nextDev[k] > 0);
     if (!pick) break;
     nextDev[pick] -= 1;
@@ -2175,10 +2187,10 @@ export function addProsperityToDevelopment(
 ): TownDevelopment {
   const targetAdd = Math.max(0, Math.round(amount));
   if (targetAdd <= 0) return { ...dev };
-  const perSector = Math.floor(targetAdd / ELEMENT_KEYS.length);
-  const remainder = targetAdd % ELEMENT_KEYS.length;
+  const perSector = Math.floor(targetAdd / DEV_SECTOR_KEYS.length);
+  const remainder = targetAdd % DEV_SECTOR_KEYS.length;
   const nextDev: TownDevelopment = { ...dev };
-  ELEMENT_KEYS.forEach((key, idx) => {
+  DEV_SECTOR_KEYS.forEach((key, idx) => {
     nextDev[key] += perSector + (idx < remainder ? 1 : 0);
   });
   return nextDev;
@@ -2355,6 +2367,7 @@ export function resolveDayDispatches(
     nextBossEligibleWeek?: number;
     sanctuaryWardUsedWeek?: number;
     npcActors?: NpcActorState[];
+    factionDominance?: FactionDominanceState;
   }
 ): {
   updatedParties: AdventurerParty[];
@@ -2367,6 +2380,8 @@ export function resolveDayDispatches(
   nextMaterials: number;
   nextFactions: FactionStanding;
   nextSurveyRegions: SurveyRegionState[];
+  nextNpcActors: NpcActorState[];
+  nextFactionDominance: FactionDominanceState;
   nextScenarioRoute: ScenarioRoute | null;
   lockedScenarioRoute: ScenarioRoute | null;
   nextScenarioTrack: ScenarioTrack;
@@ -2394,8 +2409,34 @@ export function resolveDayDispatches(
       equipment: { ...m.equipment },
     })),
   }));
-  const npcActors = scenarioQuestContext?.npcActors ?? [];
-  const partyShareRate = getPartyQuestShareRate(npcActors);
+  const npcActors = (scenarioQuestContext?.npcActors ?? []).map((n) => ({
+    ...n,
+  }));
+  const startDominance: FactionDominanceState = scenarioQuestContext?.factionDominance ?? {
+    activeNpcId: null,
+    startedWeek: null,
+    pendingCheck: false,
+  };
+  const dominantNpcId = startDominance.activeNpcId;
+  const dominantPenalty = dominantNpcId
+    ? getDominanceWeeklyPenalty(dominantNpcId, currentTownLevel)
+    : null;
+  const partyShareRate = Math.max(
+    0.2,
+    getPartyQuestShareRate(npcActors) + (dominantPenalty?.shareRateDelta ?? 0)
+  );
+  const dominanceInnFeeMultBonus = dominantPenalty?.innFeeMultBonus ?? 0;
+  const dominanceEvents: DominanceEvent[] = [];
+  const nextFactionDominance: FactionDominanceState = { ...startDominance };
+  if (dominantPenalty) {
+    dominanceEvents.push({
+      npcId: dominantPenalty.npcId,
+      npcName: dominantPenalty.npcName,
+      kind: 'weekly_penalty',
+      title: '専横の継続',
+      summary: `【${dominantPenalty.npcName}の専横】${dominantPenalty.specificSummary}／${dominantPenalty.commonSummary}`,
+    });
+  }
   const innFeeEvents: InnFeeEvent[] = [];
   const partyPurseUpdates: PartyPurseUpdate[] = [];
   const justEnteredDebtIds = new Set<string>();
@@ -2519,8 +2560,6 @@ export function resolveDayDispatches(
     water: 0,
     wind: 0,
     earth: 0,
-    light: 0,
-    dark: 0,
   };
   let totalReputationDelta = 0;
   let totalThreatDelta = 0;
@@ -2544,8 +2583,16 @@ export function resolveDayDispatches(
         idx === quests.length - 1
           ? gain - distributed
           : Math.round((gain * Math.max(1, q.rewardProsperity)) / baseTotal);
-      developmentDeltas[sector] += Math.max(0, portion);
-      distributed += Math.max(0, portion);
+      const safePortion = Math.max(0, portion);
+      const targetSectors =
+        QUEST_CATEGORY_DEVELOPMENT_SECTORS[q.category] ?? [sector];
+      const perSector = Math.floor(safePortion / targetSectors.length);
+      const remainder = safePortion % targetSectors.length;
+      targetSectors.forEach((targetSector, targetIdx) => {
+        developmentDeltas[targetSector] +=
+          perSector + (targetIdx < remainder ? 1 : 0);
+      });
+      distributed += safePortion;
 
       const rippleAmount = 2 + q.difficulty;
       developmentDeltas[meta.rippleBoostSector] += rippleAmount;
@@ -2558,6 +2605,7 @@ export function resolveDayDispatches(
     outcome: DispatchOutcome
   ) => {
     for (const q of quests) {
+      if (q.isFactionCrisis) continue;
       const fId = getQuestFaction(q);
       const rivalId = FACTION_META[fId].rivalId;
       const [otherA, otherB] = getOtherFactionIds(fId);
@@ -2584,6 +2632,42 @@ export function resolveDayDispatches(
     if (outcome === 'great_success' || outcome === 'success') {
       troubleResolvedCount += quests.filter((q) => q.isTrouble).length;
       for (const q of quests) {
+        if (q.isFactionCrisis) {
+          const crisisNpcId = q.dominanceNpcId;
+          if (crisisNpcId) {
+            const trustDeltas = getDominanceFactionTrustDeltas(crisisNpcId);
+            addFactionDelta(trustDeltas.rivalFactionId, trustDeltas.rivalDelta);
+            addFactionDelta(
+              trustDeltas.dominantFactionId,
+              trustDeltas.dominantDelta
+            );
+            const npcIdx = npcActors.findIndex((n) => n.id === crisisNpcId);
+            if (npcIdx >= 0) {
+              const prevNpc = npcActors[npcIdx];
+              npcActors[npcIdx] = {
+                ...prevNpc,
+                threatLevel: Math.max(0, prevNpc.threatLevel - 1),
+                gauge: 0,
+                lastActionCard: null,
+                weakenedThisWeek: false,
+              };
+            }
+            if (nextFactionDominance.activeNpcId === crisisNpcId) {
+              nextFactionDominance.activeNpcId = null;
+              nextFactionDominance.startedWeek = null;
+              nextFactionDominance.pendingCheck = false;
+            }
+            dominanceEvents.push({
+              npcId: crisisNpcId,
+              npcName: getCrisisDominantName(crisisNpcId),
+              kind: 'resolved',
+              title: '専横の解消',
+              summary: `対勢力依頼の達成により${getCrisisDominantName(crisisNpcId)}の専横が解除された。脅威Lvが1下がり、メインストーリーが再開する。`,
+            });
+          }
+          completedScenarioTitles.push(q.title);
+          continue;
+        }
         if (!q.isScenario && !newlyResolvedCooldownTitles.includes(q.title)) {
           newlyResolvedCooldownTitles.push(q.title);
         }
@@ -2592,7 +2676,11 @@ export function resolveDayDispatches(
             newlyCompletedScenarioKeys.push(q.scenarioKey);
             completedScenarioTitles.push(q.title);
           }
-          if (q.isFinalBoss) {
+          if (
+            q.isFinalBoss &&
+            !q.isFactionCrisis &&
+            (q.scenarioKey === MAIN_FINAL_BOSS_KEY || isMainScenarioKey(q.scenarioKey))
+          ) {
             finalBossDefeated = true;
             defeatedFinalBossTitle = q.title;
           }
@@ -2728,7 +2816,12 @@ export function resolveDayDispatches(
       }
 
       // Constructive rest & guild training (inn fee charged; shortfall becomes debt)
-      const innFee = getInnFeeForParty(party, facilities, npcActors);
+      const innFee = getInnFeeForParty(
+        party,
+        facilities,
+        npcActors,
+        dominanceInnFeeMultBonus
+      );
       if (party.innCoveredThisWeek) {
         innFeeEvents.push({
           partyId: party.id,
@@ -3587,6 +3680,13 @@ export function resolveDayDispatches(
       !satisfactionDepartedIds.has(p.id) &&
       !debtDisbandedIds.has(p.id)
   );
+  if (dominantPenalty && dominantPenalty.fatigueGain > 0) {
+    for (const p of updatedParties) {
+      if (p.condition === 'on_mission') continue;
+      p.fatigue = Math.min(100, (p.fatigue ?? 0) + dominantPenalty.fatigueGain);
+      p.morale = Math.max(0, (p.morale ?? 65) - dominantPenalty.moraleLoss);
+    }
+  }
   const survivingPartyIds = new Set(updatedParties.map((p) => p.id));
   updatedCarriedDeskQuests = updatedCarriedDeskQuests.filter(
     (q) => !q.designatedPartyId || survivingPartyIds.has(q.designatedPartyId)
@@ -3604,8 +3704,6 @@ export function resolveDayDispatches(
     water: Math.max(0, currentDevelopment.water + developmentDeltas.water),
     wind: Math.max(0, currentDevelopment.wind + developmentDeltas.wind),
     earth: Math.max(0, currentDevelopment.earth + developmentDeltas.earth),
-    light: Math.max(0, currentDevelopment.light + developmentDeltas.light),
-    dark: Math.max(0, currentDevelopment.dark + developmentDeltas.dark),
   };
 
   let totalProsperityLost = 0;
@@ -3635,6 +3733,23 @@ export function resolveDayDispatches(
     reputationNotes.push(`敵襲による街被害の責任 -${raidRepLoss}`);
   }
 
+  if (dominantPenalty) {
+    const dominanceProsperity = deductProsperityFromDevelopment(
+      nextDevelopment,
+      dominantPenalty.commonProsperityLoss
+    );
+    nextDevelopment = dominanceProsperity.nextDev;
+    totalProsperityLost += dominanceProsperity.actualLost;
+    const totalRepLoss =
+      dominantPenalty.commonReputationLoss + Math.abs(dominantPenalty.reputationDelta);
+    if (totalRepLoss > 0) {
+      totalReputationDelta -= totalRepLoss;
+      reputationNotes.push(
+        `【${dominantPenalty.npcName}の専横】評判 -${totalRepLoss}`
+      );
+    }
+  }
+
   const adjustedNextReputation = Math.max(
     0,
     Math.min(100, currentReputation + totalReputationDelta)
@@ -3659,29 +3774,17 @@ export function resolveDayDispatches(
     enemyRaidEvents.length > 0 && (nextProsperity <= 0 || droppedBelowLv2);
   const nextHighestTownLevel = Math.max(priorPeakTownLevel, nextTownLevel);
 
-  // Lock main scenarioRoute when the first Chapter 3 attribute boss is defeated
+  // Attribute trials are side content; the main story no longer locks to a route.
   let nextScenarioRoute: ScenarioRoute | null = scenarioRoute;
-  let lockedScenarioRoute: ScenarioRoute | null = null;
+  const lockedScenarioRoute: ScenarioRoute | null = null;
   let defeatedAttributeRoute: ScenarioRoute | null = null;
   for (const r of ELEMENT_KEYS) {
     if (newlyCompletedScenarioKeys.includes(ATTRIBUTE_CH3_BOSS_KEYS[r])) {
       defeatedAttributeRoute = r;
-      if (!nextScenarioRoute) {
-        nextScenarioRoute = r;
-        lockedScenarioRoute = r;
-      }
       break;
     }
   }
-  const defeatedAnyBoss =
-    Boolean(
-      bossAssaultReport &&
-        (bossAssaultReport.outcome === 'great_success' ||
-          bossAssaultReport.outcome === 'success')
-    ) || newlyCompletedScenarioKeys.some((k) => k.includes('_boss'));
-  const nextScenarioTrack: ScenarioTrack = defeatedAnyBoss
-    ? 'main'
-    : currentScenarioTrack;
+  const nextScenarioTrack: ScenarioTrack = currentScenarioTrack;
 
   let freeTicketsGained = 0;
   let rankUpGoldBonus = 0;
@@ -3710,16 +3813,16 @@ export function resolveDayDispatches(
     water: nextDevelopment.water - currentDevelopment.water,
     wind: nextDevelopment.wind - currentDevelopment.wind,
     earth: nextDevelopment.earth - currentDevelopment.earth,
-    light: nextDevelopment.light - currentDevelopment.light,
-    dark: nextDevelopment.dark - currentDevelopment.dark,
   };
 
+  const dominanceGoldLoss = dominantPenalty?.commonGoldLoss ?? 0;
   const prePenaltyGoldDelta =
     grossGoldEarned +
     rankUpGoldBonus -
     securityDeductionGold -
     securityUpkeepGold -
-    reputationPenaltyGold;
+    reputationPenaltyGold -
+    dominanceGoldLoss;
   const prePenaltyProjected = currentGold + prePenaltyGoldDelta;
   const contractPenaltyGold =
     rawContractPenaltyGold > 0
@@ -3914,6 +4017,8 @@ export function resolveDayDispatches(
     nextMaterials,
     nextFactions: workingFactions,
     nextSurveyRegions: workingSurveyRegions,
+    nextNpcActors: npcActors,
+    nextFactionDominance,
     nextScenarioRoute,
     lockedScenarioRoute,
     nextScenarioTrack,
@@ -3975,6 +4080,7 @@ export function resolveDayDispatches(
       totalProsperityLost,
       completedScenarioTitles,
       unlockedBossTitle,
+      dominanceEvents,
       debtDisbands,
       debtWarnings,
       innFeeEvents,

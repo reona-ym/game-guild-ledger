@@ -152,6 +152,12 @@
   padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
 }
 
+.diamond-chart-grid {
+  display: grid;
+  gap: 0.5rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+}
+
 @keyframes npcCutInBand {
   0% {
     opacity: 0;

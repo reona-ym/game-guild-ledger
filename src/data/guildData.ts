@@ -199,6 +199,13 @@ export const ELEMENT_INFO: Record<
   },
 };
 
+export const DEV_SECTOR_LABELS: Record<DevelopmentSector, string> = {
+  fire: '火',
+  water: '水',
+  wind: '風',
+  earth: '土',
+};
+
 export const QUEST_CATEGORY_META: Record<
   QuestCategory,
   {
@@ -211,8 +218,20 @@ export const QUEST_CATEGORY_META: Record<
   water: { label: '調査・探索', shortLabel: '調査', sector: 'water' },
   wind: { label: '高所・急行', shortLabel: '急行', sector: 'wind' },
   earth: { label: '防衛・採掘', shortLabel: '採掘', sector: 'earth' },
-  light: { label: '護衛・浄化', shortLabel: '浄化', sector: 'light' },
-  dark: { label: '治安・回収', shortLabel: '治安', sector: 'dark' },
+  light: { label: '護衛・浄化', shortLabel: '浄化', sector: 'wind' },
+  dark: { label: '治安・回収', shortLabel: '治安', sector: 'earth' },
+};
+
+export const QUEST_CATEGORY_DEVELOPMENT_SECTORS: Record<
+  QuestCategory,
+  DevelopmentSector[]
+> = {
+  fire: ['fire'],
+  water: ['water'],
+  wind: ['wind'],
+  earth: ['earth'],
+  light: ['wind', 'fire'],
+  dark: ['earth', 'water'],
 };
 
 export const DEVELOPMENT_SECTOR_META: Record<
@@ -246,8 +265,8 @@ export const DEVELOPMENT_SECTOR_META: Record<
       '討伐司令官・有力武門からの名指し依頼。指定された部隊のみ受注でき、断る際はキャンセル料が必要です。',
     rippleBoostSector: 'earth',
     rippleBoostNote: '開拓地周辺の安全が確保され開墾・採掘が微増',
-    rippleStrainSector: 'light',
-    rippleStrainNote: '遠征討伐の負傷手当で救護院の負担が微増',
+    rippleStrainSector: 'wind',
+    rippleStrainNote: '遠征討伐の動員で街道・駅伝の手配が微減',
   },
   water: {
     label: '学術・観測院',
@@ -278,8 +297,8 @@ export const DEVELOPMENT_SECTOR_META: Record<
       '街道・駅伝の遅延が連鎖しており、後回しにするほど緊急度と危険度が増していく。',
     patronReason:
       '大商隊・郵便協会の有力者からの名指し依頼。指定された部隊のみ受注でき、断る際はキャンセル料が必要です。',
-    rippleBoostSector: 'dark',
-    rippleBoostNote: '連絡網の高速化で諜報・巡回連携が微増',
+    rippleBoostSector: 'water',
+    rippleBoostNote: '街道整備で遠方の調査・観測が進み学術・観測院が微増',
     rippleStrainSector: 'fire',
     rippleStrainNote: '遠方急行が重なり討伐拠点の動員余力が微減',
   },
@@ -299,40 +318,6 @@ export const DEVELOPMENT_SECTOR_META: Record<
     rippleBoostNote: '石材と武具資材の供給により武備・討伐拠点が微増',
     rippleStrainSector: 'wind',
     rippleStrainNote: '重量物の運搬が続き街道の路面整備が微減',
-  },
-  light: {
-    label: '神殿・救護院',
-    investLabel: '神殿投資',
-    effectShort: '護衛依頼増・報酬↑',
-    effectText: '護衛・浄化の正規依頼が集まり報酬も微増（不足で厄介ごと増）',
-    targetCategory: 'light',
-    recurringReason:
-      '神殿・救護院の手が足りず、対応を急ぐ必要があります。',
-    escalatingReason:
-      '救護・浄化が追いつかず住民の不安や穢れが拡大中。放置すると事態が悪化する。',
-    patronReason:
-      '大聖堂・有力寄進者からの名指し依頼。指定された部隊のみ受注でき、断る際はキャンセル料が必要です。',
-    rippleBoostSector: 'water',
-    rippleBoostNote: '聖域の古記録や治療知見が学術・観測院を微増',
-    rippleStrainSector: 'dark',
-    rippleStrainNote: '清廉な統制の強化で諜報・裏ルートの融通が微減',
-  },
-  dark: {
-    label: '諜報・治安局',
-    investLabel: '諜報投資',
-    effectShort: '特務依頼増・報酬↑',
-    effectText: '治安・回収の特務依頼が増え報酬も微増（不足で厄介ごと増）',
-    targetCategory: 'dark',
-    recurringReason:
-      '諜報・治安局の巡回が手薄なため、対応を急ぐ必要があります。',
-    escalatingReason:
-      '監視網の隙を突いて悪党が勢いを増しており、放置するほど街の脅威が悪化する。',
-    patronReason:
-      '領主筋・裏社会の有力者からの名指し依頼。指定された部隊のみ受注でき、断る際はキャンセル料が必要です。',
-    rippleBoostSector: 'fire',
-    rippleBoostNote: '押収物資と裏資金の一部が武備・討伐拠点へ回り微増',
-    rippleStrainSector: 'light',
-    rippleStrainNote: '強引な裏処理により神殿・救護院の心証が微減',
   },
 };
 

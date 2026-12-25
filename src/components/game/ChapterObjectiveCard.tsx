@@ -1,10 +1,9 @@
 import { Crown, Flag, Swords } from 'lucide-react';
-import { DEVELOPMENT_SECTOR_META } from '../../data/guildData';
 import {
-  ATTRIBUTE_TRIAL_THRESHOLD,
   getScenarioProgress,
   SCENARIO_ROUTES,
 } from '../../data/scenarioData';
+import { getCrisisDominantName } from '../../data/dominanceData';
 import { ScenarioRoute, TownDevelopment } from '../../types/game';
 import { ElementSymbol } from '../AttributeIcon';
 
@@ -25,14 +24,12 @@ export function ChapterObjectiveCard({
   activeBossInProgress,
   bossAssaultCommitted = false,
   recommendedRoute = 'fire',
-  development,
   compact = false,
   className = '',
 }: ChapterObjectiveCardProps) {
   const activeRouteDef = scenarioProgress.routeDef;
   const displayRoute = scenarioProgress.activeDisplayRoute ?? recommendedRoute;
   const displayRouteDef = SCENARIO_ROUTES[displayRoute];
-  const topSectorValue = development?.[recommendedRoute] ?? 0;
 
   return (
     <div
@@ -67,8 +64,8 @@ export function ChapterObjectiveCard({
             : compact
               ? scenarioProgress.waitingForTownLevel
                 ? `街Lv.${scenarioProgress.waitingForTownLevel}待ち`
-                : scenarioProgress.waitingForAttributeThreshold
-                  ? `属性${scenarioProgress.waitingForAttributeThreshold.currentValue}/${scenarioProgress.waitingForAttributeThreshold.requiredValue}`
+                : scenarioProgress.waitingForFactionDominance
+                  ? '専横中断中'
                   : scenarioProgress.waitingForPrereqPower
                     ? `前提戦力${scenarioProgress.waitingForPrereqPower.current}/${scenarioProgress.waitingForPrereqPower.required}`
                     : scenarioProgress.waitingForPrereqInterval
@@ -80,7 +77,9 @@ export function ChapterObjectiveCard({
                             ? '総力戦予定'
                             : '討伐目標'
                           : `${scenarioProgress.completedPrereqCount}/${scenarioProgress.totalPrereqCount}`
-              : `第${scenarioProgress.currentChapterDef.chapter}章 / 全5章`}
+              : scenarioProgress.isShowingAttributeChallenge
+                ? `属性試練 第${scenarioProgress.currentChapterDef.chapter}章 / 全3章`
+                : `第${scenarioProgress.currentChapterDef.chapter}章 / 全5章`}
         </span>
       </div>
 
@@ -92,14 +91,7 @@ export function ChapterObjectiveCard({
         >
           <span className="inline-flex min-w-0 items-center gap-1.5">
             <ElementSymbol element={activeRouteDef.route} size={12} showLabel={false} />
-            <span className="truncate">{activeRouteDef.routeTitle}</span>
-            {scenarioProgress.isShowingAttributeChallenge &&
-              scenarioProgress.activeDisplayRoute &&
-              scenarioProgress.activeDisplayRoute !== activeRouteDef.route && (
-                <span className="shrink-0 text-[10px] font-normal text-emerald-300">
-                  （試練中：{DEVELOPMENT_SECTOR_META[scenarioProgress.activeDisplayRoute].label}）
-                </span>
-              )}
+            <span className="truncate">属性試練：{activeRouteDef.routeTitle}</span>
           </span>
           <span className="shrink-0 font-mono-tabular text-[10px] font-normal text-[#bba993]">
             属性ボス {scenarioProgress.defeatedAttributeRoutes.length}/6
@@ -107,19 +99,21 @@ export function ChapterObjectiveCard({
         </div>
       ) : (
         <div
-          className={`flex items-center gap-1.5 text-[10px] text-[#c7b6a1] ${
+          className={`flex items-center justify-between gap-1.5 text-[10px] text-[#c7b6a1] ${
             compact ? 'mt-1' : 'mt-2'
           }`}
         >
-          <ElementSymbol element={displayRoute} size={11} showLabel={false} />
           <span className="truncate">
-            {scenarioProgress.isShowingAttributeChallenge
-              ? `第3章属性試練：${displayRouteDef.routeTitle}`
-              : scenarioProgress.waitingForAttributeThreshold
-                ? `Lv.3達成 · 現最高 ${DEVELOPMENT_SECTOR_META[recommendedRoute].label} ${scenarioProgress.waitingForAttributeThreshold.currentValue}/${ATTRIBUTE_TRIAL_THRESHOLD}`
-                : compact
-                  ? `街Lv.3＆属性${ATTRIBUTE_TRIAL_THRESHOLD}で第3章へ`
-                  : `街Lv.3＆属性${ATTRIBUTE_TRIAL_THRESHOLD}以上で属性試練（現最高：${DEVELOPMENT_SECTOR_META[recommendedRoute].label}${development ? ` ${topSectorValue}` : ''}）`}
+            {scenarioProgress.waitingForFactionDominance
+              ? `専横中：${getCrisisDominantName(scenarioProgress.waitingForFactionDominance)}（対勢力依頼で解除）`
+              : scenarioProgress.waitingForTownLevel
+                ? '街Lv.3到達で第3章と全6属性試練が解放'
+                : scenarioProgress.isShowingAttributeChallenge
+                  ? `属性試練：${displayRouteDef.routeTitle}`
+                  : 'メインストーリー（全5章）'}
+          </span>
+          <span className="shrink-0 font-mono-tabular text-[10px] font-normal text-[#bba993]">
+            属性ボス {scenarioProgress.defeatedAttributeRoutes.length}/6
           </span>
         </div>
       )}
@@ -142,15 +136,16 @@ export function ChapterObjectiveCard({
       >
         {scenarioProgress.isCampaignCompleted ? (
           <span className="font-semibold text-amber-300">
-            {activeRouteDef?.routeTitle ?? '最終章'} 制覇済み
+            メインストーリー制覇済み（属性試練は継続可能）
+          </span>
+        ) : scenarioProgress.waitingForFactionDominance ? (
+          <span className="font-semibold text-rose-300">
+            {getCrisisDominantName(scenarioProgress.waitingForFactionDominance)}
+            が専横中：対勢力依頼を1本クリアするとメインが再開
           </span>
         ) : scenarioProgress.waitingForTownLevel ? (
           <span className="font-semibold text-amber-300">
-            次の章：街Lv.{scenarioProgress.waitingForTownLevel} に発展させる
-          </span>
-        ) : scenarioProgress.waitingForAttributeThreshold ? (
-          <span className="font-semibold text-amber-300">
-            第3章へ：いずれかの属性を {scenarioProgress.waitingForAttributeThreshold.requiredValue} 以上にする
+            次の章：街Lv.{scenarioProgress.waitingForTownLevel} に発展させる（第3章・属性試練解放）
           </span>
         ) : scenarioProgress.waitingForPrereqPower ? (
           <div className="space-y-1">

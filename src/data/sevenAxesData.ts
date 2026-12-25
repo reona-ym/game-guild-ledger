@@ -579,18 +579,10 @@ export const INITIAL_FACTION_STANDING: FactionStanding = {
   explorers: 50,
 };
 
-export const ALIGNMENT_LABEL: Record<FactionAlignment, string> = {
-  justice: '正義',
-  good: '善',
-  chaos: '混沌',
-  evil: '悪',
-};
-
 export interface FactionMeta {
   id: FactionId;
   name: string;
   alignment: FactionAlignment;
-  alignmentLabel: string;
   rivalId: FactionId;
   primaryElements: ElementType[];
   perkSummary: string;
@@ -602,7 +594,6 @@ export const FACTION_META: Record<FactionId, FactionMeta> = {
     id: 'lords',
     name: '領主衛兵隊',
     alignment: 'justice',
-    alignmentLabel: '正義',
     rivalId: 'explorers',
     primaryElements: ['earth', 'fire'],
     perkSummary:
@@ -613,7 +604,6 @@ export const FACTION_META: Record<FactionId, FactionMeta> = {
     id: 'sanctuary',
     name: '聖堂魔術院',
     alignment: 'good',
-    alignmentLabel: '善',
     rivalId: 'merchants',
     primaryElements: ['fire', 'wind', 'light'],
     perkSummary:
@@ -624,7 +614,6 @@ export const FACTION_META: Record<FactionId, FactionMeta> = {
     id: 'explorers',
     name: '冒険者連盟',
     alignment: 'chaos',
-    alignmentLabel: '混沌',
     rivalId: 'lords',
     primaryElements: ['wind', 'water'],
     perkSummary:
@@ -635,7 +624,6 @@ export const FACTION_META: Record<FactionId, FactionMeta> = {
     id: 'merchants',
     name: '商業組合',
     alignment: 'evil',
-    alignmentLabel: '悪',
     rivalId: 'sanctuary',
     primaryElements: ['water', 'earth', 'dark'],
     perkSummary:
@@ -707,17 +695,17 @@ export function getQuestFaction(quest: Quest): FactionId {
   }
   switch (quest.weakness ?? quest.category) {
     case 'light':
-      return 'sanctuary'; // 善のみ
+      return 'sanctuary';
     case 'dark':
-      return 'merchants'; // 悪のみ
+      return 'merchants';
     case 'earth':
-      return quest.difficulty >= 3 ? 'lords' : 'merchants'; // 正義 / 悪
+      return quest.difficulty >= 3 ? 'lords' : 'merchants';
     case 'fire':
-      return quest.difficulty >= 3 ? 'lords' : 'sanctuary'; // 正義 / 善
+      return quest.difficulty >= 3 ? 'lords' : 'sanctuary';
     case 'wind':
-      return quest.difficulty >= 3 ? 'explorers' : 'sanctuary'; // 混沌 / 善
+      return quest.difficulty >= 3 ? 'explorers' : 'sanctuary';
     case 'water':
-      return quest.difficulty >= 3 ? 'explorers' : 'merchants'; // 混沌 / 悪
+      return quest.difficulty >= 3 ? 'explorers' : 'merchants';
   }
 }
 

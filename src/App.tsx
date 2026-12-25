@@ -63,10 +63,19 @@ import {
   getRecommendedRouteFromDevelopment,
   getScenarioProgress,
   getTutorialTip,
+  isAttributeTrialCompleted,
   isFinalBossCleared,
+  MAIN_FINAL_BOSS_KEY,
+  MAIN_STORY_ENDING,
   ROUTE_ORDER,
   SCENARIO_ROUTES,
 } from './data/scenarioData';
+import {
+  DOMINANCE_START_TITLE,
+  createFactionCrisisQuest,
+  getCrisisDominantName,
+  getDominanceCandidate,
+} from './data/dominanceData';
 import {
   buildGuildSupplyItem,
   buildMerchantCustomOrderItem,
@@ -124,6 +133,7 @@ import {
   ElementType,
   EquipmentSlot,
   FacilityId,
+  FactionDominanceState,
   FactionId,
   FactionStanding,
   GameState,
@@ -166,12 +176,9 @@ import { sortQuests } from './utils/questSort';
 import {
   APP_SEMVER,
   APP_VERSION,
-  ClearedRouteRecord,
   clearSavedGame,
-  loadClearedRoutes,
   loadSavedGame,
   ResumableGameState,
-  saveClearedRoute,
   SavedGameData,
   saveGame,
 } from './utils/saveGame';
@@ -180,6 +187,11 @@ import { sound } from './utils/sound';
 const INITIAL_REPUTATION = 30;
 const FREE_DISMISS_REP_PENALTY = 5;
 const REROLL_SCOUT_COST = 15;
+const INITIAL_FACTION_DOMINANCE: FactionDominanceState = {
+  activeNpcId: null,
+  startedWeek: null,
+  pendingCheck: false,
+};
 const INVEST_PROSPERITY_GAIN_MIN = 25;
 const INVEST_PROSPERITY_GAIN_MAX = 320;
 const ELEMENT_JP_LABEL: Record<ElementType, string> = {
@@ -257,14 +269,13 @@ export default function App() {
     'no_parties' | 'bankrupt' | 'town_collapsed'
   >('no_parties');
   const [tutorialDismissed, setTutorialDismissed] = useState<boolean>(false);
+  const [isBattleOpeningGuideOpen, setIsBattleOpeningGuideOpen] =
+    useState<boolean>(false);
   const [victoryAcknowledged, setVictoryAcknowledged] = useState<boolean>(false);
 
   const [savedGame, setSavedGame] = useState<SavedGameData | null>(() =>
     loadSavedGame()
   );
-  const [clearedRoutes, setClearedRoutes] = useState<
-    Partial<Record<ScenarioRoute, ClearedRouteRecord>>
-  >(() => loadClearedRoutes());
   const [activeArea, setActiveArea] = useState<ActiveArea>('desk');
   const [townTabRequest, setTownTabRequest] = useState<{
     tab: 'town' | 'facilities' | 'diplomacy';
@@ -292,6 +303,8 @@ export default function App() {
   const [npcActors, setNpcActors] = useState<NpcActorState[]>(() =>
     createInitialNpcStates()
   );
+  const [factionDominance, setFactionDominance] =
+    useState<FactionDominanceState>(INITIAL_FACTION_DOMINANCE);
   const [playerHand, setPlayerHand] = useState<PlayerHandCard[]>([]);
   const [turnPhase, setTurnPhase] = useState<TurnPhase>('player_turn');
   const [remainingBattleActions, setRemainingBattleActions] = useState<number>(
@@ -421,6 +434,8 @@ export default function App() {
       scenarioRoute,
       activeScenarioTrack,
       completedScenarioKeys,
+      mainStoryVersion: 2,
+      factionDominance,
       highestTownLevel,
       tutorialDismissed,
       victoryAcknowledged,
@@ -466,6 +481,7 @@ export default function App() {
     scenarioRoute,
     activeScenarioTrack,
     completedScenarioKeys,
+    factionDominance,
     highestTownLevel,
     dailyQuestSwapCount,
     questCooldowns,
@@ -645,7 +661,8 @@ export default function App() {
         day,
         nextPrereqEligibleWeek,
         nextBossEligibleWeek,
-        activeDeskTrialRoute
+        activeDeskTrialRoute,
+        factionDominance.activeNpcId
       ),
     [
       completedScenarioKeys,
@@ -658,7 +675,15 @@ export default function App() {
       nextPrereqEligibleWeek,
       nextBossEligibleWeek,
       activeDeskTrialRoute,
+      factionDominance.activeNpcId,
     ]
+  );
+  const dominantNpc = useMemo(
+    () =>
+      factionDominance.activeNpcId
+        ? (npcActors.find((n) => n.id === factionDominance.activeNpcId) ?? null)
+        : null,
+    [factionDominance.activeNpcId, npcActors]
   );
 
   const activeBossInDesk = useMemo(
@@ -726,9 +751,17 @@ export default function App() {
       parties,
       hasAnyLv2Plus,
       hasTroubleInHand,
-      Boolean(activeBossInDesk)
+      Boolean(activeBossInDesk),
+      dominantNpc ? getCrisisDominantName(dominantNpc.id) : null
     );
-  }, [tutorialDismissed, parties, deskQuests, day, activeBossInDesk]);
+  }, [
+    tutorialDismissed,
+    parties,
+    deskQuests,
+    day,
+    activeBossInDesk,
+    dominantNpc,
+  ]);
 
   function startNewGame() {
     const starterParties = createStarterParties();
@@ -796,6 +829,7 @@ export default function App() {
     setDayReport(null);
     setDispatchTransition(null);
     setNpcActors(npcResult.nextNpcs);
+    setFactionDominance(INITIAL_FACTION_DOMINANCE);
     setPlayerHand(freshCards);
     setRemainingBattleActions(MAX_BATTLE_ACTIONS_PER_TURN);
     setNpcRevealQueue(npcResult.actions);
@@ -839,6 +873,7 @@ export default function App() {
     setTutorialDismissed(false);
     setVictoryAcknowledged(false);
     setActiveArea('desk');
+    setIsBattleOpeningGuideOpen(true);
     setIsRecordsOpen(false);
     setIsPartyDrawerOpen(false);
     setIsTownSheetOpen(false);
@@ -863,6 +898,8 @@ export default function App() {
       return;
     }
     const restoredTrack: ScenarioTrack = data.activeScenarioTrack ?? 'main';
+    const restoredDominance: FactionDominanceState =
+      data.factionDominance ?? INITIAL_FACTION_DOMINANCE;
     const hasScenarioInProgress =
       Object.values(data.partyAssignments).flat().some((q) => q.isScenario) ||
       data.parties.some((p) => p.activeMission?.quests.some((q) => q.isScenario));
@@ -880,7 +917,9 @@ export default function App() {
           data.development,
           restoredTrack,
           restoredNextPrereqWeek,
-          restoredNextBossWeek
+          restoredNextBossWeek,
+          null,
+          restoredDominance.activeNpcId
         );
     let migratedDeskQuests = data.deskQuests.filter((q) => !q.isBoss);
     if (!hasScenarioInProgress && !restoredScenario?.isBoss) {
@@ -893,10 +932,13 @@ export default function App() {
         data.parties,
         data.day,
         restoredNextPrereqWeek,
-        restoredNextBossWeek
+        restoredNextBossWeek,
+        null,
+        restoredDominance.activeNpcId
       );
       const expectedPrereq =
         !restoredProgress.waitingForTownLevel &&
+        !restoredProgress.waitingForFactionDominance &&
         !restoredProgress.waitingForAttributeThreshold &&
         !restoredProgress.waitingForPrereqPower &&
         !restoredProgress.waitingForPrereqInterval &&
@@ -907,15 +949,40 @@ export default function App() {
           : null;
       if (expectedPrereq) {
         const cleaned = migratedDeskQuests.filter(
-          (q) => !q.isScenario || q.scenarioKey === expectedPrereq.scenarioKey
+          (q) =>
+            !q.isScenario ||
+            (!q.isFactionCrisis && q.scenarioKey === expectedPrereq.scenarioKey)
         );
         if (!cleaned.some((q) => q.scenarioKey === expectedPrereq.scenarioKey)) {
           cleaned.unshift(buildScenarioQuest(expectedPrereq, data.day));
         }
         migratedDeskQuests = cleaned;
       } else {
-        migratedDeskQuests = migratedDeskQuests.filter((q) => !q.isScenario);
+        migratedDeskQuests = migratedDeskQuests.filter(
+          (q) =>
+            !q.isScenario ||
+            (Boolean(restoredDominance.activeNpcId) && Boolean(q.isFactionCrisis))
+        );
       }
+    }
+    if (
+      restoredDominance.activeNpcId &&
+      !Object.values(data.partyAssignments)
+        .flat()
+        .some((q) => q.isFactionCrisis) &&
+      !data.parties.some((p) =>
+        p.activeMission?.quests.some((q) => q.isFactionCrisis)
+      ) &&
+      !migratedDeskQuests.some((q) => q.isFactionCrisis)
+    ) {
+      migratedDeskQuests = [
+        createFactionCrisisQuest(
+          restoredDominance.activeNpcId,
+          data.townLevel,
+          restoredDominance.startedWeek ?? data.day
+        ),
+        ...migratedDeskQuests,
+      ];
     }
     const sortedLoaded = sortQuests(migratedDeskQuests);
     const validSelectedId =
@@ -971,6 +1038,7 @@ export default function App() {
     setMerchantDiscountTicket(Boolean(data.merchantDiscountTicket));
     setFreeSwapBonus(data.freeSwapBonus ?? 0);
     setNpcActors(data.npcActors ?? createInitialNpcStates());
+    setFactionDominance(restoredDominance);
     setPlayerHand((data.playerHand ?? refillPlayerHand([])).slice(0, MAX_DRAWN_HAND_SIZE));
     setRemainingBattleActions(
       typeof data.remainingBattleActions === 'number'
@@ -989,6 +1057,7 @@ export default function App() {
     setTutorialDismissed(Boolean(data.tutorialDismissed));
     setVictoryAcknowledged(false);
     setActiveArea('desk');
+    setIsBattleOpeningGuideOpen(false);
     setIsRecordsOpen(false);
     setIsPartyDrawerOpen(false);
     setIsTownSheetOpen(false);
@@ -1017,6 +1086,7 @@ export default function App() {
       setSavedGame(loadSavedGame());
     }
     setActiveArea('desk');
+    setIsBattleOpeningGuideOpen(false);
     setIsRecordsOpen(false);
     setIsPartyDrawerOpen(false);
     setIsTownSheetOpen(false);
@@ -1152,6 +1222,7 @@ export default function App() {
   function switchScenarioTrack(track: ScenarioTrack) {
     if (gameState !== 'PLAYING') return;
     if (scenarioQuest?.isBoss || bossAssaultCommitted) return;
+    if (factionDominance.activeNpcId) return;
     const hasScenarioInProgress =
       Object.values(partyAssignments).flat().some((q) => q.isScenario) ||
       parties.some((p) => p.activeMission?.quests.some((q) => q.isScenario));
@@ -1166,11 +1237,14 @@ export default function App() {
       parties,
       day,
       nextPrereqEligibleWeek,
-      nextBossEligibleWeek
+      nextBossEligibleWeek,
+      null,
+      factionDominance.activeNpcId
     );
     setActiveScenarioTrack(track);
     if (
       !progress.waitingForTownLevel &&
+      !progress.waitingForFactionDominance &&
       !progress.waitingForAttributeThreshold &&
       !progress.waitingForPrereqPower &&
       !progress.waitingForPrereqInterval &&
@@ -1184,7 +1258,9 @@ export default function App() {
         const nextPrereq = buildScenarioQuest(progress.activeQuestTemplate, day);
         setScenarioQuest(null);
         setDeskQuests((prev) => {
-          const withoutScenario = prev.filter((q) => !q.isScenario);
+          const withoutScenario = prev.filter(
+            (q) => !q.isScenario || q.isFactionCrisis
+          );
           const next = [nextPrereq, ...withoutScenario];
           if (next.length > handCapacity) {
             const dropIdx = [...next]
@@ -1788,35 +1864,6 @@ export default function App() {
     sound.playSuccess();
   }
 
-  function startNextScenarioRoute(route: ScenarioRoute) {
-    if (clearedRoutes[route]) return;
-    const def = SCENARIO_ROUTES[route];
-    const firstTpl = def.chapters[0].prerequisites[0];
-    const newQuest = firstTpl ? buildScenarioQuest(firstTpl, day) : null;
-    setScenarioRoute(route);
-    setActiveScenarioTrack(route);
-    setBossAssaultCommitted(false);
-    setScenarioQuest(newQuest?.isBoss ? newQuest : null);
-    if (newQuest && !newQuest.isBoss) {
-      setDeskQuests((prev) => [
-        newQuest,
-        ...prev.filter((q) => !q.isScenario),
-      ]);
-      setSelectedQuestId(newQuest.id);
-    }
-    setChronicle((prev) =>
-      [
-        {
-          day,
-          message: `【新たな物語】現在のギルドを引き継ぎ、シナリオ「${def.routeTitle}」への挑戦を開始した。`,
-          kind: 'growth' as const,
-        },
-        ...prev,
-      ].slice(0, 45)
-    );
-    sound.playLevelUp();
-  }
-
   function executeQuestSwap(
     targetQuest: Quest,
     targetCategory: ElementType | null,
@@ -2033,10 +2080,12 @@ export default function App() {
         day,
         nextPrereqEligibleWeek,
         effectiveNextBossWeek,
-        activeDeskTrialRoute
+        activeDeskTrialRoute,
+        factionDominance.activeNpcId
       );
       const nextTemplate =
         !updatedProgress.waitingForTownLevel &&
+        !updatedProgress.waitingForFactionDominance &&
         !updatedProgress.waitingForAttributeThreshold &&
         !updatedProgress.waitingForPrereqPower &&
         !updatedProgress.waitingForPrereqInterval &&
@@ -2054,7 +2103,9 @@ export default function App() {
           finalDev,
           activeScenarioTrack,
           nextPrereqEligibleWeek,
-          effectiveNextBossWeek
+          effectiveNextBossWeek,
+          activeDeskTrialRoute,
+          factionDominance.activeNpcId
         );
         if (refreshedBoss?.scenarioKey !== scenarioQuest?.scenarioKey) {
           setScenarioQuest(refreshedBoss);
@@ -2065,15 +2116,16 @@ export default function App() {
         );
         if (!alreadyInHand) {
           const isCh3Entry =
-            !scenarioRoute &&
             Object.values(ATTRIBUTE_CH3_PREREQ_KEYS).includes(
               nextTemplate.scenarioKey
-            );
+            ) || nextTemplate.scenarioKey === 'main_ch3_p1';
           const newPrereq = buildScenarioQuest(nextTemplate, day, {
             isPersistent: !isCh3Entry,
           });
           setDeskQuests((prev) => {
-            const withoutOldScenario = prev.filter((q) => !q.isScenario);
+            const withoutOldScenario = prev.filter(
+              (q) => !q.isScenario || q.isFactionCrisis
+            );
             const next = [newPrereq, ...withoutOldScenario];
             if (next.length > handCapacity) {
               const dropIdx = [...next]
@@ -2186,6 +2238,8 @@ export default function App() {
       nextMaterials,
       nextFactions,
       nextSurveyRegions,
+      nextNpcActors: updatedNpcActors,
+      nextFactionDominance: updatedFactionDominance,
       nextScenarioRoute,
       nextScenarioTrack,
       newlyCompletedScenarioKeys,
@@ -2221,6 +2275,7 @@ export default function App() {
         nextBossEligibleWeek,
         sanctuaryWardUsedWeek,
         npcActors,
+        factionDominance,
       }
     );
 
@@ -2247,6 +2302,8 @@ export default function App() {
     setHighestTownLevel(nextHighestTownLevel);
     setReputation(nextReputation);
     setThreat(nextThreat);
+    setNpcActors(updatedNpcActors);
+    setFactionDominance(updatedFactionDominance);
     if (nextScenarioRoute !== scenarioRoute) {
       setScenarioRoute(nextScenarioRoute);
     }
@@ -2333,10 +2390,20 @@ export default function App() {
         kind: 'growth',
       });
     }
+    for (const ev of report.dominanceEvents ?? []) {
+      newLogs.push({
+        day,
+        message:
+          ev.kind === 'resolved'
+            ? `【専横解除】${ev.summary}`
+            : `【勢力専横】${ev.summary}`,
+        kind: ev.kind === 'resolved' ? 'growth' : 'warning',
+      });
+    }
     if (report.lockedScenarioRoute) {
       newLogs.push({
         day,
-        message: `【主軸ルート確定】「${DEVELOPMENT_SECTOR_META[report.lockedScenarioRoute].label}」の属性試練を制し、「${SCENARIO_ROUTES[report.lockedScenarioRoute].routeTitle}」の第4章・最終章が開かれた！`,
+        message: `【主軸ルート確定】「${SCENARIO_ROUTES[report.lockedScenarioRoute].routeTitle}」の属性試練を制し、第4章・最終章が開かれた！`,
         kind: 'growth',
       });
     } else if (report.defeatedAttributeRoute) {
@@ -2642,7 +2709,9 @@ export default function App() {
       development,
       activeScenarioTrack,
       nextPrereqEligibleWeek,
-      nextBossEligibleWeek
+      nextBossEligibleWeek,
+      null,
+      factionDominance.activeNpcId
     );
     const freshHand = generateDailyQuestHand(
       nextDayNumber,
@@ -2659,22 +2728,62 @@ export default function App() {
       reputation,
       nextPrereqEligibleWeek,
       nextBossEligibleWeek,
-      factions
+      factions,
+      null,
+      factionDominance.activeNpcId
     );
     const npcResult = executeNpcTurnPhase(
       npcActors,
       parties,
       freshHand,
       townLevel,
-      nextDayNumber
+      nextDayNumber,
+      factionDominance.activeNpcId
     );
+    let nextDominance: FactionDominanceState = factionDominance;
+    let nextDeskQuests = npcResult.nextDeskQuests;
+    let nextScenarioQuest = nextScenario;
+    const dominanceLogs: ChronicleEntry[] = [];
+    if (!factionDominance.activeNpcId) {
+      const candidate = getDominanceCandidate(npcResult.nextNpcs);
+      const bossBlocking = Boolean(nextScenarioQuest?.isBoss);
+      if (candidate && bossBlocking) {
+        nextDominance = { ...nextDominance, pendingCheck: true };
+      } else if (candidate) {
+        nextDominance = {
+          activeNpcId: candidate,
+          startedWeek: nextDayNumber,
+          pendingCheck: false,
+        };
+        const crisisQuest = createFactionCrisisQuest(
+          candidate,
+          townLevel,
+          nextDayNumber
+        );
+        nextDeskQuests = [
+          crisisQuest,
+          ...nextDeskQuests.filter((q) => !q.isScenario),
+        ];
+        nextScenarioQuest = null;
+        const npcName = getCrisisDominantName(candidate);
+        const summary = `${npcName}が専横を開始。メインストーリーは中断し、対立勢力からの対勢力依頼が発生した。`;
+        dominanceLogs.push({
+          day: nextDayNumber,
+          message: `【${DOMINANCE_START_TITLE}】${summary}`,
+          kind: 'warning',
+        });
+      } else if (nextDominance.pendingCheck) {
+        nextDominance = { ...nextDominance, pendingCheck: false };
+      }
+    }
     const { nextHand: refilledHand, drawnCard } =
       drawOneCardForBattle(playerHand);
     setDay(nextDayNumber);
     setQuestCooldowns(nextCooldowns);
-    setDeskQuests(npcResult.nextDeskQuests);
+    setDeskQuests(nextDeskQuests);
     setParties(npcResult.nextParties);
     setNpcActors(npcResult.nextNpcs);
+    setFactionDominance(nextDominance);
     setPlayerHand(refilledHand);
     setRemainingBattleActions(MAX_BATTLE_ACTIONS_PER_TURN);
     setDrawnCardNotice({
@@ -2688,8 +2797,13 @@ export default function App() {
     setNpcRevealQueue(npcResult.actions);
     setNpcRevealIndex(0);
     setTurnPhase(npcResult.actions.length > 0 ? 'npc_turn' : 'player_turn');
-    if (npcResult.actions.length > 0 || npcResult.threatEvents.length > 0) {
+    if (
+      npcResult.actions.length > 0 ||
+      npcResult.threatEvents.length > 0 ||
+      dominanceLogs.length > 0
+    ) {
       setChronicle((prev) => [
+        ...dominanceLogs,
         ...npcResult.threatEvents.map((ev) => ({
           day: nextDayNumber,
           message: `【勢力脅威化】${ev.npcName}：${ev.title}（脅威${ev.threatLevelAfter}/3）`,
@@ -2697,13 +2811,13 @@ export default function App() {
         })),
         ...npcResult.actions.map((a) => ({
           day: nextDayNumber,
-          message: `【勢力介入】${a.npcName}「${a.title}」${a.triggeredConflict ? `［競合 ${a.conflictLabel}］` : ''}：${a.summary}`,
+          message: `【勢力介入】${a.npcName}「${a.title}」：${a.summary}`,
           kind: 'info' as const,
         })),
         ...prev,
       ].slice(0, 140));
     }
-    setScenarioQuest(nextScenario);
+    setScenarioQuest(nextScenarioQuest);
     setBossAssaultCommitted(false);
     setDetailModalQuest(null);
     setAssignModalQuest(null);
@@ -2715,7 +2829,7 @@ export default function App() {
     setSwapModalQuestId(null);
     setPartyAssignments({});
     setSurveyAssignments({});
-    setSelectedQuestId(sortQuests(npcResult.nextDeskQuests)[0]?.id ?? null);
+    setSelectedQuestId(sortQuests(nextDeskQuests)[0]?.id ?? null);
     setScoutCandidates([]);
     setDayReport(null);
     setIsPartyAssignOpen(false);
@@ -2743,6 +2857,7 @@ export default function App() {
     setTurnPhase('player_turn');
     setNpcRevealQueue([]);
     setNpcRevealIndex(0);
+    setIsBattleOpeningGuideOpen(false);
     setGameState('PLAYING');
     sound.playPaperSelect();
   }
@@ -2936,7 +3051,7 @@ export default function App() {
           );
           setGold((g) => Math.max(0, g - card.goldCost));
           applied = true;
-          logMsg = `【対策】「万事解決(${card.goldCost}G)」で「${targetQ.title}」の全勢力介入・競合を解除した。`;
+          logMsg = `【対策】「万事解決(${card.goldCost}G)」で「${targetQ.title}」の全勢力介入・制約を解除した。`;
         }
       } else if (targetPartyId) {
         const targetP = parties.find((p) => p.id === targetPartyId);
@@ -3006,16 +3121,6 @@ export default function App() {
       return;
     }
     if (dayReport?.finalBossDefeated) {
-      const resolvedRoute =
-        scenarioRoute ?? getRecommendedRouteFromDevelopment(development);
-      const nextCleared = saveClearedRoute({
-        route: resolvedRoute,
-        clearedDays: day,
-        clearedAt: Date.now(),
-        finalProsperity: prosperity,
-        finalReputation: reputation,
-      });
-      setClearedRoutes(nextCleared);
       setVictoryAcknowledged(false);
       setGameState('VICTORY');
       return;
@@ -3063,17 +3168,7 @@ export default function App() {
   }
 
   function finishVictoryAndReturnToTitle() {
-    const resolvedRoute =
-      scenarioRoute ?? getRecommendedRouteFromDevelopment(development);
-    const nextCleared = saveClearedRoute({
-      route: resolvedRoute,
-      clearedDays: day,
-      clearedAt: Date.now(),
-      finalProsperity: prosperity,
-      finalReputation: reputation,
-    });
-    setClearedRoutes(nextCleared);
-    // Keep save data intact so the player can continue and start another scenario route.
+    // Keep save data intact so the player can continue in the post-game.
     returnToTitleMenu(false);
   }
 
@@ -3113,6 +3208,7 @@ export default function App() {
           gold={gold}
           townLevel={townLevel}
           npcs={npcActors}
+          dominantNpcId={factionDominance.activeNpcId}
           deskQuests={deskQuests}
           parties={parties}
           hand={playerHand}
@@ -3128,6 +3224,8 @@ export default function App() {
           onFixedAttributeShift={handleFixedAttributeShift}
           onFixedLevelShift={handleFixedLevelShift}
           onPassToAssign={passCardBattle}
+          openingGuideOpen={isBattleOpeningGuideOpen}
+          onCloseOpeningGuide={() => setIsBattleOpeningGuideOpen(false)}
         />
         <QuestSwapModal
           quest={swapModalQuest}
@@ -3238,9 +3336,6 @@ export default function App() {
                   <p className="text-xs font-mono-tabular text-[#BBA993]">
                     自動保存 · 第{savedGame.day}週 · Lv.{savedGame.townLevel}{' '}
                     {getTownStage(savedGame.townLevel).title}
-                    {savedGame.scenarioRoute
-                      ? ` · ${SCENARIO_ROUTES[savedGame.scenarioRoute].routeTitle}`
-                      : ''}
                     {' · '}所持金 {savedGame.gold}G
                   </p>
                   <div className="grid grid-cols-2 gap-2.5 sm:flex sm:flex-wrap sm:items-center sm:gap-3">
@@ -3276,48 +3371,65 @@ export default function App() {
               )}
 
               <div className="rounded-lg border border-[#342820] bg-[#19130F]/90 p-3">
-                <div className="flex items-center justify-between gap-2 text-xs">
-                  <span className="inline-flex items-center gap-1.5 font-semibold text-[#E8DBC9]">
-                    <Crown size={13} className="text-amber-300" aria-hidden="true" />
-                    <span>制覇ルート記録</span>
-                  </span>
-                  <span className="font-mono-tabular text-[11px] text-amber-300">
-                    {ROUTE_ORDER.filter((r) => Boolean(clearedRoutes[r])).length} / 6
-                  </span>
-                </div>
-                <div className="mt-2 grid grid-cols-2 gap-1.5 sm:grid-cols-3">
-                  {ROUTE_ORDER.map((routeKey) => {
-                    const rec = clearedRoutes[routeKey];
-                    const def = SCENARIO_ROUTES[routeKey];
-                    return (
-                      <div
-                        key={routeKey}
-                        title={
-                          rec
-                            ? `${def.routeTitle}（最短 第${rec.clearedDays}週で制覇）`
-                            : `${def.routeTitle}（未制覇）`
-                        }
-                        className={`flex items-center justify-between gap-1.5 rounded border px-2 py-1 text-[11px] ${
-                          rec
-                            ? 'border-amber-500/40 bg-amber-950/25 text-[#F5EFE6]'
-                            : 'border-[#2D231B] bg-[#140F0C] text-[#786857]'
-                        }`}
-                      >
-                        <span className="inline-flex min-w-0 items-center gap-1.5">
-                          <ElementSymbol element={routeKey} size={11} showLabel={false} />
-                          <span className="truncate">{def.routeTitle}</span>
+                {(() => {
+                  const savedTrialKeys = savedGame?.completedScenarioKeys ?? [];
+                  const savedTrialCleared = ROUTE_ORDER.filter((r) =>
+                    isAttributeTrialCompleted(savedTrialKeys, r)
+                  ).length;
+                  const savedMainCleared = savedTrialKeys.includes(
+                    MAIN_FINAL_BOSS_KEY
+                  );
+                  return (
+                    <>
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="inline-flex items-center gap-1.5 font-semibold text-[#E8DBC9]">
+                          <Crown size={13} className="text-amber-300" aria-hidden="true" />
+                          <span>メインストーリー＆属性試練の記録</span>
                         </span>
-                        {rec && (
-                          <CheckCircle2
-                            size={11}
-                            className="shrink-0 text-emerald-400"
-                            aria-hidden="true"
-                          />
-                        )}
+                        <span className="font-mono-tabular text-[11px] text-amber-300">
+                          メイン{savedMainCleared ? '制覇' : '進行中'} · 試練{' '}
+                          {savedTrialCleared}/{ROUTE_ORDER.length}
+                        </span>
                       </div>
-                    );
-                  })}
-                </div>
+                      <div className="mt-2 grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+                        {ROUTE_ORDER.map((routeKey) => {
+                          const cleared = isAttributeTrialCompleted(
+                            savedTrialKeys,
+                            routeKey
+                          );
+                          const def = SCENARIO_ROUTES[routeKey];
+                          return (
+                            <div
+                              key={routeKey}
+                              title={
+                                cleared
+                                  ? `${def.routeTitle}（属性試練制覇済み）`
+                                  : `${def.routeTitle}（属性試練 未制覇）`
+                              }
+                              className={`flex items-center justify-between gap-1.5 rounded border px-2 py-1 text-[11px] ${
+                                cleared
+                                  ? 'border-amber-500/40 bg-amber-950/25 text-[#F5EFE6]'
+                                  : 'border-[#2D231B] bg-[#140F0C] text-[#786857]'
+                              }`}
+                            >
+                              <span className="inline-flex min-w-0 items-center gap-1.5">
+                                <ElementSymbol element={routeKey} size={11} showLabel={false} />
+                                <span className="truncate">{def.routeTitle}</span>
+                              </span>
+                              {cleared && (
+                                <CheckCircle2
+                                  size={11}
+                                  className="shrink-0 text-emerald-400"
+                                  aria-hidden="true"
+                                />
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </>
+                  );
+                })()}
               </div>
             </div>
 
@@ -3426,8 +3538,8 @@ export default function App() {
                     onToggleBossAssault={toggleBossAssaultCommit}
                     onLaunchBossAssaultNow={launchBossAssaultNow}
                     onSwitchScenarioTrack={switchScenarioTrack}
-                    clearedRoutes={clearedRoutes}
-                    onStartNextScenarioRoute={startNextScenarioRoute}
+                    completedScenarioKeys={completedScenarioKeys}
+                    dominantNpcId={factionDominance.activeNpcId}
                     tutorialTip={tutorialTip}
                     onDismissTutorial={() => setTutorialDismissed(true)}
                     sortedQuests={sortedDeskQuests}
@@ -3482,6 +3594,8 @@ export default function App() {
                     materials={materials}
                     facilities={facilities}
                     factions={factions}
+                    npcActors={npcActors}
+                    dominantNpcId={factionDominance.activeNpcId}
                     investProsperityGain={investProsperityGain}
                     onInvestSector={investInSector}
                     onUpgradeFacility={upgradeFacility}
@@ -3555,6 +3669,8 @@ export default function App() {
                   materials={materials}
                   facilities={facilities}
                   factions={factions}
+                  npcActors={npcActors}
+                  dominantNpcId={factionDominance.activeNpcId}
                   investProsperityGain={investProsperityGain}
                   onInvestSector={investInSector}
                   onUpgradeFacility={upgradeFacility}
@@ -3625,8 +3741,8 @@ export default function App() {
                   onToggleBossAssault={toggleBossAssaultCommit}
                   onLaunchBossAssaultNow={launchBossAssaultNow}
                   onSwitchScenarioTrack={switchScenarioTrack}
-                  clearedRoutes={clearedRoutes}
-                  onStartNextScenarioRoute={startNextScenarioRoute}
+                  completedScenarioKeys={completedScenarioKeys}
+                  dominantNpcId={factionDominance.activeNpcId}
                   tutorialTip={tutorialTip}
                   onDismissTutorial={() => setTutorialDismissed(true)}
                   sortedQuests={sortedDeskQuests}
@@ -4207,13 +4323,13 @@ export default function App() {
 
       {/* VICTORY MODAL */}
       {gameState === 'VICTORY' && (() => {
-        const activeVictoryRoute =
-          scenarioRoute ?? getRecommendedRouteFromDevelopment(development);
-        const victoryRouteDef = SCENARIO_ROUTES[activeVictoryRoute];
         const aceParty = [...parties].sort(
           (a, b) => b.level - a.level || b.completedQuests - a.completedQuests
         )[0];
         const topSector = getRecommendedRouteFromDevelopment(development);
+        const trialClearedCount = ROUTE_ORDER.filter((r) =>
+          isAttributeTrialCompleted(completedScenarioKeys, r)
+        ).length;
 
         return (
           <div
@@ -4224,25 +4340,23 @@ export default function App() {
           >
             <div className="max-h-[92dvh] w-full max-w-xl overflow-y-auto overscroll-contain rounded-xl border border-amber-500/55 bg-[#211A15] p-5 text-center text-[#F5EFE6] shadow-2xl sm:p-6">
               <div className="inline-flex items-center gap-2 rounded border border-amber-400/50 bg-amber-500/15 px-2.5 py-1 text-xs font-mono-tabular font-semibold text-amber-200">
-                <ElementSymbol element={activeVictoryRoute} size={13} showLabel={false} />
-                <span>
-                  完全制覇 · {victoryRouteDef.routeTitle}（第{day}週）
-                </span>
+                <Crown size={13} aria-hidden="true" />
+                <span>メインストーリー制覇 · 第{day}週</span>
               </div>
 
               <h2
                 id="victory-modal-title"
                 className="mt-3 font-display text-xl font-bold text-amber-200 sm:text-2xl [text-wrap:balance]"
               >
-                {victoryRouteDef.ending.headline}
+                {MAIN_STORY_ENDING.headline}
               </h2>
 
               <p className="mt-3 text-sm leading-relaxed text-[#E2D5C4]">
-                {victoryRouteDef.ending.summary}
+                {MAIN_STORY_ENDING.summary}
               </p>
 
               <p className="mt-3 rounded-lg border border-[#3A2E24] bg-[#19130F] px-3.5 py-2.5 text-xs italic leading-relaxed text-amber-200/90">
-                {victoryRouteDef.ending.epilogueQuote}
+                {MAIN_STORY_ENDING.epilogueQuote}
               </p>
 
               <div className="mt-4 grid grid-cols-2 gap-2.5 rounded-lg border border-[#3A2E24] bg-[#19130F] p-3 font-mono-tabular text-xs sm:grid-cols-4">
@@ -4275,13 +4389,13 @@ export default function App() {
                   <span>
                     最高発展分野：
                     <strong className="ml-1 text-amber-200">
-                      {DEVELOPMENT_SECTOR_META[topSector].label}
+                      {SCENARIO_ROUTES[topSector].routeTitle}
                     </strong>
                   </span>
                   <span>
                     属性試練制覇：
                     <strong className="ml-1 font-mono-tabular text-amber-200">
-                      {scenarioProgress.defeatedAttributeRoutes.length}/6属性
+                      {trialClearedCount}/6属性
                     </strong>
                   </span>
                   {aceParty && (

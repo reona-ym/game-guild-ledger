@@ -10,8 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import { motion, useReducedMotion } from 'motion/react';
-import { DEVELOPMENT_SECTOR_META } from '../data/guildData';
-import { ATTRIBUTE_TRIAL_THRESHOLD, SCENARIO_ROUTES } from '../data/scenarioData';
+import { SCENARIO_ROUTES } from '../data/scenarioData';
 import { ScenarioRoute } from '../types/game';
 import { getBaseInvestCost, getTownStage } from '../utils/gameLogic';
 import { ElementSymbol } from './AttributeIcon';
@@ -163,7 +162,7 @@ export function TownRankUpModal({
               <p className="flex items-center gap-1.5 font-semibold text-amber-200">
                 <Flag size={13} className="shrink-0" aria-hidden="true" />
                 <span>
-                  いずれかの属性を{ATTRIBUTE_TRIAL_THRESHOLD}以上に育てると、属性試練へ進めます。
+                  街Lv.3に到達！ メインストーリー第3章と、全6属性の属性試練が解放されました。
                 </span>
               </p>
             )}
@@ -179,9 +178,6 @@ export function TownRankUpModal({
                   />
                   <span>
                     {SCENARIO_ROUTES[event.lockedScenarioRoute].routeTitle}
-                  </span>
-                  <span className="text-[11px] font-normal text-emerald-300/90">
-                    （{DEVELOPMENT_SECTOR_META[event.lockedScenarioRoute].label}）
                   </span>
                 </p>
                 <p className="text-[11px] leading-relaxed text-[#D8CBB9]">

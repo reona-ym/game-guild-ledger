@@ -4,6 +4,7 @@ import {
   Coins,
   Flame,
   Scale,
+  ShieldAlert,
   ShieldCheck,
   Sparkles,
   UserCheck,
@@ -83,6 +84,7 @@ export function QuestStatusBadges({
   const penaltyWaived = isQuestPenaltyWaived(quest);
   const hasEscalatedTrouble = isEscalatedQuestTrouble(quest);
   const showTrouble = includeTrouble && Boolean(quest.isTrouble);
+  const showCrisis = Boolean(quest.isFactionCrisis);
   const showDesignated = includeDesignated && Boolean(quest.designatedPartyName);
   const showAttrMutation = includeMutations && Boolean(quest.originalWeakness);
   const showDiffMutation =
@@ -93,6 +95,7 @@ export function QuestStatusBadges({
   if (
     !showDesignated &&
     !showTrouble &&
+    !showCrisis &&
     !hasPenalty &&
     !showAttrMutation &&
     !showDiffMutation &&
@@ -125,6 +128,20 @@ export function QuestStatusBadges({
           <span className="truncate">
             {compact ? '専属' : `専属:${quest.designatedPartyName}`}
           </span>
+        </span>
+      )}
+
+      {showCrisis && (
+        <span
+          title="勢力専横への対勢力依頼。クリアで専横が解除されメインストーリーが再開します"
+          className={`${chipBase} ${
+            isParchment
+              ? 'bg-rose-900/20 text-rose-900'
+              : 'border border-rose-400/60 bg-rose-950/75 text-rose-100'
+          }`}
+        >
+          <ShieldAlert size={iconSize} className="shrink-0" aria-hidden="true" />
+          <span>対勢力</span>
         </span>
       )}
 

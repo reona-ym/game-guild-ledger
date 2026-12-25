@@ -1,7 +1,7 @@
 import {
   AdventurerParty,
-  DevelopmentSector,
   ElementType,
+  NpcId,
   Quest,
   QuestCategory,
   ScenarioRoute,
@@ -63,8 +63,8 @@ export interface ScenarioRouteDef {
   ending: ScenarioRouteEnding;
 }
 
-export const ATTRIBUTE_TRIAL_THRESHOLD = 350;
 export const ATTRIBUTE_TRIAL_UNLOCK_TOWN_LEVEL = 3;
+export const ATTRIBUTE_TRIAL_THRESHOLD = 0;
 
 export const ROUTE_ORDER: ScenarioRoute[] = [
   'fire',
@@ -270,6 +270,268 @@ export const CHAPTER_TWO: ScenarioChapterDef = {
     ],
   },
 };
+
+export const MAIN_FINAL_BOSS_KEY = 'main_ch5_final_boss';
+
+export const MAIN_STORY_ENDING: ScenarioRouteEnding = {
+  headline: '「深淵王・ノクスアーク」を討ち、夜明けを取り戻しました！',
+  summary:
+    '開拓村の窓口から始まった日誌は、多くの勢力の思惑と人々の協力を経て、星蝕の祭壇へと辿り着きました。深淵の王を討ったあなたの采配は、辺境の街を大陸の夜明けを告げる灯台へと変えたのです。',
+  epilogueQuote:
+    '「勢力の均衡も、部隊の信頼も、一冊の受付日誌から生まれた。夜明けを選んだのは、あなたの判断だった。」',
+};
+
+export const CHAPTER_THREE: ScenarioChapterDef = {
+  chapter: 3,
+  requiredTownLevel: 3,
+  title: '第3章 · 目覚めた深淵の使徒',
+  goalSummary: '封鎖された街道を開き、深淵の使徒グラヴォスを討ち果たす。',
+  enemyName: '深淵の使徒・グラヴォス',
+  enemySubtitle: '地下の封印を破り、瘴気の獣たちを率いて街道を閉ざす使徒',
+  prerequisites: [
+    {
+      scenarioKey: 'main_ch3_p1',
+      scenarioChapter: 3,
+      scenarioStepLabel: '第3章 前提任務 (★4)',
+      isBoss: false,
+      title: '封鎖街道・瘴気の源を断て',
+      client: '交易都市評議会',
+      location: '旧街道・崩落した関所',
+      description:
+        '第2章で取り戻した街道が、再び瘴気の獣に閉ざされた。崩落した関所の奥に潜む瘴気の源を突き止め、使徒グラヴォスの居場所を暴け。',
+      hint: '毒気に耐えながら正確に源を特定できる落ち着いた部隊が頼りになる。',
+      difficulty: 4,
+      category: 'water',
+      durationDays: 1,
+      weakness: 'water',
+      rewardGold: 220,
+      rewardProsperity: 290,
+      rewardExp: 520,
+      successLogs: [
+        '関所の地下に続く瘴気の脈を特定し、獣たちの巣を封じることに成功した！',
+        '崩落した街道を迂回する安全な輸送路を確保し、使徒の潜伏先を割り出した。',
+        '瘴気の源に浄化の札を打ち込み、グラヴォスが待つ廃坑への道を開いた！',
+      ],
+      failureLogs: [
+        '濃い瘴気に阻まれ、関所の奥まで到達できなかった。',
+        '獣の群れに追い返され、街道の封鎖を解けなかった。',
+        '源の特定に時間を取られ、日没までに引き返すことになった。',
+      ],
+      ongoingLogs: [
+        '関所の崩落現場で瘴気の流れを追っています。',
+        '廃坑へ続く地下道の安全を確かめています。',
+        '獣たちの巣に浄化の札を設置しています。',
+      ],
+    },
+  ],
+  bossQuest: {
+    scenarioKey: 'main_ch3_boss',
+    scenarioChapter: 3,
+    scenarioStepLabel: '第3章 討伐目標',
+    isBoss: true,
+    bossTargetLevel: 4,
+    bossTownDamage: 360,
+    title: '深淵の使徒・グラヴォス討伐',
+    client: '交易都市ギルド本部',
+    location: '廃坑・深淵の祭壇',
+    description:
+      '深淵の使徒グラヴォスが瘴気の獣を率いて街道へ溢れ出した。放置すれば街の物流と発展が大きく損なわれる。全待機部隊で使徒を討ち、封印を修復せよ！',
+    hint: '素早い連携で使徒の詠唱を断ち切れる機敏な部隊が有効。',
+    difficulty: 4,
+    category: 'earth',
+    durationDays: 1,
+    weakness: 'wind',
+    rewardGold: 320,
+    rewardProsperity: 440,
+    rewardExp: 680,
+    successLogs: [
+      '使徒グラヴォスの詠唱を疾風の連撃で断ち切り、深淵の祭壇を封じた！',
+      '瘴気の獣たちを押し返し、使徒の核を打ち砕いて街道に平穏を取り戻した！',
+      '封印の修復に成功し、地下深くで何かが目を覚ました気配だけを残した……！',
+    ],
+    failureLogs: [
+      '使徒の瘴気に押し戻され、祭壇の封鎖を果たせなかった。',
+      '瘴気の獣の反撃で街道の復旧が遅れ、街に被害が出た。',
+      '使徒の詠唱を止められず、部隊は負傷して撤退した。',
+    ],
+    ongoingLogs: [
+      '深淵の祭壇で使徒の詠唱を遮りながら攻め込んでいます。',
+      '瘴気の獣の波をかいくぐり、グラヴォスへ迫っています。',
+      '封印の核を砕くため、祭壇の中心を目指しています。',
+    ],
+  },
+};
+
+export const CHAPTER_FOUR: ScenarioChapterDef = {
+  chapter: 4,
+  requiredTownLevel: 3,
+  title: '第4章 · 堕ちた守護竜',
+  goalSummary: '北嶺の砲座を奪還し、堕天の守護竜ヴァルゼノを討つ。',
+  enemyName: '堕天の守護竜・ヴァルゼノ',
+  enemySubtitle: 'かつて街を守った聖竜。深淵の呪いに堕ち、空から炎を降らす',
+  prerequisites: [
+    {
+      scenarioKey: 'main_ch4_p1',
+      scenarioChapter: 4,
+      scenarioStepLabel: '第4章 決戦前提 (★5)',
+      isBoss: false,
+      title: '北嶺・陥落した砲座を奪還せよ',
+      client: '交易都市防衛隊',
+      location: '北嶺・堕ちた聖竜砲座',
+      description:
+        '深淵の呪いに堕ちた守護竜ヴァルゼノが北嶺の砲座を奪い、街へ炎を降らせ始めた。砲座を取り戻し、決戦の準備を整えよ。',
+      hint: '聖なる防護と高所踏破を両立できる精鋭部隊が突破口を開く。',
+      difficulty: 5,
+      category: 'wind',
+      durationDays: 1,
+      weakness: 'light',
+      rewardGold: 360,
+      rewardProsperity: 460,
+      rewardExp: 920,
+      successLogs: [
+        '陥落した砲座を奪還し、聖銀の対竜砲を再起動させた！',
+        '堕ちた眷属を一掃し、ヴァルゼノの飛行経路を完全に把握した！',
+        '北嶺の空に防衛線が戻り、決戦の準備が整った！',
+      ],
+      failureLogs: [
+        '眷属の空襲に阻まれ、砲座を取り戻せなかった。',
+        '聖銀砲の弾薬輸送が途絶え、防衛線の再構築を断念した。',
+        '厳しい寒気と竜の咆哮に押され、部隊を立て直すことになった。',
+      ],
+      ongoingLogs: [
+        '北嶺の砲座へ続く坂道を押し上げています。',
+        '堕ちた眷属と砲座の奪還を目指して交戦しています。',
+        '対竜砲の再起動準備を進めています。',
+      ],
+    },
+  ],
+  bossQuest: {
+    scenarioKey: 'main_ch4_boss',
+    scenarioChapter: 4,
+    scenarioStepLabel: '第4章 討伐目標',
+    isBoss: true,
+    bossTargetLevel: 5,
+    bossTownDamage: 650,
+    title: '堕天の守護竜・ヴァルゼノ討伐',
+    client: '防衛総司令部',
+    location: '北嶺城壁上空',
+    description:
+      '守護竜ヴァルゼノが街へ急降下を始めた。放置すれば城壁と街並みが焼かれ、発展が大きく損なわれる。全軍で対竜砲と連携し、堕ちた守護竜を討て！',
+    hint: '光の防護で竜のブレスを耐え抜く部隊が決戦を支える。',
+    difficulty: 5,
+    category: 'fire',
+    durationDays: 1,
+    weakness: 'light',
+    rewardGold: 520,
+    rewardProsperity: 720,
+    rewardExp: 1200,
+    successLogs: [
+      '聖銀砲が左翼を貫き、光の連撃でヴァルゼノを撃ち落とした！',
+      '城壁を守り抜き、堕ちた守護竜を深淵の呪縛から解き放った！',
+      '守護竜の最期の咆哮が、星蝕の祭壇へと続く道を示した……！',
+    ],
+    failureLogs: [
+      '堕ちた竜の炎に防壁を焼かれ、決着をつけられなかった。',
+      '城壁の一角が崩れ、街の発展に大きな爪痕が残った。',
+      '空からの強襲を凌ぎきれず、部隊が傷を負って帰還した。',
+    ],
+    ongoingLogs: [
+      '対竜砲の援護に合わせ、ヴァルゼノの翼を狙っています。',
+      '黒炎を避けながら、堕ちた守護竜の背面へ回り込んでいます。',
+      '城壁上空で、かつての守護竜との決着を付けようとしています。',
+    ],
+  },
+};
+
+export const CHAPTER_FIVE: ScenarioChapterDef = {
+  chapter: 5,
+  requiredTownLevel: 3,
+  title: '最終章 · 深淵の王と夜明けの誓い',
+  goalSummary: '最後の決戦準備を整え、深淵王ノクスアークを討ち果たす。',
+  enemyName: '深淵王・ノクスアーク',
+  enemySubtitle: '星蝕の夜に目覚める深淵の支配者。大陸に永劫の夜を招く存在',
+  prerequisites: [
+    {
+      scenarioKey: 'main_ch5_p1',
+      scenarioChapter: 5,
+      scenarioStepLabel: '最終章 決戦前夜 (★1)',
+      isBoss: false,
+      title: '決戦前夜・夜明けの誓い',
+      client: '大陸ギルド総本部',
+      location: 'ギルド中央広場・決戦前線営',
+      description:
+        '深淵王ノクスアークが星蝕の祭壇で目覚めようとしている。最終決戦を前に、各部隊の点検と住民の避難、そして夜明けを信じる誓いを整えよ。',
+      hint: '決戦前の戦列調整。どの部隊でも確実にこなせるが、主力の出撃を整えておこう。',
+      difficulty: 1,
+      category: 'light',
+      durationDays: 1,
+      weakness: 'light',
+      rewardGold: 120,
+      rewardProsperity: 180,
+      rewardExp: 260,
+      successLogs: [
+        '全冒険者の装備と避難誘導が完了し、深淵王討伐の号令が響き渡った！',
+        '街の灯を絶やさぬよう結界石を配置し、決戦の準備が整った！',
+        'ギルドの旗の下にすべての精鋭が集い、夜明けを誓った！',
+      ],
+      failureLogs: [
+        '直前の小競り合いで補給が乱れ、戦列集結をやり直すことになった。',
+        '避難誘導に手間取り、合流確認に時間がかかった。',
+        '結界石の調整が間に合わず、再点検を行った。',
+      ],
+      ongoingLogs: [
+        '中央広場で対深淵兵器と聖油の最終配分を行っています。',
+        '住民の避難経路と街の灯の配置を確認しています。',
+        '星蝕の祭壇へ続く進軍路の安全を確保しています。',
+      ],
+    },
+  ],
+  bossQuest: {
+    scenarioKey: MAIN_FINAL_BOSS_KEY,
+    scenarioChapter: 5,
+    scenarioStepLabel: '最終決戦 · ラスボス',
+    isBoss: true,
+    isFinalBoss: true,
+    bossTargetLevel: 7,
+    bossTownDamage: 950,
+    title: '深淵王・ノクスアーク討伐',
+    client: '大陸ギルド総本部 & 辺境の民',
+    location: '星蝕の祭壇・最深部',
+    description:
+      '星蝕の祭壇に深淵王ノクスアークが姿を現した。その咆哮は街の灯を消し、放置すれば大陸は永劫の夜に沈む。ギルドのすべてを懸け、夜明けを取り戻せ！',
+    hint: '全待機部隊による1週総力決戦。契約全組を揃え、弱点である光を噛み合わせると勝機が高まる。',
+    difficulty: 5,
+    category: 'dark',
+    durationDays: 1,
+    weakness: 'light',
+    rewardGold: 1200,
+    rewardProsperity: 1500,
+    rewardExp: 2500,
+    successLogs: [
+      '凄絶な激闘の末、深淵王ノクスアークの核を打ち砕き、星蝕の夜を終わらせた！！',
+      'すべての部隊と街の思いを結集し、深淵王を祭壇の底へ沈めた！！',
+      '朝日が星蝕の帳を突き破り、辺境の街に新しい夜明けが訪れた！！',
+    ],
+    failureLogs: [
+      '深淵王の黒炎に押し戻され、決死の突撃も一歩及ばず撤退した。',
+      'その余波が都市を襲い、街の施設に甚大な被害が出てしまった。',
+      '深淵の威圧の前に体勢を崩され、立て直しを余儀なくされた。',
+    ],
+    ongoingLogs: [
+      '星蝕の祭壇で深淵王の黒炎をかいくぐり、反撃の機会をうかがっています。',
+      '弱点である深淵王の核へ向け、全戦力を挙げた波状攻撃を仕掛けています。',
+      '夜明けを信じ、最深部で深淵王との決戦を繰り広げています。',
+    ],
+  },
+};
+
+export const MAIN_CHAPTERS: ScenarioChapterDef[] = [
+  CHAPTER_ONE,
+  CHAPTER_TWO,
+  CHAPTER_THREE,
+  CHAPTER_FOUR,
+  CHAPTER_FIVE,
+];
 
 export const LEGACY_CHAPTER_TWO_BOSS_KEYS = new Set([
   'ch2_boss',
@@ -1870,21 +2132,39 @@ export const SCENARIO_ROUTES: Record<ScenarioRoute, ScenarioRouteDef> = {
   },
 };
 
+export function getScenarioRouteScore(
+  route: ScenarioRoute,
+  development: TownDevelopment
+): number {
+  switch (route) {
+    case 'light':
+      return (development.wind + development.fire) / 2;
+    case 'dark':
+      return (development.earth + development.water) / 2;
+    default:
+      return development[route];
+  }
+}
+
 export function getRecommendedRouteFromDevelopment(
   development: TownDevelopment,
-  tieBreakSector?: DevelopmentSector | null
+  tieBreakSector?: ScenarioRoute | null
 ): ScenarioRoute {
   let maxVal = -1;
   for (const sector of ROUTE_ORDER) {
-    if ((development[sector] ?? 0) > maxVal) {
-      maxVal = development[sector] ?? 0;
+    const value = getScenarioRouteScore(sector, development);
+    if (value > maxVal) {
+      maxVal = value;
     }
   }
-  if (tieBreakSector && (development[tieBreakSector] ?? 0) === maxVal) {
+  if (
+    tieBreakSector &&
+    getScenarioRouteScore(tieBreakSector, development) === maxVal
+  ) {
     return tieBreakSector;
   }
   for (const sector of ROUTE_ORDER) {
-    if ((development[sector] ?? 0) === maxVal) {
+    if (getScenarioRouteScore(sector, development) === maxVal) {
       return sector;
     }
   }
@@ -1913,16 +2193,28 @@ export function isRouteFinalBossCleared(
   );
 }
 
+export function isMainScenarioKey(key?: string | null): boolean {
+  return Boolean(key && key.startsWith('main_'));
+}
+
+export function getScenarioRouteFinalKey(route: ScenarioRoute): string {
+  const routeDef = SCENARIO_ROUTES[route];
+  const finalChapter = routeDef.chapters[routeDef.chapters.length - 1];
+  return finalChapter.bossQuest.scenarioKey;
+}
+
+export function isAttributeTrialCompleted(
+  completedKeys: string[],
+  route: ScenarioRoute
+): boolean {
+  return completedKeys.includes(getScenarioRouteFinalKey(route));
+}
+
 export function isFinalBossCleared(
   completedKeys: string[],
-  scenarioRoute: ScenarioRoute | null = null
+  _scenarioRoute: ScenarioRoute | null = null
 ): boolean {
-  if (scenarioRoute) {
-    return isRouteFinalBossCleared(completedKeys, scenarioRoute);
-  }
-  return completedKeys.some(
-    (key) => key === 'ch5_final_boss' || key.endsWith('_ch5_final_boss')
-  );
+  return completedKeys.includes(MAIN_FINAL_BOSS_KEY);
 }
 
 export function buildScenarioQuest(
@@ -1978,8 +2270,9 @@ export interface ChapterProgressState {
   currentChapterDef: ScenarioChapterDef;
   isCampaignCompleted: boolean;
   waitingForTownLevel: number | null;
+  waitingForFactionDominance: NpcId | null;
   waitingForAttributeThreshold: {
-    topSector: DevelopmentSector;
+    topSector: ScenarioRoute;
     currentValue: number;
     requiredValue: number;
   } | null;
@@ -2015,29 +2308,23 @@ const EMPTY_DEV: TownDevelopment = {
   water: 0,
   wind: 0,
   earth: 0,
-  light: 0,
-  dark: 0,
 };
 
 export function getScenarioProgress(
   completedKeys: string[],
   townLevel: number,
-  scenarioRoute: ScenarioRoute | null = null,
+  _scenarioRoute: ScenarioRoute | null = null,
   development: TownDevelopment = EMPTY_DEV,
   activeScenarioTrack: 'main' | ScenarioRoute = 'main',
   parties?: AdventurerParty[],
   currentWeek?: number,
   nextPrereqEligibleWeek?: number,
   nextBossEligibleWeek?: number,
-  preferredTrialRoute?: ScenarioRoute | null
+  preferredTrialRoute?: ScenarioRoute | null,
+  dominanceNpcId: NpcId | null = null
 ): ChapterProgressState {
   const completedSet = new Set(completedKeys);
   const defeatedAttributeRoutes = getDefeatedAttributeRoutes(completedKeys);
-  const effectiveMainRoute =
-    scenarioRoute ?? defeatedAttributeRoutes[0] ?? null;
-  const mainRouteDef = effectiveMainRoute
-    ? SCENARIO_ROUTES[effectiveMainRoute]
-    : null;
 
   const prereqPower = parties ? computeGuildPrereqPower(parties) : null;
   const checkPrereqGate = (
@@ -2113,12 +2400,13 @@ export function getScenarioProgress(
         waitingForBossInterval
     );
     return {
-      route: effectiveMainRoute,
-      routeDef: mainRouteDef,
+      route: null,
+      routeDef: null,
       activeDisplayRoute: null,
       currentChapterDef: CHAPTER_ONE,
       isCampaignCompleted: false,
       waitingForTownLevel: null,
+      waitingForFactionDominance: dominanceNpcId ?? null,
       waitingForAttributeThreshold: null,
       ...gate,
       waitingForBossInterval,
@@ -2162,12 +2450,13 @@ export function getScenarioProgress(
         waitingForBossInterval
     );
     return {
-      route: effectiveMainRoute,
-      routeDef: mainRouteDef,
+      route: null,
+      routeDef: null,
       activeDisplayRoute: null,
       currentChapterDef: CHAPTER_TWO,
       isCampaignCompleted: false,
       waitingForTownLevel: waitingLv,
+      waitingForFactionDominance: dominanceNpcId ?? null,
       waitingForAttributeThreshold: null,
       ...gate,
       waitingForBossInterval,
@@ -2188,15 +2477,16 @@ export function getScenarioProgress(
     };
   }
 
-  // Gate before Chapter 3: Town Lv.3 required (decoupled from Lv.4+ afterwards)
+  // Gate before Chapter 3: Town Lv.3 required (all six attribute trials unlock here)
   if (townLevel < ATTRIBUTE_TRIAL_UNLOCK_TOWN_LEVEL) {
     return {
-      route: effectiveMainRoute,
-      routeDef: mainRouteDef,
+      route: null,
+      routeDef: null,
       activeDisplayRoute: null,
       currentChapterDef: CHAPTER_TWO,
       isCampaignCompleted: false,
       waitingForTownLevel: ATTRIBUTE_TRIAL_UNLOCK_TOWN_LEVEL,
+      waitingForFactionDominance: dominanceNpcId ?? null,
       waitingForAttributeThreshold: null,
       waitingForPrereqPower: null,
       waitingForPrereqInterval: null,
@@ -2214,153 +2504,162 @@ export function getScenarioProgress(
     };
   }
 
-  // Campaign complete check
-  if (isFinalBossCleared(completedKeys, effectiveMainRoute)) {
-    const finalRouteDef = mainRouteDef ?? SCENARIO_ROUTES.fire;
-    const finalChapter = finalRouteDef.chapters[finalRouteDef.chapters.length - 1];
-    return {
-      route: effectiveMainRoute ?? finalRouteDef.route,
-      routeDef: finalRouteDef,
-      activeDisplayRoute: effectiveMainRoute ?? finalRouteDef.route,
-      currentChapterDef: finalChapter,
-      isCampaignCompleted: true,
-      waitingForTownLevel: null,
-      waitingForAttributeThreshold: null,
-      waitingForPrereqPower: null,
-      waitingForPrereqInterval: null,
-      waitingForBossInterval: null,
-      activeQuestTemplate: null,
-      completedPrereqCount: finalChapter.prerequisites.length,
-      totalPrereqCount: finalChapter.prerequisites.length,
-      isBossUnlocked: true,
-      isBossDefeated: true,
-      defeatedAttributeRoutes,
-      highestUndefeatedAttributeOffer: null,
-      isShowingAttributeChallenge: false,
-      canSwitchToAttributeChallenge: false,
-      canSwitchToMainStory: false,
-    };
-  }
+  const trialRoute: ScenarioRoute | null =
+    activeScenarioTrack !== 'main' ? activeScenarioTrack : null;
+  const mainFinalCleared = completedSet.has(MAIN_FINAL_BOSS_KEY);
 
-  // Town Lv.3+: Identify in-progress or eligible attribute trials (>= threshold)
+  const getRouteChapterState = (
+    route: ScenarioRoute
+  ): { chapter: ScenarioChapterDef; completed: boolean } => {
+    const chapters = SCENARIO_ROUTES[route].chapters;
+    for (const ch of chapters) {
+      if (!completedSet.has(ch.bossQuest.scenarioKey)) {
+        return { chapter: ch, completed: false };
+      }
+    }
+    return { chapter: chapters[chapters.length - 1], completed: true };
+  };
+
+  const getMainChapterState = (): {
+    chapter: ScenarioChapterDef;
+    completed: boolean;
+  } => {
+    if (!completedSet.has(CHAPTER_THREE.bossQuest.scenarioKey)) {
+      return { chapter: CHAPTER_THREE, completed: false };
+    }
+    if (!completedSet.has(CHAPTER_FOUR.bossQuest.scenarioKey)) {
+      return { chapter: CHAPTER_FOUR, completed: false };
+    }
+    if (!completedSet.has(MAIN_FINAL_BOSS_KEY)) {
+      return { chapter: CHAPTER_FIVE, completed: false };
+    }
+    return { chapter: CHAPTER_FIVE, completed: true };
+  };
+
+  const undefeatedTrialRoutes = ROUTE_ORDER.filter(
+    (r) => !isAttributeTrialCompleted(completedKeys, r)
+  );
   const inProgressTrialRoute =
     ROUTE_ORDER.find(
       (r) =>
         completedSet.has(ATTRIBUTE_CH3_PREREQ_KEYS[r]) &&
         !completedSet.has(ATTRIBUTE_CH3_BOSS_KEYS[r])
-    ) ?? null;
-
+    ) ??
+    ROUTE_ORDER.find(
+      (r) =>
+        completedSet.has(ATTRIBUTE_CH3_BOSS_KEYS[r]) &&
+        !isAttributeTrialCompleted(completedKeys, r)
+    ) ??
+    null;
   const topSector = getRecommendedRouteFromDevelopment(development);
-  const topSectorValue = development[topSector] ?? 0;
-
-  const eligibleTrialRoutes = ROUTE_ORDER.filter(
-    (r) =>
-      (development[r] ?? 0) >= ATTRIBUTE_TRIAL_THRESHOLD &&
-      !completedSet.has(ATTRIBUTE_CH3_BOSS_KEYS[r])
-  );
-
-  let highestUndefeatedAttributeOffer: AttributeTrialOffer | null = null;
   const offerRoute =
     inProgressTrialRoute ??
-    (preferredTrialRoute && eligibleTrialRoutes.includes(preferredTrialRoute)
+    (preferredTrialRoute && undefeatedTrialRoutes.includes(preferredTrialRoute)
       ? preferredTrialRoute
-      : eligibleTrialRoutes.includes(topSector)
-        ? topSector
-        : (eligibleTrialRoutes[0] ?? null));
+      : null) ??
+    (undefeatedTrialRoutes.includes(topSector)
+      ? topSector
+      : (undefeatedTrialRoutes[0] ?? null));
 
+  let highestUndefeatedAttributeOffer: AttributeTrialOffer | null = null;
   if (offerRoute) {
     const routeDef = SCENARIO_ROUTES[offerRoute];
-    const ch3 = routeDef.chapters[0];
+    const { chapter } = getRouteChapterState(offerRoute);
+    const prereq = chapter.prerequisites[0];
     highestUndefeatedAttributeOffer = {
       route: offerRoute,
       routeDef,
-      currentValue: development[offerRoute] ?? 0,
-      requiredValue: ATTRIBUTE_TRIAL_THRESHOLD,
-      prerequisiteTemplate: ch3.prerequisites[0],
-      bossTemplate: ch3.bossQuest,
-      isPrereqCompleted: completedSet.has(ch3.prerequisites[0].scenarioKey),
+      currentValue: getScenarioRouteScore(offerRoute, development),
+      requiredValue: 0,
+      prerequisiteTemplate: prereq,
+      bossTemplate: chapter.bossQuest,
+      isPrereqCompleted: completedSet.has(prereq.scenarioKey),
     };
   }
 
-  // Sub-case A: No Chapter 3 attribute boss defeated yet
-  if (!effectiveMainRoute) {
-    if (!highestUndefeatedAttributeOffer) {
-      const previewRouteDef = SCENARIO_ROUTES[topSector];
-      return {
-        route: null,
-        routeDef: null,
-        activeDisplayRoute: topSector,
-        currentChapterDef: previewRouteDef.chapters[0],
-        isCampaignCompleted: false,
-        waitingForTownLevel: null,
-        waitingForAttributeThreshold: {
-          topSector,
-          currentValue: topSectorValue,
-          requiredValue: ATTRIBUTE_TRIAL_THRESHOLD,
-        },
-        waitingForPrereqPower: null,
-        waitingForPrereqInterval: null,
-        waitingForBossInterval: null,
-        activeQuestTemplate: null,
-        completedPrereqCount: 0,
-        totalPrereqCount: previewRouteDef.chapters[0].prerequisites.length,
-        isBossUnlocked: false,
-        isBossDefeated: false,
-        defeatedAttributeRoutes,
-        highestUndefeatedAttributeOffer: null,
-        isShowingAttributeChallenge: false,
-        canSwitchToAttributeChallenge: false,
-        canSwitchToMainStory: false,
-      };
-    }
-
-    const ch3 = highestUndefeatedAttributeOffer.routeDef.chapters[0];
-    const isBossUnlocked = highestUndefeatedAttributeOffer.isPrereqCompleted;
-    const gate = checkPrereqGate(3, isBossUnlocked);
-    const waitingForBossInterval = checkBossGate(isBossUnlocked);
+  // Trial track: attribute trial route selected by the player
+  if (trialRoute) {
+    const routeDef = SCENARIO_ROUTES[trialRoute];
+    const { chapter, completed } = getRouteChapterState(trialRoute);
+    const prereqDoneCount = chapter.prerequisites.filter((p) =>
+      completedSet.has(p.scenarioKey)
+    ).length;
+    const nextPrereq =
+      chapter.prerequisites.find((p) => !completedSet.has(p.scenarioKey)) ?? null;
+    const isBossUnlocked = nextPrereq === null;
+    const gate = completed
+      ? { waitingForPrereqPower: null, waitingForPrereqInterval: null }
+      : checkPrereqGate(chapter.chapter, isBossUnlocked);
+    const waitingForBossInterval = completed
+      ? null
+      : checkBossGate(isBossUnlocked);
     const blocked = Boolean(
       gate.waitingForPrereqPower ||
         gate.waitingForPrereqInterval ||
         waitingForBossInterval
     );
+    const dominanceBlocked = Boolean(dominanceNpcId);
     return {
-      route: null,
-      routeDef: null,
-      activeDisplayRoute: highestUndefeatedAttributeOffer.route,
-      currentChapterDef: ch3,
+      route: trialRoute,
+      routeDef,
+      activeDisplayRoute: trialRoute,
+      currentChapterDef: chapter,
       isCampaignCompleted: false,
       waitingForTownLevel: null,
+      waitingForFactionDominance: dominanceNpcId ?? null,
       waitingForAttributeThreshold: null,
       ...gate,
       waitingForBossInterval,
-      activeQuestTemplate: blocked
-        ? null
-        : isBossUnlocked
-          ? ch3.bossQuest
-          : ch3.prerequisites[0],
-      completedPrereqCount: isBossUnlocked ? 1 : 0,
-      totalPrereqCount: ch3.prerequisites.length,
-      isBossUnlocked,
-      isBossDefeated: false,
+      activeQuestTemplate:
+        completed || blocked || dominanceBlocked
+          ? null
+          : isBossUnlocked
+            ? chapter.bossQuest
+            : nextPrereq,
+      completedPrereqCount: completed
+        ? chapter.prerequisites.length
+        : prereqDoneCount,
+      totalPrereqCount: chapter.prerequisites.length,
+      isBossUnlocked: completed ? true : isBossUnlocked,
+      isBossDefeated: completed,
       defeatedAttributeRoutes,
       highestUndefeatedAttributeOffer,
       isShowingAttributeChallenge: true,
       canSwitchToAttributeChallenge: false,
+      canSwitchToMainStory: true,
+    };
+  }
+
+  // Main campaign completed (endless continuation; attribute trials stay available)
+  if (mainFinalCleared) {
+    return {
+      route: null,
+      routeDef: null,
+      activeDisplayRoute: null,
+      currentChapterDef: CHAPTER_FIVE,
+      isCampaignCompleted: true,
+      waitingForTownLevel: null,
+      waitingForFactionDominance: null,
+      waitingForAttributeThreshold: null,
+      waitingForPrereqPower: null,
+      waitingForPrereqInterval: null,
+      waitingForBossInterval: null,
+      activeQuestTemplate: null,
+      completedPrereqCount: CHAPTER_FIVE.prerequisites.length,
+      totalPrereqCount: CHAPTER_FIVE.prerequisites.length,
+      isBossUnlocked: true,
+      isBossDefeated: true,
+      defeatedAttributeRoutes,
+      highestUndefeatedAttributeOffer,
+      isShowingAttributeChallenge: false,
+      canSwitchToAttributeChallenge:
+        Boolean(highestUndefeatedAttributeOffer) && !dominanceNpcId,
       canSwitchToMainStory: false,
     };
   }
 
-  // Sub-case B: >= 1 Chapter 3 boss defeated -> Chapter 4 (★5 -> Boss) / Chapter 5 (★1 -> Final Boss) unlocked
-  // If player switched to a fresh un-cleared route after beating another route, start from that route's Chapter 3.
-  const resolvedRouteDef = SCENARIO_ROUTES[effectiveMainRoute];
-  const ch3Main = resolvedRouteDef.chapters[0];
-  const ch4 = resolvedRouteDef.chapters[1];
-  const ch5 = resolvedRouteDef.chapters[2];
-  const mainChapter = !completedSet.has(ch3Main.bossQuest.scenarioKey)
-    ? ch3Main
-    : !completedSet.has(ch4.bossQuest.scenarioKey)
-      ? ch4
-      : ch5;
+  // Main campaign chapters 3-5
+  const { chapter: mainChapter } = getMainChapterState();
   const mainPrereqDoneCount = mainChapter.prerequisites.filter((p) =>
     completedSet.has(p.scenarioKey)
   ).length;
@@ -2368,50 +2667,6 @@ export function getScenarioProgress(
     mainChapter.prerequisites.find((p) => !completedSet.has(p.scenarioKey)) ??
     null;
   const mainBossUnlocked = mainNextPrereq === null;
-
-  const shouldShowAttributeChallenge =
-    Boolean(highestUndefeatedAttributeOffer) &&
-    !mainBossUnlocked &&
-    (activeScenarioTrack === highestUndefeatedAttributeOffer?.route ||
-      Boolean(highestUndefeatedAttributeOffer?.isPrereqCompleted));
-
-  if (shouldShowAttributeChallenge && highestUndefeatedAttributeOffer) {
-    const ch3 = highestUndefeatedAttributeOffer.routeDef.chapters[0];
-    const isBossUnlocked = highestUndefeatedAttributeOffer.isPrereqCompleted;
-    const gate = checkPrereqGate(3, isBossUnlocked);
-    const waitingForBossInterval = checkBossGate(isBossUnlocked);
-    const blocked = Boolean(
-      gate.waitingForPrereqPower ||
-        gate.waitingForPrereqInterval ||
-        waitingForBossInterval
-    );
-    return {
-      route: effectiveMainRoute,
-      routeDef: resolvedRouteDef,
-      activeDisplayRoute: highestUndefeatedAttributeOffer.route,
-      currentChapterDef: ch3,
-      isCampaignCompleted: false,
-      waitingForTownLevel: null,
-      waitingForAttributeThreshold: null,
-      ...gate,
-      waitingForBossInterval,
-      activeQuestTemplate: blocked
-        ? null
-        : isBossUnlocked
-          ? ch3.bossQuest
-          : ch3.prerequisites[0],
-      completedPrereqCount: isBossUnlocked ? 1 : 0,
-      totalPrereqCount: ch3.prerequisites.length,
-      isBossUnlocked,
-      isBossDefeated: false,
-      defeatedAttributeRoutes,
-      highestUndefeatedAttributeOffer,
-      isShowingAttributeChallenge: true,
-      canSwitchToAttributeChallenge: false,
-      canSwitchToMainStory: !isBossUnlocked,
-    };
-  }
-
   const mainGate = checkPrereqGate(mainChapter.chapter, mainBossUnlocked);
   const mainWaitingForBossInterval = checkBossGate(mainBossUnlocked);
   const mainBlocked = Boolean(
@@ -2420,20 +2675,22 @@ export function getScenarioProgress(
       mainWaitingForBossInterval
   );
   return {
-    route: effectiveMainRoute,
-    routeDef: resolvedRouteDef,
-    activeDisplayRoute: effectiveMainRoute,
+    route: null,
+    routeDef: null,
+    activeDisplayRoute: null,
     currentChapterDef: mainChapter,
     isCampaignCompleted: false,
     waitingForTownLevel: null,
+    waitingForFactionDominance: dominanceNpcId ?? null,
     waitingForAttributeThreshold: null,
     ...mainGate,
     waitingForBossInterval: mainWaitingForBossInterval,
-    activeQuestTemplate: mainBlocked
-      ? null
-      : mainBossUnlocked
-        ? mainChapter.bossQuest
-        : mainNextPrereq,
+    activeQuestTemplate:
+      mainBlocked || dominanceNpcId
+        ? null
+        : mainBossUnlocked
+          ? mainChapter.bossQuest
+          : mainNextPrereq,
     completedPrereqCount: mainPrereqDoneCount,
     totalPrereqCount: mainChapter.prerequisites.length,
     isBossUnlocked: mainBossUnlocked,
@@ -2441,9 +2698,10 @@ export function getScenarioProgress(
     defeatedAttributeRoutes,
     highestUndefeatedAttributeOffer,
     isShowingAttributeChallenge: false,
-    canSwitchToAttributeChallenge: Boolean(
-      highestUndefeatedAttributeOffer && !mainBossUnlocked
-    ),
+    canSwitchToAttributeChallenge:
+      Boolean(highestUndefeatedAttributeOffer) &&
+      !mainBossUnlocked &&
+      !dominanceNpcId,
     canSwitchToMainStory: false,
   };
 }
@@ -2453,8 +2711,15 @@ export function getTutorialTip(
   parties: AdventurerParty[],
   hasAnyLv2Plus: boolean,
   hasTroubleInHand: boolean,
-  isBossActive: boolean
+  isBossActive: boolean,
+  dominantFactionName?: string | null
 ): { title: string; body: string } | null {
+  if (dominantFactionName) {
+    return {
+      title: '勢力の専横が発生中',
+      body: `${dominantFactionName}が主導権を握り、メインストーリーは中断しています。対立勢力の依頼を1本クリアすると専横が解除され、メインが再開します。放置すると毎週ペナルティが続きます。`,
+    };
+  }
   if (isBossActive) {
     return {
       title: '討伐目標が出現中（全待機PT総力戦）',

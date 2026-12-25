@@ -113,7 +113,7 @@ export function NpcStrip({
                 <div className="flex min-w-0 items-center gap-1.5">
                   <Lock size={12} className="shrink-0" aria-hidden="true" />
                   <span className="truncate text-xs font-semibold">
-                    {npc.title}
+                    {npc.name}
                   </span>
                 </div>
                 <span className="shrink-0 font-mono-tabular text-[10px]">
@@ -149,9 +149,6 @@ export function NpcStrip({
                   />
                   <span className="truncate text-xs font-bold text-ink">
                     {npc.name}
-                  </span>
-                  <span className="hidden truncate text-[10px] text-[#a99681] xl:inline">
-                    · {npc.title.split('（')[0]}
                   </span>
                 </div>
                 <span

@@ -9,13 +9,13 @@ export type PartyArchetype =
 
 export type QuestCategory = ElementType;
 
-export type DevelopmentSector = ElementType;
+export type DevelopmentSector = 'fire' | 'water' | 'wind' | 'earth';
 
-export type ScenarioRoute = DevelopmentSector;
+export type ScenarioRoute = ElementType;
 
 export type ScenarioTrack = 'main' | ScenarioRoute;
 
-export type TownDevelopment = Record<ElementType, number>;
+export type TownDevelopment = Record<DevelopmentSector, number>;
 
 export type EquipmentSlot = ElementType;
 
@@ -139,6 +139,8 @@ export interface Quest {
   troubleThreatValue?: number;
   hushCost?: number;
   isScenario?: boolean;
+  isFactionCrisis?: boolean;
+  dominanceNpcId?: NpcId;
   scenarioChapter?: number;
   scenarioKey?: string;
   scenarioStepLabel?: string;
@@ -156,7 +158,6 @@ export interface Quest {
   npcModifiedKind?: QuestInterventionKind;
   factionInterventions?: QuestInterventionEntry[];
   hasRivalConflict?: boolean;
-  rivalConflictLabel?: string;
   conflictGoldDelta?: number;
   conflictExpDelta?: number;
   supportEffects?: QuestSupportKind[];
@@ -347,7 +348,6 @@ export interface QuestInterventionEntry {
   npcId: NpcId;
   factionId: FactionId;
   alignment: FactionAlignment;
-  actorName: string;
   kind: QuestInterventionKind;
   label: string;
 }
@@ -386,14 +386,11 @@ export interface NpcActionCard {
   bonusGoldPct?: number;
   bonusPowerPct?: number;
   weakened?: boolean;
-  triggeredConflict?: boolean;
-  conflictLabel?: string;
 }
 
 export interface NpcActorState {
   id: NpcId;
   name: string;
-  title: string;
   factionId: FactionId;
   alignment?: FactionAlignment;
   unlockTownLevel: number;
@@ -411,6 +408,20 @@ export interface NpcThreatEvent {
   threatLevelAfter: number;
   title: string;
   effectSummary: string;
+}
+
+export interface FactionDominanceState {
+  activeNpcId: NpcId | null;
+  startedWeek: number | null;
+  pendingCheck: boolean;
+}
+
+export interface DominanceEvent {
+  npcId: NpcId;
+  npcName: string;
+  kind: 'started' | 'weekly_penalty' | 'resolved';
+  title: string;
+  summary: string;
 }
 
 export type PlayerCardKind =
@@ -600,6 +611,7 @@ export interface DayReport {
   unlockedBossTitle?: string | null;
   lockedScenarioRoute?: ScenarioRoute | null;
   defeatedAttributeRoute?: ScenarioRoute | null;
+  dominanceEvents?: DominanceEvent[];
   finalBossDefeated?: boolean;
   defeatedFinalBossTitle?: string | null;
   updatedCarriedDeskQuests?: Quest[];

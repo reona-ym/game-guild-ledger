@@ -12,8 +12,10 @@ import {
 } from 'lucide-react';
 import { EQUIPMENT_SLOT_META } from '../../data/equipmentData';
 import {
+  DEV_SECTOR_LABELS,
   DEVELOPMENT_SECTOR_META,
   ELEMENT_INFO,
+  QUEST_CATEGORY_DEVELOPMENT_SECTORS,
   QUEST_CATEGORY_META,
 } from '../../data/guildData';
 import {
@@ -198,17 +200,8 @@ export function QuestParchment({
           </span>
           <span aria-hidden="true">·</span>
           <span>
-            勢力: {FACTION_META[getQuestFaction(quest)].alignmentLabel}・
-            {FACTION_META[getQuestFaction(quest)].name}（{quest.client}）
+            勢力: {FACTION_META[getQuestFaction(quest)].name}（{quest.client}）
           </span>
-          {quest.hasRivalConflict && quest.rivalConflictLabel && (
-            <>
-              <span aria-hidden="true">·</span>
-              <span className="font-bold text-rose-800">
-                競合 {quest.rivalConflictLabel}（報酬+25% / EXP+15%）
-              </span>
-            </>
-          )}
           {hasActivePenaltyContract(quest) && (
             <>
               <span aria-hidden="true">·</span>
@@ -272,11 +265,22 @@ export function QuestParchment({
             const meta = DEVELOPMENT_SECTOR_META[primarySector];
             const boostMeta = DEVELOPMENT_SECTOR_META[meta.rippleBoostSector];
             const strainMeta = DEVELOPMENT_SECTOR_META[meta.rippleStrainSector];
+            const allocationSectors =
+              QUEST_CATEGORY_DEVELOPMENT_SECTORS[quest.category] ?? [
+                primarySector,
+              ];
+            const allocationLabel = allocationSectors
+              .map((sector) => DEV_SECTOR_LABELS[sector])
+              .join('・');
             return (
               <p className="mt-1.5 border-t border-[#d3c2a8]/80 pt-1.5 text-[11px] text-[#5e4d3e]">
-                発展波及: <strong className="text-[#2e2218]">{meta.label}++</strong>
+                発展配分:{' '}
+                <strong className="text-[#2e2218]">
+                  {allocationLabel}
+                  {allocationSectors.length > 1 ? '（均等）' : ''}
+                </strong>
                 {' · '}
-                <span className="text-emerald-800">{boostMeta.label}+</span>
+                波及: <span className="text-emerald-800">{boostMeta.label}+</span>
                 {' · '}
                 <span className="text-rose-800">{strainMeta.label}-</span>
               </p>
