@@ -4,6 +4,7 @@ import {
   Check,
   Compass,
   Hammer,
+  HeartPulse,
   Lock,
   Pencil,
   Shield,
@@ -22,7 +23,6 @@ import {
 } from '../data/equipmentData';
 import {
   ELEMENT_INFO,
-  getGrowthMultiplierForMembers,
   getMaxLevelForParty,
 } from '../data/guildData';
 import {
@@ -103,7 +103,9 @@ interface PartyDetailModalProps {
   surveyRegionId?: SurveyRegionId | null;
   canDismiss: boolean;
   freeDismissPenalty: number;
+  healCost: number;
   onDismiss: (partyId: string, freeFallback: boolean) => void;
+  onHealInjury: (partyId: string) => void;
   onRenameMember?: (partyId: string, memberId: string, nextName: string) => void;
   onOpenFacilities?: () => void;
   canUpgradeFatigueFacility?: boolean;
@@ -117,7 +119,9 @@ export function PartyDetailModal({
   surveyRegionId = null,
   canDismiss,
   freeDismissPenalty,
+  healCost,
   onDismiss,
+  onHealInjury,
   onRenameMember,
   onOpenFacilities,
   canUpgradeFatigueFacility = false,
@@ -150,7 +154,6 @@ export function PartyDetailModal({
 
   const repShort = currentReputation < party.requiredReputation;
   const elementMeta = ELEMENT_INFO[party.element];
-  const growthMult = getGrowthMultiplierForMembers(party.memberCount);
   const maxPartyLv = getMaxLevelForParty(Boolean(party.isHeroParty));
   const isAtMaxLv = party.level >= maxPartyLv;
   const expPct = isAtMaxLv
@@ -247,9 +250,9 @@ export function PartyDetailModal({
       zClassName="z-[70]"
       titleId="party-detail-title"
       headerContent={
-        <div className="flex min-w-0 items-center gap-3">
+        <div className="flex min-w-0 flex-1 items-center gap-3">
           <PartyEmblem element={party.element} size={40} />
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <p className="truncate text-xs text-amber-300">
               {party.originTag} · {party.classTitle}
             </p>
@@ -260,6 +263,22 @@ export function PartyDetailModal({
               {party.name}
             </h2>
           </div>
+          {party.condition === 'injured' && (
+            <button
+              type="button"
+              disabled={gold < healCost}
+              onClick={() => onHealInjury(party.id)}
+              title={`治療薬を差し入れて療養を1週短縮（${healCost}G）`}
+              aria-label={`治療薬を差し入れて療養を1週短縮（${healCost}G）`}
+              className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-emerald-700/60 bg-emerald-950/35 px-3 text-xs font-semibold text-emerald-200 transition-colors hover:bg-emerald-900/50 disabled:cursor-not-allowed disabled:opacity-45 sm:h-10 sm:min-h-0"
+            >
+              <HeartPulse size={14} aria-hidden="true" />
+              <span className="hidden sm:inline">
+                治療薬 -1週（{healCost}G）
+              </span>
+              <span className="sm:hidden">治療 -1週</span>
+            </button>
+          )}
         </div>
       }
       footer={footer}
@@ -282,39 +301,29 @@ export function PartyDetailModal({
             </p>
           </div>
           <div>
-            <p className="text-[#9e8c77]">人数・成長補正</p>
+            <p className="text-[#9e8c77]">人数</p>
             <p className="mt-1 font-mono-tabular text-base font-bold text-[#f5efe6]">
-              {party.memberCount}名（{growthMult.toFixed(2)}x）
+              {party.memberCount}名
             </p>
           </div>
           <div>
-            <p className="text-[#9e8c77]">要求評判 / 達成数</p>
-            <p
-              className={`mt-1 font-mono-tabular text-base font-bold ${
-                repShort ? 'text-orange-300' : 'text-emerald-300'
-              }`}
-            >
-              評判 {party.requiredReputation} · {party.completedQuests}件
+            <p className="text-[#9e8c77]">装備補正</p>
+            <p className="mt-1 font-mono-tabular text-base font-bold text-[#f5efe6]">
+              成功率 +{partyGearBonus.successBonusPct}%
             </p>
           </div>
           <div>
-            <p className="text-[#9e8c77]">装備補正 / 状態</p>
-            <p className="mt-1 font-mono-tabular text-sm font-semibold text-[#f5efe6]">
-              {partyGearBonus.successBonusPct > 0
-                ? `成功率 +${partyGearBonus.successBonusPct}%`
-                : '装備補正 +0%'}
-              {' · '}
-              <span className="font-sans font-normal text-[#cfc0ae]">
-                {isOnMission && party.activeMission
-                  ? `遠征中（あと${party.activeMission.daysRemaining}週）`
-                  : party.condition === 'injured'
-                    ? healthStatus.label
-                    : surveyRegionId
-                      ? `開拓予定（${SURVEY_REGION_META[surveyRegionId].name}）`
-                      : repShort
-                        ? '評判不足'
-                        : healthStatus.label}
-              </span>
+            <p className="text-[#9e8c77]">状態</p>
+            <p className="mt-1 font-sans text-sm font-semibold text-[#cfc0ae]">
+              {isOnMission && party.activeMission
+                ? `遠征中（あと${party.activeMission.daysRemaining}週）`
+                : party.condition === 'injured'
+                  ? healthStatus.label
+                  : surveyRegionId
+                    ? `開拓予定（${SURVEY_REGION_META[surveyRegionId].name}）`
+                    : repShort
+                      ? '評判不足'
+                      : healthStatus.label}
             </p>
           </div>
         </div>

@@ -252,7 +252,7 @@ wslc run --rm -v "${repo}\src:/app/src" -v "${repo}\scripts:/app/scripts" -v "${
 ### セーブ
 
 - localStorage キーは `frontier_guild_ledger_save_v1`、`SavedGameData.version` は `1`。
-- `appVersion` を `MIN_COMPATIBLE_SAVE_VERSION` と semver 比較する。現在の `APP_SEMVER` は 2.3.0、`MIN_COMPATIBLE_SAVE_VERSION` は 2.3.0。2.2.1以前のセーブは攻略戦導入に伴い非互換として読み込み時に破棄される。
+- `appVersion` を `MIN_COMPATIBLE_SAVE_VERSION` と semver 比較する。現在の `APP_SEMVER` は 2.3.3、`MIN_COMPATIBLE_SAVE_VERSION` は 2.3.0。2.2.1以前のセーブは攻略戦導入に伴い非互換として読み込み時に破棄される。
 - `APP_SEMVER` は `package.json` の `version` と揃える。非互換な変更を入れたときだけ `MIN_COMPATIBLE_SAVE_VERSION` を上げる。
 - `GAME_OVER` でセーブを削除する。
 - `DISPATCH_ANIMATION` は `ROUND_SUMMARY` として保存する。

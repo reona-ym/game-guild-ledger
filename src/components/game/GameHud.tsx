@@ -1,4 +1,13 @@
-import { Award, Coins, Package, ShieldAlert, Ticket, TrendingUp, Users } from 'lucide-react';
+import {
+  Award,
+  Coins,
+  Hammer,
+  Package,
+  ShieldAlert,
+  Ticket,
+  TrendingUp,
+  Users,
+} from 'lucide-react';
 import { StatMeter } from './StatMeter';
 
 type Tone = 'brass' | 'positive' | 'warning' | 'danger' | 'muted';
@@ -37,7 +46,7 @@ interface GameHudProps {
   readyPartyCount: number;
   ongoingPartyCount: number;
   onOpenRecords: () => void;
-  onOpenPartyDrawer?: () => void;
+  onOpenFacilities?: () => void;
 }
 
 export function DesktopHud({
@@ -60,7 +69,7 @@ export function DesktopHud({
   readyPartyCount,
   ongoingPartyCount,
   onOpenRecords,
-  onOpenPartyDrawer,
+  onOpenFacilities,
 }: GameHudProps) {
   const devPct = prosperityGoal
     ? Math.min(100, Math.round((prosperity / prosperityGoal) * 100))
@@ -157,14 +166,14 @@ export function DesktopHud({
           <Users size={12} className="text-amber-400" aria-hidden="true" />
           待機 {readyPartyCount} · 遠征 {ongoingPartyCount}/{partiesLength}
         </span>
-        {onOpenPartyDrawer && (
+        {onOpenFacilities && (
           <button
             type="button"
-            onClick={onOpenPartyDrawer}
-            className="inline-flex min-h-[34px] items-center gap-1 rounded-md border border-line-strong bg-panel-raised px-2 text-[11px] font-semibold text-ink hover:border-amber-500/60 xl:hidden"
+            onClick={onOpenFacilities}
+            className="inline-flex min-h-[34px] items-center gap-1 rounded-md border border-amber-500/45 bg-panel-raised px-2 text-[11px] font-semibold text-amber-100 hover:border-amber-400/80"
           >
-            <Users size={12} className="text-amber-400" aria-hidden="true" />
-            <span>部隊</span>
+            <Hammer size={12} className="text-amber-300" aria-hidden="true" />
+            <span>施設強化</span>
           </button>
         )}
       </div>

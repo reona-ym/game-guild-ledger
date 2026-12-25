@@ -27,6 +27,7 @@ import { MobileDock, type ActiveArea } from './components/game/MobileDock';
 import { PartyContractNotice } from './components/game/PartyContractNotice';
 import { PartyInjuryNotice } from './components/game/PartyInjuryNotice';
 import { PartyPanel } from './components/game/PartyPanel';
+import { PartyStrip } from './components/game/PartyStrip';
 import { RecordsView } from './components/game/RecordsView';
 import { SheetFrame } from './components/game/SheetFrame';
 import {
@@ -3524,7 +3525,7 @@ export default function App() {
             readyPartyCount={readyPartyCount}
             ongoingPartyCount={ongoingPartyCount}
             onOpenRecords={openRecords}
-            onOpenPartyDrawer={openPartyDrawer}
+            onOpenFacilities={openFacilitiesTab}
           />
 
           <main className="relative flex min-h-0 w-full flex-1 flex-col lg:mx-auto lg:max-w-[1440px]">
@@ -3591,7 +3592,6 @@ export default function App() {
                       sound.playPaperSelect();
                     }}
                     onOpenFacilities={openFacilitiesTab}
-                    onOpenFacilityService={setActiveServiceFacility}
                     canUpgradeFatigueFacility={canUpgradeFatigueFacility}
                   />
                 </div>
@@ -3796,8 +3796,15 @@ export default function App() {
                     sound.playPaperSelect();
                   }}
                   onOpenFacilities={openFacilitiesTab}
-                  onOpenFacilityService={setActiveServiceFacility}
                   canUpgradeFatigueFacility={canUpgradeFatigueFacility}
+                  browserPartyList={
+                    <PartyStrip
+                      parties={parties}
+                      openSlots={Math.max(0, currentStage.partyCap - parties.length)}
+                      onOpenScout={openScoutModal}
+                      onOpenDetail={(partyId) => setDetailPartyId(partyId)}
+                    />
+                  }
                 />
               </section>
 
@@ -4312,7 +4319,9 @@ export default function App() {
           (parties.length > 1 || freeRecruitTickets > 0 || gold >= 45)
         }
         freeDismissPenalty={FREE_DISMISS_REP_PENALTY}
+        healCost={healInjuryCost}
         onDismiss={dismissParty}
+        onHealInjury={healPartyInjury}
         onRenameMember={renamePartyMember}
         onOpenFacilities={openFacilitiesTab}
         canUpgradeFatigueFacility={canUpgradeFatigueFacility}

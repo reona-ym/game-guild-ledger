@@ -71,6 +71,28 @@
   color: #3a2f26;
 }
 
+/* Dried red stain for failed party reports */
+.parchment-stain-failure {
+  background-image:
+    radial-gradient(
+      ellipse 62% 74% at 10% 16%,
+      rgba(127, 29, 29, 0.32) 0%,
+      rgba(153, 27, 27, 0.2) 42%,
+      transparent 72%
+    ),
+    radial-gradient(
+      ellipse 28% 34% at 3% 6%,
+      rgba(153, 27, 27, 0.26) 0%,
+      transparent 70%
+    ),
+    radial-gradient(
+      ellipse 14% 18% at 22% 42%,
+      rgba(127, 29, 29, 0.22) 0%,
+      transparent 75%
+    );
+  mix-blend-mode: multiply;
+}
+
 /* Custom thin dark scrollbar for roster & log panels */
 .desk-scroll::-webkit-scrollbar {
   width: 6px;

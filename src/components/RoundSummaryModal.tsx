@@ -5,23 +5,19 @@ import {
   BookOpen,
   Building2,
   CheckCircle2,
-  Compass,
   Flag,
   Flame,
   Hammer,
   Handshake,
   MapPinned,
-  Shield,
   ShieldAlert,
   Skull,
   Sparkles,
   Swords,
   Ticket,
-  TrendingUp,
   UserMinus,
 } from 'lucide-react';
 import { motion, useReducedMotion } from 'motion/react';
-import { EQUIPMENT_SLOT_META } from '../data/equipmentData';
 import { DEVELOPMENT_SECTOR_META } from '../data/guildData';
 import { SCENARIO_ROUTES } from '../data/scenarioData';
 import {
@@ -32,6 +28,7 @@ import {
 import { DayReport, DevelopmentSector, DispatchOutcome } from '../types/game';
 import { getThreatStage, getTownStage } from '../utils/gameLogic';
 import { ElementSymbol, PartyEmblem } from './AttributeIcon';
+import { ResolutionParchmentStack } from './game/ResolutionParchmentStack';
 
 interface RoundSummaryModalProps {
   report: DayReport | null;
@@ -67,8 +64,16 @@ export function RoundSummaryModal({
     report.threatAfter,
     report.highestTownLevelAfter ?? report.townLevelBefore
   );
-  const netProsperity =
-    report.totalProsperityDelta - (report.totalProsperityLost ?? 0);
+  const sectorDeltas = (
+    ['fire', 'water', 'wind', 'earth'] as DevelopmentSector[]
+  ).map((sector) => ({
+    sector,
+    delta: report.developmentDeltas?.[sector] ?? 0,
+  }));
+  const hasSectorDeltas = sectorDeltas.some(({ delta }) => delta !== 0);
+  const hasFactionDeltas = FACTION_ORDER.some(
+    (f) => (report.factionDeltas?.[f] ?? 0) !== 0
+  );
   const nothingHappened =
     report.resolutions.length === 0 &&
     (report.siegeUpdates?.length ?? 0) === 0 &&
@@ -109,37 +114,6 @@ export function RoundSummaryModal({
             </span>
             <span className="text-[#695645]">·</span>
             <span>
-              発展度:{' '}
-              <strong className={netProsperity >= 0 ? 'text-emerald-400' : 'text-rose-400'}>
-                {netProsperity >= 0 ? `+${netProsperity}` : netProsperity}
-              </strong>
-            </span>
-            <span className="text-[#695645]">·</span>
-            <span>
-              評判:{' '}
-              <strong
-                className={
-                  report.reputationDelta >= 0 ? 'text-emerald-300' : 'text-rose-400'
-                }
-              >
-                {report.reputationDelta >= 0
-                  ? `+${report.reputationDelta}`
-                  : report.reputationDelta}
-              </strong>
-            </span>
-            <span className="text-[#695645]">·</span>
-            <span>
-              脅威度:{' '}
-              <strong className={threatStage.colorClass}>
-                {report.threatAfter}%（
-                {report.threatDelta >= 0
-                  ? `+${report.threatDelta}`
-                  : report.threatDelta}
-                %）
-              </strong>
-            </span>
-            <span className="text-[#695645]">·</span>
-            <span>
               開拓資材:{' '}
               <strong className="text-emerald-300">
                 {report.materialsAfter ?? 0}（
@@ -153,17 +127,6 @@ export function RoundSummaryModal({
         </div>
 
         <div className="flex-1 space-y-4 overflow-y-auto overscroll-contain p-4 desk-scroll sm:p-6">
-          {/* Daily Receptionist Diary */}
-          <div className="parchment-sheet rounded-lg border border-[#C6B193] p-4">
-            <div className="mb-1.5 flex items-center gap-2 text-xs font-bold text-[#4A3828]">
-              <BookOpen size={14} aria-hidden="true" />
-              <span>今週の受付日誌（第{report.day}週）</span>
-            </div>
-            <p className="text-sm leading-relaxed text-[#2B1F16]">
-              {report.receptionistNote}
-            </p>
-          </div>
-
           {leveledTown && (
             <div className="rounded-lg border border-amber-500/40 bg-amber-950/35 p-4">
               <div className="flex items-start gap-3">
@@ -421,56 +384,6 @@ export function RoundSummaryModal({
             </div>
           )}
 
-          {/* V2.0: NPC Threat-up, Inn Fees, Purse/Debt & Disbands */}
-          {((report.npcThreatEvents?.length ?? 0) > 0 ||
-            (report.debtDisbands?.length ?? 0) > 0 ||
-            (report.debtWarnings?.length ?? 0) > 0 ||
-            (report.innFeeEvents?.length ?? 0) > 0 ||
-            (report.partyPurseUpdates?.length ?? 0) > 0) && (
-            <div className="rounded-lg border border-[#3B2F25] bg-[#19130F] p-3.5 text-xs space-y-2">
-              <p className="font-semibold text-amber-200">
-                主要NPC・宿代・冒険者財布の精算
-              </p>
-              {report.npcThreatEvents?.map((ev, idx) => (
-                <p key={`npct-${idx}`} className="font-semibold text-rose-300">
-                  【脅威化】{ev.npcName} — {ev.title}（脅威{ev.threatLevelAfter}/3 · {ev.effectSummary}）
-                </p>
-              ))}
-              {report.debtDisbands?.map((d) => (
-                <p key={`dd-${d.partyId}`} className="font-bold text-rose-300">
-                  【借金解散】「{d.partyName}」が借金 {d.debt}G を返済できず解散しました（評判 -20）。
-                </p>
-              ))}
-              {report.debtWarnings?.map((w) => (
-                <p key={`dw-${w.partyId}`} className="text-orange-300">
-                  【借金注意】「{w.partyName}」借金 {w.debt}G（
-                  {w.pausedOnMission
-                    ? '遠征中につき帰還まで猶予'
-                    : w.graceWeeks > 0
-                      ? `猶予残り ${w.graceWeeks}週`
-                      : '次週返済できなければ解散！'}
-                  ）
-                </p>
-              ))}
-              {report.innFeeEvents?.map((ev) => (
-                <p key={`inn-${ev.partyId}`} className="font-mono-tabular text-[#cbb89e]">
-                  宿休養「{ev.partyName}」：
-                  {ev.coveredByCard
-                    ? 'カードで宿代立替済（0G）'
-                    : `宿代 ${ev.fee}G（財布から ${ev.paid}G${ev.debtAdded > 0 ? ` · 不足 ${ev.debtAdded}G を借金化` : ''}）`}
-                </p>
-              ))}
-              {report.partyPurseUpdates?.map((u) => (
-                <p key={`pu-${u.partyId}`} className="font-mono-tabular text-emerald-300/90">
-                  報酬配分「{u.partyName}」：取り分 +{u.purseEarned}G
-                  {u.debtPaid > 0 ? `（借金返済 -${u.debtPaid}G）` : ''}
-                  {` · 財布 ${u.purseAfter}G`}
-                  {u.debtAfter > 0 ? ` / 残借金 ${u.debtAfter}G` : ''}
-                </p>
-              ))}
-            </div>
-          )}
-
           {/* Escalated Unattended Quests */}
           {(report.escalatedQuests?.length ?? 0) > 0 && (
             <div className="rounded-lg border border-rose-700/55 bg-rose-950/30 p-4 space-y-1.5">
@@ -486,41 +399,6 @@ export function RoundSummaryModal({
               ))}
             </div>
           )}
-
-          {/* Sector Micro-Impacts Strip */}
-          {report.developmentDeltas &&
-            (Object.keys(report.developmentDeltas) as DevelopmentSector[]).some(
-              (s) => report.developmentDeltas![s] !== 0
-            ) && (
-              <div className="rounded-lg border border-[#3B2F25] bg-[#19130F] p-3.5 text-xs space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 font-semibold text-[#E8DBC9]">
-                    <TrendingUp size={14} className="text-amber-300" aria-hidden="true" />
-                    <span>街の投資分野への波及（微増減）</span>
-                  </span>
-                  <span className="text-[11px] text-[#9E8C77]">
-                    依頼達成・悪化の影響
-                  </span>
-                </div>
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono-tabular">
-                  {(['fire', 'water', 'wind', 'earth'] as DevelopmentSector[]).map(
-                    (sector) => {
-                      const delta = report.developmentDeltas![sector] ?? 0;
-                      if (delta === 0) return null;
-                      return (
-                        <span key={sector} className="inline-flex items-center gap-1 text-[#DDD0BF]">
-                          <ElementSymbol element={sector} size={12} showLabel={false} />
-                          <span>{DEVELOPMENT_SECTOR_META[sector].label}</span>
-                          <strong className={delta > 0 ? 'text-emerald-300' : 'text-rose-300'}>
-                            {delta > 0 ? `+${delta}` : delta}
-                          </strong>
-                        </span>
-                      );
-                    }
-                  )}
-                </div>
-              </div>
-            )}
 
           {nothingHappened && (
             <div className="rounded-lg border border-[#3A2E24] bg-[#19130F] p-4 text-center text-sm text-[#CBBAA5]">
@@ -819,193 +697,14 @@ export function RoundSummaryModal({
           )}
 
           {/* Completed / Returned Resolutions */}
-          {report.resolutions.length > 0 && (
-            <div className="space-y-3">
-              {report.resolutions.map((res) => {
-                const meta = OUTCOME_LABEL[res.outcome];
-                const OutcomeIcon =
-                  res.outcome === 'great_success'
-                    ? Sparkles
-                    : res.outcome === 'success'
-                      ? CheckCircle2
-                      : res.outcome === 'failure'
-                        ? AlertTriangle
-                        : Skull;
-
-                return (
-                  <div
-                    key={res.partyId}
-                    className="rounded-lg border border-[#3B2F25] bg-[#19130F] p-4"
-                  >
-                    <div className="flex flex-wrap items-start justify-between gap-2">
-                      <div>
-                        <div className="flex flex-wrap items-center gap-2 text-xs text-[#BBA993]">
-                          <span className="font-mono-tabular font-semibold text-amber-300">
-                            {res.isSiege ? '攻略難易度' : '合成難易度'} ★
-                            {res.combinedDifficulty}
-                          </span>
-                          <span>·</span>
-                          <span className="font-mono-tabular">
-                            {res.isSiege
-                              ? `攻略 ${res.siegeWeeksSpent ?? res.totalDays}週（進捗 ${res.siegeProgressBefore ?? 0}% → ${res.siegeProgressAfter ?? 100}%）`
-                              : `${res.quests.length}件（所要 ${res.totalDays}週 · 性格一致 ${res.matchedElementsCount}/${res.quests.length}）`}
-                          </span>
-                          <span>·</span>
-                          <span className="font-mono-tabular">
-                            {res.isSiege ? '攻略力' : '成功率'} {res.successRateUsed}%
-                          </span>
-                        </div>
-                        <h3 className="mt-1 text-base font-semibold text-[#F5EFE6]">
-                          {res.partyName}（{res.memberCount}名）
-                        </h3>
-                      </div>
-
-                      <div className={`inline-flex items-center gap-1.5 text-sm font-bold ${meta.colorClass}`}>
-                        <OutcomeIcon size={16} aria-hidden="true" />
-                        <span>{meta.text}</span>
-                      </div>
-                    </div>
-
-                    <div className="mt-3 space-y-1.5 rounded-md border border-[#2E241C] bg-[#140F0C] p-3">
-                      {res.detailLines.map((line, i) => (
-                        <p key={i} className="text-xs leading-relaxed text-[#E2D5C4]">
-                          {line}
-                        </p>
-                      ))}
-                      {res.outcome === 'failure' && (
-                        <div className="space-y-1">
-                          <p
-                            className={`text-xs font-medium ${
-                              res.failureSeverity === 'severe'
-                                ? 'text-rose-300'
-                                : 'text-orange-300'
-                            }`}
-                          >
-                            {res.failureSeverity === 'severe'
-                              ? '【重傷敗退】'
-                              : res.failureSeverity === 'moderate'
-                                ? '【敗退】'
-                                : '【軽傷撤退】'}
-                            負傷のため {res.injuryDaysInflicted}週間の療養に入ります（取り分なし）。
-                          </p>
-                          {res.lostEquipmentName && (
-                            <p className="text-xs font-semibold text-rose-300">
-                              ※ 装備喪失：{res.lostEquipmentSlotLabel ?? '装備'}「{res.lostEquipmentName}」を紛失しました。
-                            </p>
-                          )}
-                        </div>
-                      )}
-                      {(res.outcome === 'failure' || res.outcome === 'wiped_out') &&
-                        res.quests.some((q) => q.isPersistent) && (
-                          <p className="text-xs font-semibold text-rose-300">
-                            ※ 残留依頼・重要任務が含まれていたため、翌週の依頼束に再び残ります。
-                          </p>
-                        )}
-                    </div>
-
-                    {(res.equipmentGains?.length ?? 0) > 0 && (
-                      <div className="mt-2.5 space-y-1 rounded-md border border-emerald-700/40 bg-emerald-950/20 px-3 py-2 text-xs">
-                        {res.equipmentGains!.map((eg, idx) => (
-                          <div
-                            key={`${eg.item.id}-${idx}`}
-                            className="flex flex-wrap items-center justify-between gap-2 text-emerald-200"
-                          >
-                            <span className="inline-flex items-center gap-1.5 font-semibold">
-                              <Shield size={12} className="text-emerald-300" aria-hidden="true" />
-                              <span>
-                                {eg.item.name}（{EQUIPMENT_SLOT_META[eg.item.slot].slotLabel} · +
-                                {eg.item.power}）
-                              </span>
-                            </span>
-                            <span className="text-[11px] text-emerald-100/90">
-                              {eg.equipped
-                                ? `${eg.memberName}が装備${eg.replacedItemName ? `（旧:${eg.replacedItemName}）` : ''}`
-                                : `売却換金 +${eg.salvageGold ?? 0}G`}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-
-                    <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-[#2E241C] pt-2.5 text-xs font-mono-tabular text-[#BBA993]">
-                      <span>取り分 +{res.goldEarned} G</span>
-                      <span>·</span>
-                      <span>発展度 +{res.prosperityEarned}</span>
-                      {(res.materialsEarned ?? 0) > 0 && (
-                        <>
-                          <span>·</span>
-                          <span className="text-emerald-300">
-                            資材 +{res.materialsEarned}
-                          </span>
-                        </>
-                      )}
-                      <span>·</span>
-                      <span
-                        className={
-                          res.reputationDelta >= 0 ? 'text-emerald-300' : 'text-rose-400'
-                        }
-                      >
-                        評判 {res.reputationDelta >= 0 ? `+${res.reputationDelta}` : res.reputationDelta}
-                      </span>
-                      {res.threatDelta !== 0 && (
-                        <>
-                          <span>·</span>
-                          <span
-                            className={
-                              res.threatDelta < 0 ? 'text-emerald-300' : 'text-orange-300'
-                            }
-                          >
-                            脅威 {res.threatDelta > 0 ? `+${res.threatDelta}%` : `${res.threatDelta}%`}
-                          </span>
-                        </>
-                      )}
-                      <span>·</span>
-                      <span>経験値 +{res.expEarned} EXP</span>
-                      {(res.fatigueDelta ?? 0) > 0 && (
-                        <>
-                          <span>·</span>
-                          <span className="text-orange-300">
-                            疲労 +{res.fatigueDelta}%
-                          </span>
-                        </>
-                      )}
-                      {(res.bondDelta ?? 0) > 0 && (
-                        <>
-                          <span>·</span>
-                          <span className="text-sky-300">絆 +{res.bondDelta}</span>
-                        </>
-                      )}
-                      {typeof res.satisfactionDelta === 'number' &&
-                        res.satisfactionDelta !== 0 && (
-                          <>
-                            <span>·</span>
-                            <span
-                              className={
-                                res.satisfactionDelta > 0
-                                  ? 'text-emerald-300'
-                                  : 'font-semibold text-orange-300'
-                              }
-                            >
-                              満足{' '}
-                              {res.satisfactionDelta > 0
-                                ? `+${res.satisfactionDelta}`
-                                : res.satisfactionDelta}
-                            </span>
-                          </>
-                        )}
-                      {res.leveledUp && (
-                        <>
-                          <span>·</span>
-                          <span className="font-bold text-amber-300">
-                            成長！ Lv.{res.partyLevelBefore} → Lv.{res.partyLevelAfter}
-                          </span>
-                        </>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
+          {(report.resolutions.length > 0 ||
+            report.ongoingMissions.length > 0 ||
+            report.idleUpdates.length > 0) && (
+            <ResolutionParchmentStack
+              resolutions={report.resolutions}
+              ongoingMissions={report.ongoingMissions}
+              idleUpdates={report.idleUpdates}
+            />
           )}
 
           {/* Surrounding Survey Dispatches */}
@@ -1076,34 +775,6 @@ export function RoundSummaryModal({
             </div>
           )}
 
-          {/* Ongoing Multi-Day Missions */}
-          {report.ongoingMissions.length > 0 && (
-            <div className="space-y-2.5">
-              <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-sky-300">
-                <Compass size={14} aria-hidden="true" />
-                <span>遠征継続中のパーティー（翌週以降に帰還）</span>
-              </p>
-              {report.ongoingMissions.map((m) => (
-                <div
-                  key={m.partyId}
-                  className="rounded-lg border border-sky-800/40 bg-sky-950/20 p-3.5 space-y-1.5"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <span className="font-semibold text-[#F5EFE6]">
-                      {m.partyName}（全{m.totalDays}週行程）
-                    </span>
-                    <span className="font-mono-tabular font-semibold text-sky-300">
-                      帰還まであと {m.daysRemaining}週
-                    </span>
-                  </div>
-                  <p className="text-xs leading-relaxed text-[#D7E3EE]">
-                    {m.detailLine}
-                  </p>
-                </div>
-              ))}
-            </div>
-          )}
-
           {/* Reputation departures */}
           {report.reputationDepartures.length > 0 && (
             <div className="rounded-lg border border-rose-700/50 bg-rose-950/25 p-4 space-y-2">
@@ -1143,39 +814,78 @@ export function RoundSummaryModal({
           )}
 
           {/* Factions & Facilities summary */}
-          {((report.factionDeltas &&
-            FACTION_ORDER.some((f) => (report.factionDeltas?.[f] ?? 0) !== 0)) ||
+          {(hasFactionDeltas ||
+            hasSectorDeltas ||
             (report.facilitySummaryLines?.length ?? 0) > 0) && (
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              {report.factionDeltas &&
-                FACTION_ORDER.some(
-                  (f) => (report.factionDeltas?.[f] ?? 0) !== 0
-                ) && (
-                  <div className="rounded-lg border border-[#3B2F25] bg-[#19130F] p-3.5 text-xs space-y-1.5">
-                    <div className="flex items-center gap-1.5 font-semibold text-[#E8DBC9]">
-                      <Handshake size={14} className="text-amber-300" aria-hidden="true" />
-                      <span>勢力信用の変動</span>
+              {(hasFactionDeltas || hasSectorDeltas) && (
+                <div className="rounded-lg border border-[#3B2F25] bg-[#19130F] p-3.5 text-xs space-y-2">
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-[#E8DBC9]">
+                    <Handshake size={14} className="text-amber-300" aria-hidden="true" />
+                    <span>勢力信用の変動</span>
+                  </span>
+                  <div className="grid grid-cols-1 gap-x-4 gap-y-2 sm:grid-cols-2">
+                    <div className="space-y-1">
+                      <p className="text-[10px] font-semibold text-[#8E7D6A]">
+                        発展分野
+                      </p>
+                      {sectorDeltas.map(({ sector, delta }) => (
+                        <div
+                          key={sector}
+                          className="flex items-center justify-between gap-2 font-mono-tabular text-[11px] text-[#DDD0BF]"
+                        >
+                          <span className="inline-flex items-center gap-1">
+                            <ElementSymbol
+                              element={sector}
+                              size={12}
+                              showLabel={false}
+                            />
+                            <span>{DEVELOPMENT_SECTOR_META[sector].label}</span>
+                          </span>
+                          <strong
+                            className={
+                              delta > 0
+                                ? 'text-emerald-300'
+                                : delta < 0
+                                  ? 'text-rose-300'
+                                  : 'text-[#8E7D6A]'
+                            }
+                          >
+                            {delta > 0 ? `+${delta}` : delta < 0 ? delta : '±0'}
+                          </strong>
+                        </div>
+                      ))}
                     </div>
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono-tabular">
+                    <div className="space-y-1">
+                      <p className="text-[10px] font-semibold text-[#8E7D6A]">
+                        勢力
+                      </p>
                       {FACTION_ORDER.map((fId) => {
                         const delta = report.factionDeltas?.[fId] ?? 0;
-                        if (delta === 0) return null;
                         return (
-                          <span key={fId} className="text-[#DDD0BF]">
-                            {FACTION_META[fId].name}{' '}
+                          <div
+                            key={fId}
+                            className="flex items-center justify-between gap-2 font-mono-tabular text-[11px] text-[#DDD0BF]"
+                          >
+                            <span>{FACTION_META[fId].name}</span>
                             <strong
                               className={
-                                delta > 0 ? 'text-emerald-300' : 'text-rose-300'
+                                delta > 0
+                                  ? 'text-emerald-300'
+                                  : delta < 0
+                                    ? 'text-rose-300'
+                                    : 'text-[#8E7D6A]'
                               }
                             >
-                              {delta > 0 ? `+${delta}` : delta}
+                              {delta > 0 ? `+${delta}` : delta < 0 ? delta : '±0'}
                             </strong>
-                          </span>
+                          </div>
                         );
                       })}
                     </div>
                   </div>
-                )}
+                </div>
+              )}
 
               {(report.facilitySummaryLines?.length ?? 0) > 0 && (
                 <div className="rounded-lg border border-[#3B2F25] bg-[#19130F] p-3.5 text-xs space-y-1.5">
@@ -1236,43 +946,16 @@ export function RoundSummaryModal({
             </div>
           )}
 
-          {/* Idle party rest & training updates */}
-          {report.idleUpdates.length > 0 && (
-            <div className="rounded-lg border border-[#3B2F25] bg-[#19130F] p-4 space-y-2">
-              <div className="flex items-center gap-2 text-xs font-semibold text-[#D8CBB9]">
-                <Sparkles size={14} className="text-amber-300" aria-hidden="true" />
-                <span>ギルド休養・訓練報告（待機部隊）</span>
-              </div>
-              <div className="space-y-1.5">
-                {report.idleUpdates.map((u) => (
-                  <div
-                    key={u.partyId}
-                    className="flex flex-wrap items-center justify-between gap-2 text-xs"
-                  >
-                    <span className="font-medium text-[#F5EFE6]">
-                      {u.partyName}
-                      {u.leveledUp && u.partyLevelAfter && (
-                        <span className="ml-1.5 font-mono-tabular font-bold text-amber-300">
-                          Lv.{u.partyLevelAfter}昇格!
-                        </span>
-                      )}
-                    </span>
-                    <span className="font-mono-tabular text-[#BBA993]">
-                      疲労 {u.fatigueBefore}% →{' '}
-                      <strong className="text-emerald-300">{u.fatigueAfter}%</strong>
-                      {' · '}士気 {u.moraleBefore} →{' '}
-                      <strong className="text-amber-300">{u.moraleAfter}</strong>
-                      {' · '}絆 <strong className="text-sky-300">+{u.bondGain}</strong>
-                      {' · '}訓練{' '}
-                      <strong className="text-[#E8DBC9]">
-                        +{u.trainingExpGained}EXP
-                      </strong>
-                    </span>
-                  </div>
-                ))}
-              </div>
+          {/* Daily Receptionist Diary */}
+          <div className="parchment-sheet rounded-lg border border-[#C6B193] p-4">
+            <div className="mb-1.5 flex items-center gap-2 text-xs font-bold text-[#4A3828]">
+              <BookOpen size={14} aria-hidden="true" />
+              <span>今週の受付日誌（第{report.day}週）</span>
             </div>
-          )}
+            <p className="text-sm leading-relaxed text-[#2B1F16]">
+              {report.receptionistNote}
+            </p>
+          </div>
         </div>
 
         <div className="flex shrink-0 flex-col gap-2.5 border-t border-[#3A2E24] bg-[#1B1511] px-4 pt-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:flex-row sm:items-center sm:justify-between sm:px-6 sm:py-4">
