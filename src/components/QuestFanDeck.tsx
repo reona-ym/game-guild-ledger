@@ -17,6 +17,7 @@ import {
   isQuestPenaltyWaived,
 } from '../data/npcCardData';
 import { Quest } from '../types/game';
+import { getSiegeRemainingWeeks, isSiegeQuest } from '../utils/gameLogic';
 import { DifficultyStars, ElementSymbol } from './AttributeIcon';
 import {
   QuestStatusBadges,
@@ -145,6 +146,12 @@ export function QuestFanDeck({
             !isRecurring;
           const isBossRaidActive = Boolean(q.isBoss && (q.boardDaysStayed ?? 1) >= 2);
           const bossRaidDay = Math.max(1, (q.boardDaysStayed ?? 1) - 1);
+          const isSiege = isSiegeQuest(q);
+          const siegeRemaining = getSiegeRemainingWeeks(q);
+          const siegeProgress = Math.max(
+            0,
+            Math.min(100, Math.round(q.siegeProgress ?? 0))
+          );
           const hasPenalty = hasActivePenaltyContract(q);
           const penaltyWaived = isQuestPenaltyWaived(q);
           const supports = getQuestSupports(q);
@@ -200,7 +207,9 @@ export function QuestFanDeck({
               type="button"
               role="option"
               aria-selected={isSelected}
-              aria-label={`${q.title}（難易度${q.difficulty}・${q.durationDays}週）`}
+              aria-label={`${q.title}（難易度${q.difficulty}・${
+                isSiege ? `攻略 残り${siegeRemaining}週` : `${q.durationDays}週`
+              }）`}
               onClick={() => onSelectQuest(q.id)}
               style={{
                 width: `${cardWidth}px`,
@@ -435,7 +444,9 @@ export function QuestFanDeck({
                         isSelected ? 'text-[#5E4D3E]' : 'text-[#D8CBB9]'
                       }`}
                     >
-                      所要 {q.durationDays}週
+                      {isSiege
+                        ? `攻略 ${siegeProgress}% · 残り${siegeRemaining}週`
+                        : `所要 ${q.durationDays}週`}
                     </p>
                     <QuestStatusBadges
                       quest={q}

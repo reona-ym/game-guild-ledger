@@ -9,10 +9,15 @@ import { MAX_QUESTS_PER_PARTY } from '../data/guildData';
 import {
   AdventurerParty,
   FactionStanding,
+  GuildFacilities,
   Quest,
   SurveyRegionId,
 } from '../types/game';
-import { evaluateSynthesizedQuests } from '../utils/gameLogic';
+import {
+  evaluateSiegeWeek,
+  evaluateSynthesizedQuests,
+  isSiegeQuest,
+} from '../utils/gameLogic';
 import { ElementSymbol, PartyEmblem } from './AttributeIcon';
 
 interface PartyFanDeckProps {
@@ -21,6 +26,7 @@ interface PartyFanDeckProps {
   partyAssignments: Record<string, Quest[]>;
   selectedQuest: Quest | null;
   factions?: FactionStanding;
+  facilities?: GuildFacilities;
   surveyAssignments?: Record<string, SurveyRegionId>;
   onSelectParty: (partyId: string) => void;
 }
@@ -31,6 +37,7 @@ export function PartyFanDeck({
   partyAssignments,
   selectedQuest,
   factions,
+  facilities,
   surveyAssignments = {},
   onSelectParty,
 }: PartyFanDeckProps) {
@@ -130,21 +137,47 @@ export function PartyFanDeck({
             selectedQuest?.designatedPartyId &&
               selectedQuest.designatedPartyId !== party.id
           );
+          const hasSiegeAssigned = assignedList.some((q) => isSiegeQuest(q));
+          const blockedBySiegeRule = Boolean(
+            selectedQuest &&
+              ((isSiegeQuest(selectedQuest) && assignedList.length > 0) ||
+                (!isSiegeQuest(selectedQuest) && hasSiegeAssigned))
+          );
           const isMatched =
             Boolean(selectedQuest) &&
             !blockedByDesignated &&
+            !blockedBySiegeRule &&
             party.element === selectedQuest?.weakness;
           const canPreview =
             Boolean(selectedQuest) &&
             party.condition === 'ready' &&
             !isFull &&
-            !blockedByDesignated;
+            !blockedByDesignated &&
+            !blockedBySiegeRule;
+          const siegePreview =
+            canPreview && selectedQuest && isSiegeQuest(selectedQuest)
+              ? evaluateSiegeWeek(party, selectedQuest, { factions, facilities })
+              : null;
           const previewEval =
-            canPreview && selectedQuest
+            canPreview && selectedQuest && !isSiegeQuest(selectedQuest)
               ? evaluateSynthesizedQuests([...assignedList, selectedQuest], party, {
                   factions,
+                  facilities,
                 })
               : null;
+          const siegePreviewShort = siegePreview
+            ? siegePreview.willComplete
+              ? `累計100%`
+              : siegePreview.willWipeout
+                ? '全滅'
+                : siegePreview.willDeadlineFail
+                  ? '期限切'
+                  : siegePreview.willRetreat
+                    ? '撤退'
+                    : siegePreview.warnings.length > 0
+                      ? `+${siegePreview.progressGain}%・期限注意`
+                      : `+${siegePreview.progressGain}%`
+            : '';
 
           const centerOffset = index - (n - 1) / 2;
           const baseAngle =
@@ -156,12 +189,12 @@ export function PartyFanDeck({
           const yPx = baseTop + arcDrop - (isSelected ? selectedLift : 0);
 
           const surfaceClass = isSelected
-            ? isInjured || isOnMission || blockedByDesignated
+            ? isInjured || isOnMission || blockedByDesignated || blockedBySiegeRule
               ? 'parchment-sheet border-stone-500 shadow-[0_14px_28px_rgba(0,0,0,0.62)]'
               : isMatched
                 ? 'parchment-sheet border-emerald-500 shadow-[0_14px_28px_rgba(0,0,0,0.62)]'
                 : 'parchment-sheet border-amber-300 shadow-[0_14px_28px_rgba(0,0,0,0.62)]'
-            : isInjured || isOnMission || blockedByDesignated
+            : isInjured || isOnMission || blockedByDesignated || blockedBySiegeRule
               ? 'border-[#6A5A4E] bg-[#2D241E] text-[#D8CBB9] shadow-[0_6px_14px_rgba(0,0,0,0.45)] hover:border-[#8D765F] hover:bg-[#362B24]'
               : isMatched
                 ? 'border-emerald-400/80 bg-[#27392E] text-[#FAF2E8] shadow-[0_6px_14px_rgba(0,0,0,0.45)] hover:border-emerald-300 hover:bg-[#304538]'
@@ -307,6 +340,28 @@ export function PartyFanDeck({
                     ) : blockedByDesignated ? (
                       <span className={isSelected ? 'font-semibold text-stone-600' : 'text-[#A89681]'}>
                         指名外
+                      </span>
+                    ) : blockedBySiegeRule ? (
+                      <span className={isSelected ? 'font-semibold text-stone-600' : 'text-[#A89681]'}>
+                        {selectedQuest && isSiegeQuest(selectedQuest) ? '単独のみ' : '攻略中'}
+                      </span>
+                    ) : siegePreview ? (
+                      <span
+                        className={
+                          siegePreview.willWipeout || siegePreview.willDeadlineFail
+                            ? isSelected
+                              ? 'font-bold text-rose-700'
+                              : 'font-semibold text-rose-300'
+                            : siegePreview.willRetreat
+                              ? isSelected
+                                ? 'font-bold text-orange-700'
+                                : 'font-semibold text-orange-300'
+                              : isSelected
+                                ? 'font-bold text-amber-800'
+                                : 'font-semibold text-amber-300'
+                        }
+                      >
+                        {siegePreviewShort}
                       </span>
                     ) : previewEval ? (
                       <>

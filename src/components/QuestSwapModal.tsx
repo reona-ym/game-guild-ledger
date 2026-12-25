@@ -10,6 +10,7 @@ import {
   getQuestSwapCost,
   getQuestSwapOptionPricing,
   getTownStage,
+  isSiegeQuest,
 } from '../utils/gameLogic';
 import { ElementSymbol } from './AttributeIcon';
 import { SheetFrame } from './game/SheetFrame';
@@ -210,6 +211,17 @@ export function QuestSwapModal({
                 : '難易度★と属性を選んで差し替えられます（同属性は初回無料・2回目以降半額）。'}
           </p>
         </div>
+
+        {isSiegeQuest(quest) &&
+          ((quest.siegeProgress ?? 0) > 0 ||
+            (quest.siegeWeeksElapsed ?? 0) > 0) && (
+            <div className="rounded-md border border-rose-500/50 bg-rose-950/35 px-3 py-2 text-[11px] leading-relaxed text-rose-100">
+              「{quest.title}」は攻略戦の途中です（進捗{' '}
+              {Math.round(quest.siegeProgress ?? 0)}%・経過{' '}
+              {Math.max(0, Math.floor(quest.siegeWeeksElapsed ?? 0))}週）。
+              差し替えると現在の攻略進捗と経過週は失われ、新しい依頼は進捗0%から開始します。
+            </div>
+          )}
 
         {/* Difficulty Selector */}
         <div className="space-y-2">

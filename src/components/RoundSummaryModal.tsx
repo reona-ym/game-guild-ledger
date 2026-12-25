@@ -71,6 +71,7 @@ export function RoundSummaryModal({
     report.totalProsperityDelta - (report.totalProsperityLost ?? 0);
   const nothingHappened =
     report.resolutions.length === 0 &&
+    (report.siegeUpdates?.length ?? 0) === 0 &&
     (report.surveyResolutions?.length ?? 0) === 0 &&
     !report.bossAssault &&
     report.ongoingMissions.length === 0 &&
@@ -650,6 +651,173 @@ export function RoundSummaryModal({
             );
           })()}
 
+          {/* Siege Progress Updates */}
+          {(report.siegeUpdates?.length ?? 0) > 0 && (
+            <div className="space-y-3">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-200">
+                <Swords size={14} aria-hidden="true" />
+                <span>攻略戦の経過</span>
+              </div>
+              {report.siegeUpdates!.map((su, idx) => {
+                const remaining = Math.max(
+                  0,
+                  su.deadlineWeeks - su.weeksElapsedAfter
+                );
+                const isDanger = su.wipedOut || su.deadlineFailed;
+                const isWarning = su.retreatForced || su.progressGain < 0;
+                const statusLabel = su.progressAfter >= 100
+                  ? '攻略完了'
+                  : su.wipedOut
+                    ? '全滅'
+                    : su.deadlineFailed
+                      ? '期限切れ'
+                      : su.retreatForced
+                        ? '強制撤退'
+                        : !su.partyId
+                          ? '未派遣'
+                          : `継続 ${su.progressAfter}%`;
+                return (
+                  <div
+                    key={`${su.questId}-${idx}`}
+                    className={`rounded-lg border p-3.5 ${
+                      isDanger
+                        ? 'border-rose-600/55 bg-[#201314]'
+                        : isWarning
+                          ? 'border-orange-600/50 bg-[#221813]'
+                          : su.progressAfter >= 100
+                            ? 'border-amber-500/55 bg-[#221a12]'
+                            : 'border-[#3B2F25] bg-[#19130F]'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-2 text-xs">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5 text-[#BBA993]">
+                          <span className="font-mono-tabular font-semibold text-amber-300">
+                            攻略 ★{su.difficulty}
+                          </span>
+                          <span>·</span>
+                          <span className="font-semibold text-[#F5EFE6]">
+                            {su.partyName ?? '未派遣'}
+                          </span>
+                          <span>·</span>
+                          <span className="font-mono-tabular">
+                            経過 {su.weeksElapsedAfter}/{su.deadlineWeeks}週（残り{remaining}週）
+                          </span>
+                        </div>
+                        <h3 className="mt-1 text-sm font-semibold text-[#F5EFE6]">
+                          {su.questTitle}
+                        </h3>
+                      </div>
+                      <span
+                        className={`inline-flex shrink-0 items-center gap-1.5 text-xs font-bold ${
+                          isDanger
+                            ? 'text-rose-400'
+                            : isWarning
+                              ? 'text-orange-300'
+                              : su.progressAfter >= 100
+                                ? 'text-amber-300'
+                                : 'text-emerald-300'
+                        }`}
+                      >
+                        {statusLabel}
+                      </span>
+                    </div>
+
+                    <div className="mt-2.5 space-y-1">
+                      <div className="flex flex-wrap items-center justify-between gap-2 font-mono-tabular text-[11px] text-[#DDD0BF]">
+                        <span>
+                          進捗 {su.progressBefore}% → {su.progressAfter}%（
+                          {su.progressGain >= 0
+                            ? `+${su.progressGain}%`
+                            : `${su.progressGain}%`}
+                          ）
+                        </span>
+                        {su.combatRatio !== undefined && (
+                          <span>攻略力 {su.combatRatio}%</span>
+                        )}
+                      </div>
+                      <div className="h-2 overflow-hidden rounded-full bg-[#120D0A]">
+                        <div
+                          className={`h-full rounded-full ${
+                            isDanger
+                              ? 'bg-rose-500'
+                              : su.progressAfter >= 100
+                                ? 'bg-amber-500'
+                                : 'bg-amber-600/85'
+                          }`}
+                          style={{ width: `${su.progressAfter}%` }}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="mt-2.5 space-y-1 rounded-md border border-[#2E241C] bg-[#140F0C] p-2.5">
+                      {su.detailLines.map((line, i) => (
+                        <p
+                          key={i}
+                          className="text-xs leading-relaxed text-[#E2D5C4]"
+                        >
+                          {line}
+                        </p>
+                      ))}
+                    </div>
+
+                    <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-[#342820] pt-2 font-mono-tabular text-[11px] text-[#BBA993]">
+                      {su.counterFatigue > 0 && (
+                        <>
+                          <span>
+                            反撃疲労 +{su.counterFatigue}%
+                            {su.fatigueAfter !== undefined
+                              ? `（疲労 ${su.fatigueAfter}%）`
+                              : ''}
+                          </span>
+                          <span>·</span>
+                        </>
+                      )}
+                      <span
+                        className={
+                          su.threatDelta > 0 ? 'text-orange-300' : 'text-emerald-300'
+                        }
+                      >
+                        脅威 {su.threatDelta > 0 ? `+${su.threatDelta}%` : `${su.threatDelta}%`}
+                      </span>
+                      {su.reputationDelta !== 0 && (
+                        <>
+                          <span>·</span>
+                          <span
+                            className={
+                              su.reputationDelta > 0
+                                ? 'text-emerald-300'
+                                : 'text-rose-400'
+                            }
+                          >
+                            評判 {su.reputationDelta > 0 ? `+${su.reputationDelta}` : su.reputationDelta}
+                          </span>
+                        </>
+                      )}
+                      {su.developmentLoss && (
+                        <>
+                          <span>·</span>
+                          <span className="text-rose-400">
+                            {DEVELOPMENT_SECTOR_META[su.developmentLoss.sector].label} -
+                            {su.developmentLoss.amount}
+                          </span>
+                        </>
+                      )}
+                      {su.injuryDaysInflicted > 0 && (
+                        <>
+                          <span>·</span>
+                          <span className="text-orange-300">
+                            療養 {su.injuryDaysInflicted}週
+                          </span>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
           {/* Completed / Returned Resolutions */}
           {report.resolutions.length > 0 && (
             <div className="space-y-3">
@@ -673,15 +841,18 @@ export function RoundSummaryModal({
                       <div>
                         <div className="flex flex-wrap items-center gap-2 text-xs text-[#BBA993]">
                           <span className="font-mono-tabular font-semibold text-amber-300">
-                            合成難易度 ★{res.combinedDifficulty}
+                            {res.isSiege ? '攻略難易度' : '合成難易度'} ★
+                            {res.combinedDifficulty}
                           </span>
                           <span>·</span>
                           <span className="font-mono-tabular">
-                            {res.quests.length}件（所要 {res.totalDays}週 · 性格一致 {res.matchedElementsCount}/{res.quests.length}）
+                            {res.isSiege
+                              ? `攻略 ${res.siegeWeeksSpent ?? res.totalDays}週（進捗 ${res.siegeProgressBefore ?? 0}% → ${res.siegeProgressAfter ?? 100}%）`
+                              : `${res.quests.length}件（所要 ${res.totalDays}週 · 性格一致 ${res.matchedElementsCount}/${res.quests.length}）`}
                           </span>
                           <span>·</span>
                           <span className="font-mono-tabular">
-                            成功率 {res.successRateUsed}%
+                            {res.isSiege ? '攻略力' : '成功率'} {res.successRateUsed}%
                           </span>
                         </div>
                         <h3 className="mt-1 text-base font-semibold text-[#F5EFE6]">

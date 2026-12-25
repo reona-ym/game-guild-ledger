@@ -75,7 +75,7 @@ export function CommandBar({
             bossAssaultCommitted
               ? 'ボス総力戦の予定を解除すると自動割り振りできます'
               : isAutoAssignUnlocked
-                ? '成功率80%前後を目安に未割当の待機部隊へ自動で割り振ります'
+                ? '成功率80%前後を目安に未割当の待機部隊へ通常依頼を自動で割り振ります（攻略依頼は対象外）'
                 : '街Lv.2で解放されます'
           }
         >

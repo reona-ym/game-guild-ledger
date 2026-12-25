@@ -46,7 +46,12 @@ import {
   Quest,
   TurnPhase,
 } from '../../types/game';
-import { getTownStage } from '../../utils/gameLogic';
+import { SIEGE_WEEKLY_THREAT_BY_DIFFICULTY } from '../../data/balance';
+import {
+  getSiegeRemainingWeeks,
+  getTownStage,
+  isSiegeQuest,
+} from '../../utils/gameLogic';
 import { DifficultyStars, ElementSymbol, PartyEmblem } from '../AttributeIcon';
 import { QuestStatusBadges } from './QuestStatusBadges';
 
@@ -629,6 +634,14 @@ export function CardBattleScreen({
     const penaltyWaived = isQuestPenaltyWaived(quest);
     const emphasizePenalty =
       isInspectedTarget && hasPenalty && !penaltyWaived;
+    const siege = isSiegeQuest(quest);
+    const siegeProgress = Math.max(
+      0,
+      Math.min(100, Math.round(quest.siegeProgress ?? 0))
+    );
+    const siegeRemaining = getSiegeRemainingWeeks(quest);
+    const siegeWeeklyThreat =
+      SIEGE_WEEKLY_THREAT_BY_DIFFICULTY[quest.difficulty >= 5 ? 5 : 4];
 
     return (
       <div
@@ -732,6 +745,19 @@ export function CardBattleScreen({
               emphasizePenalty={emphasizePenalty}
             />
           </div>
+          {siege && (
+            <div className="mt-1 space-y-0.5">
+              <div className="h-1.5 overflow-hidden rounded-full bg-[#231b15]/15">
+                <div
+                  className="h-full rounded-full bg-amber-700"
+                  style={{ width: `${siegeProgress}%` }}
+                />
+              </div>
+              <p className="font-mono-tabular text-[9px] font-semibold leading-none text-[#5e4a35] sm:text-[10px]">
+                累計{siegeProgress}% / 100% · 残り{siegeRemaining}週 · 週脅威+{siegeWeeklyThreat}%
+              </p>
+            </div>
+          )}
         </div>
 
         <div className="mt-auto flex shrink-0 items-center justify-between gap-1 pt-1.5 font-mono-tabular text-[10px] text-[#5e4a35]">
@@ -744,7 +770,7 @@ export function CardBattleScreen({
             ) : null}
           </div>
           <span className="shrink-0 font-bold text-[#4a3724]">
-            {quest.durationDays}週
+            {siege ? `攻略 残り${siegeRemaining}週` : `${quest.durationDays}週`}
           </span>
         </div>
       </div>

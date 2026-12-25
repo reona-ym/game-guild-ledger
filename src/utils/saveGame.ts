@@ -36,6 +36,7 @@ import {
   getInitialPartyPurse,
   refillPlayerHand,
 } from '../data/npcCardData';
+import { normalizeSiegeQuestFields } from './gameLogic';
 
 export type ResumableGameState =
   | 'CARD_BATTLE'
@@ -44,10 +45,10 @@ export type ResumableGameState =
   | 'SUNRISE'
   | 'VICTORY';
 
-export const APP_SEMVER = '2.2.0';
+export const APP_SEMVER = '2.3.0';
 export const APP_VERSION = `V${APP_SEMVER}`;
-// 2.1.0 未満のセーブデータは「つづきから」無効（四大勢力介入・競合ボーナス・新対立軸/属性対応・手数制導入のため）
-export const MIN_COMPATIBLE_SAVE_VERSION = '2.1.0';
+// 2.3.0 未満のセーブデータは攻略戦導入に伴い非互換として無効化
+export const MIN_COMPATIBLE_SAVE_VERSION = '2.3.0';
 
 export interface SavedGameData {
   version: 1;
@@ -181,13 +182,17 @@ function normalizeQuestPersistenceSector(quest: Quest): Quest {
   return { ...quest, persistenceSector: normalized };
 }
 
+function normalizeSavedQuest(quest: Quest): Quest {
+  return normalizeSiegeQuestFields(normalizeQuestPersistenceSector(quest));
+}
+
 function normalizeQuestAssignments(
   assignments: Record<string, Quest[]>
 ): Record<string, Quest[]> {
   const next: Record<string, Quest[]> = {};
   for (const [partyId, quests] of Object.entries(assignments)) {
     next[partyId] = Array.isArray(quests)
-      ? quests.map(normalizeQuestPersistenceSector)
+      ? quests.map(normalizeSavedQuest)
       : quests;
   }
   return next;
@@ -237,7 +242,18 @@ function normalizeLegacyDayReport(report: DayReport | null): DayReport | null {
   }
   if (Array.isArray(report.updatedCarriedDeskQuests)) {
     normalized.updatedCarriedDeskQuests = report.updatedCarriedDeskQuests.map(
-      normalizeQuestPersistenceSector
+      normalizeSavedQuest
+    );
+  }
+  if (Array.isArray(report.returnedPersistentQuests)) {
+    normalized.returnedPersistentQuests =
+      report.returnedPersistentQuests.map(normalizeSavedQuest);
+  }
+  if (Array.isArray(report.resolutions)) {
+    normalized.resolutions = report.resolutions.map((res) =>
+      res && Array.isArray(res.quests)
+        ? { ...res, quests: res.quests.map(normalizeSavedQuest) }
+        : res
     );
   }
   return normalized;
@@ -560,7 +576,7 @@ export function loadSavedGame(): SavedGameData | null {
             ? {
                 ...p.activeMission,
                 quests: Array.isArray(p.activeMission.quests)
-                  ? p.activeMission.quests.map(normalizeQuestPersistenceSector)
+                  ? p.activeMission.quests.map(normalizeSavedQuest)
                   : p.activeMission.quests,
               }
             : p.activeMission,
@@ -610,7 +626,7 @@ export function loadSavedGame(): SavedGameData | null {
                 ),
         };
       }),
-      deskQuests: cleanDeskQuests.map(normalizeQuestPersistenceSector),
+      deskQuests: cleanDeskQuests.map(normalizeSavedQuest),
       handCapacity: parsed.handCapacity,
       partyAssignments: normalizeQuestAssignments(
         parsed.partyAssignments as Record<string, Quest[]>
@@ -667,7 +683,7 @@ export function loadSavedGame(): SavedGameData | null {
             )
           : {},
       scenarioQuest: resolvedScenarioQuest
-        ? normalizeQuestPersistenceSector(resolvedScenarioQuest)
+        ? normalizeSavedQuest(resolvedScenarioQuest)
         : null,
       bossAssaultCommitted: Boolean(
         resolvedScenarioQuest?.isBoss && parsed.bossAssaultCommitted

@@ -43,8 +43,21 @@ import {
   SurveyRegionState,
 } from '../types/game';
 import {
+  SIEGE_FAIL_DEVELOPMENT_LOSS,
+  SIEGE_FAIL_REP_PENALTY,
+  SIEGE_FAIL_THREAT_ADD,
+  SIEGE_IDLE_PROGRESS_LOSS,
+  SIEGE_IDLE_THREAT,
+  SIEGE_MOMENTUM_PENALTY_PER_WEEK,
+  SIEGE_PROGRESS_MULT,
+  SIEGE_WEEKLY_THREAT_BY_DIFFICULTY,
+  getSiegeDeadlineWeeks,
+} from '../data/balance';
+import {
   evaluateBossAssault,
   getBossRaidDamageForQuest,
+  getSiegeRemainingWeeks,
+  isSiegeQuest,
 } from '../utils/gameLogic';
 import { DifficultyStars, ElementSymbol } from './AttributeIcon';
 import { SheetFrame } from './game/SheetFrame';
@@ -85,6 +98,17 @@ export function QuestDetailModal({
           surveyRegions,
         })
       : null;
+  const siege = isSiegeQuest(quest);
+  const siegeProgress = Math.max(
+    0,
+    Math.min(100, Math.round(quest.siegeProgress ?? 0))
+  );
+  const siegeElapsed = Math.max(0, Math.floor(quest.siegeWeeksElapsed ?? 0));
+  const siegeRemaining = getSiegeRemainingWeeks(quest);
+  const siegeDeadline =
+    quest.siegeDeadlineWeeks ?? getSiegeDeadlineWeeks(quest.difficulty);
+  const siegeBand: 4 | 5 = quest.difficulty >= 5 ? 5 : 4;
+  const siegeWeeklyThreat = SIEGE_WEEKLY_THREAT_BY_DIFFICULTY[siegeBand];
 
   return (
     <SheetFrame
@@ -163,6 +187,43 @@ export function QuestDetailModal({
                   <span className="font-normal text-sky-950/90">
                     達成で士気 +6・満足度 +6
                   </span>
+                </div>
+              )}
+
+              {siege && (
+                <div className="space-y-1.5 rounded-md border border-amber-700/55 bg-amber-900/15 px-3 py-2 text-xs text-amber-950">
+                  <div className="flex flex-wrap items-center justify-between gap-2 font-semibold">
+                    <span className="inline-flex items-center gap-1.5">
+                      <Swords size={14} className="text-amber-800" aria-hidden="true" />
+                      <span>【攻略戦】累計 {siegeProgress}% / 100%</span>
+                    </span>
+                    <span className="font-mono-tabular">
+                      経過 {siegeElapsed}/{siegeDeadline}週 · 残り {siegeRemaining}週
+                    </span>
+                  </div>
+                  <div className="h-2.5 overflow-hidden rounded-full bg-amber-950/20">
+                    <div
+                      className="h-full rounded-full bg-amber-700 transition-all"
+                      style={{ width: `${siegeProgress}%` }}
+                    />
+                  </div>
+                  <ul className="space-y-0.5 text-[11px] leading-snug">
+                    <li>
+                      ・毎週の確定進捗: 攻略力 × {SIEGE_PROGRESS_MULT}（経過週ごとに -{SIEGE_MOMENTUM_PENALTY_PER_WEEK}）。単独派遣・合成不可。
+                    </li>
+                    <li>
+                      ・反撃: 未完了なら依頼疲労 + 難度差×6（酒場補正込み）を加算。疲労が100に達すると強制撤退・療養。
+                    </li>
+                    <li>
+                      ・放置: 未派遣なら進捗 -{SIEGE_IDLE_PROGRESS_LOSS}%・脅威 +{siegeWeeklyThreat + SIEGE_IDLE_THREAT}%（毎週の脅威 +{siegeWeeklyThreat}% を含む）。
+                    </li>
+                    <li>
+                      ・未完了の週は毎週 脅威 +{siegeWeeklyThreat}%。
+                    </li>
+                    <li>
+                      ・期限切れ: 評判 -{SIEGE_FAIL_REP_PENALTY[siegeBand]}・脅威 +{SIEGE_FAIL_THREAT_ADD[siegeBand]}%・発展 -{SIEGE_FAIL_DEVELOPMENT_LOSS[siegeBand]}。
+                    </li>
+                  </ul>
                 </div>
               )}
 
@@ -266,7 +327,11 @@ export function QuestDetailModal({
                 <span aria-hidden="true">·</span>
                 <span className="inline-flex items-center gap-1 font-mono-tabular font-semibold text-[#3B2C20]">
                   <CalendarDays size={13} aria-hidden="true" />
-                  <span>所要 {quest.durationDays}週</span>
+                  <span>
+                    {siege
+                      ? `攻略 残り${siegeRemaining}週`
+                      : `所要 ${quest.durationDays}週`}
+                  </span>
                 </span>
                 <span aria-hidden="true">·</span>
                 <span className="font-mono-tabular font-semibold text-[#5A3D28]">
@@ -453,7 +518,9 @@ export function QuestDetailModal({
                         ? 'ボス総力戦の予定中は割当不可'
                         : quest.designatedPartyId
                           ? `${quest.designatedPartyName}へ渡す`
-                          : '契約パーティーに依頼する'}
+                          : siege
+                            ? '単独で攻略を依頼する'
+                            : '契約パーティーに依頼する'}
                     </span>
                   </button>
                 )}

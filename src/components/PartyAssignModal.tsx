@@ -10,6 +10,7 @@ import {
   Shield,
   ShieldAlert,
   Sparkles,
+  Swords,
   Users,
   X,
 } from 'lucide-react';
@@ -32,7 +33,12 @@ import {
   Quest,
   SurveyRegionId,
 } from '../types/game';
-import { evaluateSynthesizedQuests } from '../utils/gameLogic';
+import {
+  evaluateSiegeWeek,
+  evaluateSynthesizedQuests,
+  getSiegeRemainingWeeks,
+  isSiegeQuest,
+} from '../utils/gameLogic';
 import { QuestStatusBadges } from './game/QuestStatusBadges';
 import { DifficultyStars, ElementSymbol, PartyEmblem } from './AttributeIcon';
 import { PartyFanDeck } from './PartyFanDeck';
@@ -101,20 +107,23 @@ export function PartyAssignModal({
       if (current && parties.some((p) => p.id === current)) {
         return current;
       }
+      const canTakeQuest = (p: AdventurerParty) => {
+        const assigned = partyAssignments[p.id] ?? [];
+        if (assigned.length >= MAX_QUESTS_PER_PARTY) return false;
+        if (!quest) return true;
+        if (isSiegeQuest(quest)) return assigned.length === 0;
+        return !assigned.some((q) => isSiegeQuest(q));
+      };
       const bestReady =
         (quest
           ? parties.find(
               (p) =>
                 p.condition === 'ready' &&
                 p.element === quest.weakness &&
-                (partyAssignments[p.id]?.length ?? 0) < MAX_QUESTS_PER_PARTY
+                canTakeQuest(p)
             )
           : parties.find((p) => (partyAssignments[p.id]?.length ?? 0) > 0)) ??
-        parties.find(
-          (p) =>
-            p.condition === 'ready' &&
-            (partyAssignments[p.id]?.length ?? 0) < MAX_QUESTS_PER_PARTY
-        ) ??
+        parties.find((p) => p.condition === 'ready' && canTakeQuest(p)) ??
         parties[0];
       return bestReady?.id ?? null;
     });
@@ -135,6 +144,12 @@ export function PartyAssignModal({
   const blockedByBossRule = Boolean(
     quest && ((quest.isBoss && assignedList.length > 0) || (!quest.isBoss && hasBossAssigned))
   );
+  const hasSiegeAssigned = assignedList.some((q) => isSiegeQuest(q));
+  const blockedBySiegeRule = Boolean(
+    quest &&
+      ((isSiegeQuest(quest) && assignedList.length > 0) ||
+        (!isSiegeQuest(quest) && hasSiegeAssigned))
+  );
   const blockedByDesignated = Boolean(
     quest?.designatedPartyId &&
       selectedParty &&
@@ -150,13 +165,31 @@ export function PartyAssignModal({
       selectedParty.condition === 'ready' &&
       !isFull &&
       !blockedByBossRule &&
+      !blockedBySiegeRule &&
       !blockedByDesignated &&
       !blockedByCurfew &&
       quest
   );
 
+  const assignedSiegeQuest = assignedList.find((q) => isSiegeQuest(q)) ?? null;
+  const assignedSiegeEval =
+    selectedParty && assignedSiegeQuest
+      ? evaluateSiegeWeek(selectedParty, assignedSiegeQuest, {
+          factions,
+          facilities,
+        })
+      : null;
+  const siegePreview =
+    quest &&
+    selectedParty &&
+    isSiegeQuest(quest) &&
+    selectedParty.condition === 'ready' &&
+    !blockedBySiegeRule
+      ? evaluateSiegeWeek(selectedParty, quest, { factions, facilities })
+      : null;
+
   const currentBundleEval =
-    selectedParty && assignedList.length > 0
+    selectedParty && assignedList.length > 0 && !hasSiegeAssigned
       ? evaluateSynthesizedQuests(assignedList, selectedParty, {
           factions,
           facilities,
@@ -164,7 +197,7 @@ export function PartyAssignModal({
       : null;
 
   const withSelectedEval =
-    canAddHere && quest && selectedParty
+    canAddHere && quest && selectedParty && !isSiegeQuest(quest) && !hasSiegeAssigned
       ? evaluateSynthesizedQuests([...assignedList, quest], selectedParty, {
           factions,
           facilities,
@@ -228,15 +261,21 @@ export function PartyAssignModal({
                   ? '療養中のため渡せません'
                   : isOnMission
                     ? '遠征中のため渡せません'
-                    : blockedByBossRule
-                      ? 'ボス討伐は単独出撃のみ'
-                      : isFull
-                        ? `割当上限（${MAX_QUESTS_PER_PARTY}枚）です`
-                        : assignedList.length > 0
-                          ? 'この依頼を合成追加'
-                          : quest.isBoss
-                            ? '討伐部隊を出撃させる'
-                            : 'この依頼を渡す'}
+                    : blockedBySiegeRule
+                      ? isSiegeQuest(quest)
+                        ? '攻略依頼は単独派遣のみ（合成不可）'
+                        : '攻略中の部隊には他の依頼を追加できません'
+                      : blockedByBossRule
+                        ? 'ボス討伐は単独出撃のみ'
+                        : isFull
+                          ? `割当上限（${MAX_QUESTS_PER_PARTY}枚）です`
+                          : assignedList.length > 0
+                            ? 'この依頼を合成追加'
+                            : quest.isBoss
+                              ? '討伐部隊を出撃させる'
+                              : isSiegeQuest(quest)
+                                ? '単独で攻略を派遣する'
+                                : 'この依頼を渡す'}
             </span>
           </button>
         ) : (
@@ -267,7 +306,11 @@ export function PartyAssignModal({
               )}
             </div>
             <div className="flex shrink-0 items-center gap-2 font-mono-tabular text-[11px] text-[#d8cbb9]">
-              <span>所要 {quest.durationDays}週</span>
+              <span>
+                {isSiegeQuest(quest)
+                  ? `攻略 累計${Math.round(quest.siegeProgress ?? 0)}% · 残り${getSiegeRemainingWeeks(quest)}週`
+                  : `所要 ${quest.durationDays}週`}
+              </span>
               <span>·</span>
               <span className="font-bold text-amber-300">+{quest.rewardGold}G</span>
               {quest.rewardEquipment && (
@@ -309,6 +352,7 @@ export function PartyAssignModal({
               partyAssignments={partyAssignments}
               selectedQuest={quest}
               factions={factions}
+              facilities={facilities}
               surveyAssignments={surveyAssignments}
               onSelectParty={(partyId) => setSelectedPartyId(partyId)}
             />
@@ -458,32 +502,58 @@ export function PartyAssignModal({
                 {assignedList.length > 0 && (
                   <div className="mt-3 space-y-1.5 rounded-md border border-[#3B2F25] bg-[#1A1410] p-2.5">
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                      <span className="font-mono-tabular font-semibold text-amber-300">
-                        合成 {assignedList.length}/{MAX_QUESTS_PER_PARTY}枚 · ★
-                        {currentBundleEval?.combinedDifficulty} ·{' '}
-                        {currentBundleEval?.totalDays}週
-                      </span>
-                      {currentBundleEval && (
-                        <span
-                          className={`font-mono-tabular font-semibold ${
-                            currentBundleEval.riskTag === 'lethal'
-                              ? 'text-rose-400'
-                              : currentBundleEval.riskTag === 'risky'
-                                ? 'text-orange-300'
-                                : 'text-emerald-300'
-                          }`}
-                        >
-                          成功 {currentBundleEval.successRate}%
-                          {(currentBundleEval.gearShortfallPenaltyPct ?? 0) > 0
-                            ? ` · 装備不足 -${currentBundleEval.gearShortfallPenaltyPct}%`
-                            : ''}
-                          {currentBundleEval.wipeoutRiskPercent > 0
-                            ? ` · 全滅危険 ${currentBundleEval.wipeoutRiskPercent}%`
-                            : ''}
-                        </span>
+                      {assignedSiegeQuest && assignedSiegeEval ? (
+                        <>
+                          <span className="font-mono-tabular font-semibold text-amber-300">
+                            攻略 ★{assignedSiegeQuest.difficulty} · 累計{' '}
+                            {assignedSiegeEval.progressBefore}% / 100% · 残り
+                            {assignedSiegeEval.weeksRemaining}週
+                          </span>
+                          <span
+                            className={`font-mono-tabular font-semibold ${
+                              assignedSiegeEval.willWipeout ||
+                              assignedSiegeEval.willDeadlineFail
+                                ? 'text-rose-400'
+                                : assignedSiegeEval.willRetreat
+                                  ? 'text-orange-300'
+                                  : 'text-emerald-300'
+                            }`}
+                          >
+                            今週 +{assignedSiegeEval.progressGain}% → 累計
+                            {assignedSiegeEval.progressAfter}% ／ 反撃疲労 +
+                            {assignedSiegeEval.counterFatigue}%
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <span className="font-mono-tabular font-semibold text-amber-300">
+                            合成 {assignedList.length}/{MAX_QUESTS_PER_PARTY}枚 · ★
+                            {currentBundleEval?.combinedDifficulty} ·{' '}
+                            {currentBundleEval?.totalDays}週
+                          </span>
+                          {currentBundleEval && (
+                            <span
+                              className={`font-mono-tabular font-semibold ${
+                                currentBundleEval.riskTag === 'lethal'
+                                  ? 'text-rose-400'
+                                  : currentBundleEval.riskTag === 'risky'
+                                    ? 'text-orange-300'
+                                    : 'text-emerald-300'
+                              }`}
+                            >
+                              成功 {currentBundleEval.successRate}%
+                              {(currentBundleEval.gearShortfallPenaltyPct ?? 0) > 0
+                                ? ` · 装備不足 -${currentBundleEval.gearShortfallPenaltyPct}%`
+                                : ''}
+                              {currentBundleEval.wipeoutRiskPercent > 0
+                                ? ` · 全滅危険 ${currentBundleEval.wipeoutRiskPercent}%`
+                                : ''}
+                            </span>
+                          )}
+                        </>
                       )}
                     </div>
-                    {assignedList.length >= 2 && (
+                    {!assignedSiegeQuest && assignedList.length >= 2 && (
                       <div className="space-y-0.5 text-[10px]">
                         <p className="text-[#9E8C77]">
                           報酬 +
@@ -518,6 +588,12 @@ export function PartyAssignModal({
                                   size={12}
                                   className="shrink-0 text-orange-400"
                                   aria-label="町の厄介ごと"
+                                />
+                              ) : isSiegeQuest(q) ? (
+                                <Swords
+                                  size={12}
+                                  className="shrink-0 text-amber-300"
+                                  aria-label="攻略依頼"
                                 />
                               ) : q.designatedPartyId ? (
                                 <Crown
@@ -593,6 +669,12 @@ export function PartyAssignModal({
                           <span className="text-violet-300">
                             「{quest?.designatedPartyName}」への指名依頼のため、このパーティーには渡せません
                           </span>
+                        ) : blockedBySiegeRule ? (
+                          <span className="text-orange-300">
+                            {quest && isSiegeQuest(quest)
+                              ? '攻略依頼は単独派遣です（割り振り済みを戻してください）'
+                              : '攻略中の部隊には他の依頼を合成できません'}
+                          </span>
                         ) : blockedByBossRule ? (
                           <span className="text-orange-300">
                             {quest?.isBoss
@@ -603,6 +685,51 @@ export function PartyAssignModal({
                           <span className="text-[#A89681]">
                             割当上限（{MAX_QUESTS_PER_PARTY}枚）に到達
                           </span>
+                        ) : siegePreview ? (
+                          <div className="space-y-0.5">
+                            <span
+                              className={`inline-flex items-center gap-1 font-mono-tabular font-semibold ${
+                                siegePreview.willWipeout ||
+                                siegePreview.willDeadlineFail
+                                  ? 'text-rose-400'
+                                  : siegePreview.willRetreat
+                                    ? 'text-orange-300'
+                                    : 'text-emerald-300'
+                              }`}
+                            >
+                              <Swords size={13} aria-hidden="true" />
+                              <span>
+                                今週 +{siegePreview.progressGain}% → 累計{' '}
+                                {siegePreview.progressAfter}% / 100%
+                              </span>
+                            </span>
+                            <p className="font-mono-tabular text-[10px] text-[#bba993]">
+                              残り{siegePreview.weeksRemaining}週 · 反撃 疲労+
+                              {siegePreview.counterFatigue}%（予想疲労{' '}
+                              {siegePreview.projectedFatigue}%） · 週次脅威 +
+                              {siegePreview.weeklyThreat}%
+                            </p>
+                            {siegePreview.warnings.length > 0 && (
+                              <p
+                                className={`text-[11px] font-semibold ${
+                                  siegePreview.willWipeout ||
+                                  siegePreview.willDeadlineFail
+                                    ? 'text-rose-400'
+                                    : 'text-orange-300'
+                                }`}
+                              >
+                                {siegePreview.warnings.join(' ／ ')}
+                              </p>
+                            )}
+                            <p className="text-[10px] text-[#C2B29F]">
+                              {siegePreview.summaryLabel}
+                              {siegePreview.willComplete
+                                ? siegePreview.weeksElapsedAfter === 1
+                                  ? '（報酬は大成功相当）'
+                                  : ''
+                                : ''}
+                            </p>
+                          </div>
                         ) : withSelectedEval && previewRiskStyles && PreviewIcon ? (
                           <div className="space-y-0.5">
                             <span

@@ -32,7 +32,11 @@ import {
   SurveyRegionId,
   SurveyRegionState,
 } from '../../types/game';
-import { getTownStage } from '../../utils/gameLogic';
+import {
+  getSiegeRemainingWeeks,
+  getTownStage,
+  isSiegeQuest,
+} from '../../utils/gameLogic';
 import { QuestStatusBadges } from './QuestStatusBadges';
 import { DifficultyStars, ElementSymbol } from '../AttributeIcon';
 import { ChapterObjectiveCard } from './ChapterObjectiveCard';
@@ -391,7 +395,7 @@ export function DeskView({
                   bossAssaultCommitted
                     ? 'ボス総力戦の予定を解除すると自動割り振りできます'
                     : isAutoAssignUnlocked
-                      ? '成功率80%前後を目安に未割当の待機部隊へ自動で割り振ります'
+                      ? '成功率80%前後を目安に未割当の待機部隊へ通常依頼を自動で割り振ります（攻略依頼は対象外）'
                       : '街Lv.2で解放されます'
                 }
               >
@@ -465,7 +469,10 @@ export function DeskView({
                       </span>
                     </div>
                     <p className="mt-0.5 font-mono-tabular text-[10px] text-ink-muted">
-                      所要 {selectedQuest.durationDays}週 · +{selectedQuest.rewardGold}G · 発展+
+                      {isSiegeQuest(selectedQuest)
+                        ? `攻略 累計${Math.round(selectedQuest.siegeProgress ?? 0)}% · 残り${getSiegeRemainingWeeks(selectedQuest)}週`
+                        : `所要 ${selectedQuest.durationDays}週`}{' '}
+                      · +{selectedQuest.rewardGold}G · 発展+
                       {selectedQuest.rewardProsperity}
                       {(selectedQuest.rewardMaterials ?? 0) > 0
                         ? ` · 資材+${selectedQuest.rewardMaterials}`

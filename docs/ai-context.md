@@ -247,11 +247,12 @@ wslc run --rm -v "${repo}\src:/app/src" -v "${repo}\scripts:/app/scripts" -v "${
 - 評判・脅威の境界値やペナルティ額は `gameLogic.ts` と `getThreatStage` を参照する。
 - 厄介ごとは `isTrouble` の依頼で、`troubleThreatValue` と `hushCost` を持つ。放置・もみ消しの扱いは `resolveDayDispatches` と `executeQuestSwap` を参照。
 - 敵襲は繁栄度を削り、街レベルを下げたり崩壊させたりする。
+- ★4・★5の通常依頼（`isSiege`）は攻略ゲージ方式で、確率判定を行わず週ごとに確定で進捗する。対象判定は `isSiegeQuest`、週次計算は `evaluateSiegeWeek`、解決は `resolveDayDispatches` の攻略分岐、UI は `QuestStatusBadges` / `QuestParchment` / `QuestDetailModal` / `PartyAssignModal` / `PartyFanDeck` / `RoundSummaryModal`。関連ファイル: `src/data/balance.ts`、`src/utils/gameLogic.ts`、`src/components/`。
 
 ### セーブ
 
 - localStorage キーは `frontier_guild_ledger_save_v1`、`SavedGameData.version` は `1`。
-- `appVersion` を `MIN_COMPATIBLE_SAVE_VERSION` と semver 比較する。現在の `APP_SEMVER` は 2.2.0、`MIN_COMPATIBLE_SAVE_VERSION` は 2.1.0。
+- `appVersion` を `MIN_COMPATIBLE_SAVE_VERSION` と semver 比較する。現在の `APP_SEMVER` は 2.3.0、`MIN_COMPATIBLE_SAVE_VERSION` は 2.3.0。2.2.1以前のセーブは攻略戦導入に伴い非互換として読み込み時に破棄される。
 - `APP_SEMVER` は `package.json` の `version` と揃える。非互換な変更を入れたときだけ `MIN_COMPATIBLE_SAVE_VERSION` を上げる。
 - `GAME_OVER` でセーブを削除する。
 - `DISPATCH_ANIMATION` は `ROUND_SUMMARY` として保存する。

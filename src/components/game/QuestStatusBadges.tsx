@@ -7,9 +7,14 @@ import {
   ShieldAlert,
   ShieldCheck,
   Sparkles,
+  Swords,
   UserCheck,
 } from 'lucide-react';
 import { ELEMENT_INFO } from '../../data/guildData';
+import {
+  getSiegeRemainingWeeks,
+  isSiegeQuest,
+} from '../../utils/gameLogic';
 import {
   QUEST_SUPPORT_META,
   getQuestSupports,
@@ -86,6 +91,12 @@ export function QuestStatusBadges({
   const showTrouble = includeTrouble && Boolean(quest.isTrouble);
   const showCrisis = Boolean(quest.isFactionCrisis);
   const showDesignated = includeDesignated && Boolean(quest.designatedPartyName);
+  const showSiege = isSiegeQuest(quest);
+  const siegeProgress = Math.max(
+    0,
+    Math.min(100, Math.round(quest.siegeProgress ?? 0))
+  );
+  const siegeRemaining = getSiegeRemainingWeeks(quest);
   const showAttrMutation = includeMutations && Boolean(quest.originalWeakness);
   const showDiffMutation =
     includeMutations &&
@@ -96,6 +107,7 @@ export function QuestStatusBadges({
     !showDesignated &&
     !showTrouble &&
     !showCrisis &&
+    !showSiege &&
     !hasPenalty &&
     !showAttrMutation &&
     !showDiffMutation &&
@@ -113,6 +125,24 @@ export function QuestStatusBadges({
     <div
       className={`flex flex-wrap content-start items-center gap-1 ${className}`.trim()}
     >
+      {showSiege && (
+        <span
+          title={`攻略ゲージ: 累計${siegeProgress}% / 100%・残り${siegeRemaining}週`}
+          className={`${chipBase} ${
+            isParchment
+              ? 'bg-amber-900/20 text-amber-950'
+              : 'border border-amber-400/55 bg-amber-950/70 text-amber-200'
+          }`}
+        >
+          <Swords size={iconSize} className="shrink-0" aria-hidden="true" />
+          <span className="font-mono-tabular">
+            {compact
+              ? `攻略${siegeProgress}%·残${siegeRemaining}`
+              : `攻略 ${siegeProgress}% / 残り${siegeRemaining}週`}
+          </span>
+        </span>
+      )}
+
       {showDesignated && (
         <span
           title={`専属指名: ${quest.designatedPartyName}`}

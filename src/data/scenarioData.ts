@@ -2217,6 +2217,38 @@ export function isFinalBossCleared(
   return completedKeys.includes(MAIN_FINAL_BOSS_KEY);
 }
 
+export interface MainStorySummary {
+  currentChapterDef: ScenarioChapterDef;
+  isCompleted: boolean;
+  clearedCount: number;
+  totalCount: number;
+}
+
+export function getMainStorySummary(completedKeys: string[]): MainStorySummary {
+  let clearedCount = 0;
+  for (const chapter of MAIN_CHAPTERS) {
+    const cleared =
+      chapter.chapter === 2
+        ? isChapterTwoCleared(completedKeys)
+        : completedKeys.includes(chapter.bossQuest.scenarioKey);
+    if (!cleared) {
+      return {
+        currentChapterDef: chapter,
+        isCompleted: false,
+        clearedCount,
+        totalCount: MAIN_CHAPTERS.length,
+      };
+    }
+    clearedCount += 1;
+  }
+  return {
+    currentChapterDef: MAIN_CHAPTERS[MAIN_CHAPTERS.length - 1],
+    isCompleted: true,
+    clearedCount,
+    totalCount: MAIN_CHAPTERS.length,
+  };
+}
+
 export function buildScenarioQuest(
   tpl: ScenarioQuestTemplate,
   day: number,

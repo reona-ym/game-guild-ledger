@@ -13,7 +13,9 @@ import {
   evaluateSynthesizedQuests,
   getReputationPenaltyGold,
   getReputationRank,
+  getSiegeRemainingWeeks,
   getThreatStage,
+  isSiegeQuest,
 } from '../../utils/gameLogic';
 import { GameButton } from './GameButton';
 import { Panel } from './Panel';
@@ -170,7 +172,10 @@ export function RecordsView({
         ) : (
           <ul className="space-y-1.5">
             {assignedEntries.map(({ party, quests }) => {
-              const evalResult = evaluateSynthesizedQuests(quests, party);
+              const siegeQuest = quests.find((q) => isSiegeQuest(q)) ?? null;
+              const evalResult = siegeQuest
+                ? null
+                : evaluateSynthesizedQuests(quests, party);
               return (
                 <li key={party.id}>
                   <button
@@ -179,12 +184,24 @@ export function RecordsView({
                     className="flex w-full flex-wrap items-center justify-between gap-2 min-h-[44px] rounded-md border border-[#2d231b] bg-[#15100c] px-3 py-2 text-left text-xs transition-colors hover:border-amber-500/50"
                   >
                     <span className="font-medium text-ink">
-                      {party.name}（{quests.length}/{MAX_QUESTS_PER_PARTY}枚）
+                      {party.name}（
+                      {siegeQuest
+                        ? '単独攻略'
+                        : `${quests.length}/${MAX_QUESTS_PER_PARTY}枚`}
+                      ）
                     </span>
-                    <span className="font-mono-tabular text-amber-300">
-                      ★{evalResult.combinedDifficulty} · {evalResult.totalDays}週 · 成功
-                      {evalResult.successRate}%
-                    </span>
+                    {siegeQuest ? (
+                      <span className="font-mono-tabular text-amber-300">
+                        攻略 ★{siegeQuest.difficulty} · 進捗{' '}
+                        {Math.round(siegeQuest.siegeProgress ?? 0)}% · 残り
+                        {getSiegeRemainingWeeks(siegeQuest)}週
+                      </span>
+                    ) : evalResult ? (
+                      <span className="font-mono-tabular text-amber-300">
+                        ★{evalResult.combinedDifficulty} · {evalResult.totalDays}週 · 成功
+                        {evalResult.successRate}%
+                      </span>
+                    ) : null}
                   </button>
                 </li>
               );

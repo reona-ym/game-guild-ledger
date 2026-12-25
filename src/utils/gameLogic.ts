@@ -20,8 +20,22 @@ import {
   ELEMENT_SUCCESS_BONUS,
   getBaseSuccessRate,
   getDailyHandSize,
+  getSiegeDeadlineWeeks,
   getSynthesisBatchBonus,
   NORMAL_PARTY_MAX_LEVEL,
+  SIEGE_FAIL_DEVELOPMENT_LOSS,
+  SIEGE_FAIL_REP_PENALTY,
+  SIEGE_FAIL_THREAT_ADD,
+  SIEGE_IDLE_PROGRESS_LOSS,
+  SIEGE_IDLE_THREAT,
+  SIEGE_MIN_DIFFICULTY,
+  SIEGE_MOMENTUM_PENALTY_PER_WEEK,
+  SIEGE_PROGRESS_MULT,
+  SIEGE_RETREAT_RECOVERY_BASE_WEEKS,
+  SIEGE_RETREAT_RECOVERY_DIFF5_EXTRA_WEEKS,
+  SIEGE_WEEKLY_THREAT_BY_DIFFICULTY,
+  SIEGE_WIPEOUT_COMBAT_RATIO,
+  SIEGE_WIPEOUT_DIFF_GAP,
 } from '../data/balance';
 import {
   ATTRIBUTE_CH3_BOSS_KEYS,
@@ -133,6 +147,7 @@ import {
   ScenarioRoute,
   ScenarioTrack,
   ScoutCandidate,
+  SiegeUpdate,
   SurveyRegionId,
   SurveyRegionState,
   SurveyResolution,
@@ -574,6 +589,60 @@ function rollQuestMaterials(
   return 1 + Math.floor(difficulty * 0.8);
 }
 
+export function isSiegeQuest(quest: Quest): boolean {
+  return Boolean(
+    quest.isSiege &&
+      !quest.isBoss &&
+      !quest.isScenario &&
+      !quest.isTrouble &&
+      !quest.isFactionCrisis
+  );
+}
+
+export function getSiegeRemainingWeeks(quest: Quest): number {
+  const deadline =
+    quest.siegeDeadlineWeeks ?? getSiegeDeadlineWeeks(quest.difficulty);
+  const elapsed = Math.max(0, Math.floor(quest.siegeWeeksElapsed ?? 0));
+  return Math.max(0, deadline - elapsed);
+}
+
+export function normalizeSiegeQuestFields(quest: Quest): Quest {
+  if (quest.isSiege) {
+    const difficulty = Math.max(1, Math.min(5, quest.difficulty));
+    const rawProgress = Number.isFinite(quest.siegeProgress)
+      ? (quest.siegeProgress as number)
+      : 0;
+    const rawElapsed = Number.isFinite(quest.siegeWeeksElapsed)
+      ? (quest.siegeWeeksElapsed as number)
+      : 0;
+    const rawDeadline = Number.isFinite(quest.siegeDeadlineWeeks)
+      ? (quest.siegeDeadlineWeeks as number)
+      : getSiegeDeadlineWeeks(difficulty);
+    return {
+      ...quest,
+      siegeProgress: Math.max(0, Math.min(100, Math.round(rawProgress))),
+      siegeWeeksElapsed: Math.max(0, Math.floor(rawElapsed)),
+      siegeDeadlineWeeks: Math.max(1, Math.floor(rawDeadline)),
+    };
+  }
+  const eligible =
+    quest.difficulty >= SIEGE_MIN_DIFFICULTY &&
+    !quest.isBoss &&
+    !quest.isScenario &&
+    !quest.isTrouble &&
+    !quest.isFactionCrisis &&
+    !quest.designatedPartyId &&
+    !quest.isPersistent;
+  if (!eligible) return quest;
+  return {
+    ...quest,
+    isSiege: true,
+    siegeProgress: 0,
+    siegeWeeksElapsed: 0,
+    siegeDeadlineWeeks: getSiegeDeadlineWeeks(quest.difficulty),
+  };
+}
+
 function enrichQuestAxesFields(quest: Quest): Quest {
   const factionId = getQuestFaction(quest);
   const fatigueCost = getQuestFatigueCost(quest);
@@ -583,13 +652,13 @@ function enrichQuestAxesFields(quest: Quest): Quest {
       : quest.isBoss
         ? 6 + quest.difficulty
         : rollQuestMaterials(quest.difficulty, quest.category);
-  return {
+  return normalizeSiegeQuestFields({
     ...quest,
     factionId,
     fatigueCost,
     rewardMaterials,
     preferredArchetype: quest.preferredArchetype ?? inferQuestArchetype(quest),
-  };
+  });
 }
 
 function getSectorDeficitRatio(
@@ -979,7 +1048,10 @@ export function generateDailyQuestHand(
   const handSize = getDailyHandSize(activeParties.length);
   const orderedCarried = [
     ...validCarried.filter((q) => q.isScenario),
-    ...validCarried.filter((q) => !q.isScenario),
+    ...validCarried
+      .filter((q) => !q.isScenario && isSiegeQuest(q))
+      .sort((a, b) => getSiegeRemainingWeeks(a) - getSiegeRemainingWeeks(b)),
+    ...validCarried.filter((q) => !q.isScenario && !isSiegeQuest(q)),
   ];
   const carriedCap = Math.max(0, handSize - (drawnPrereq ? 1 : 0));
   const kept = orderedCarried.slice(0, carriedCap);
@@ -1827,6 +1899,127 @@ export function evaluateSynthesizedQuests(
   };
 }
 
+export interface SiegeWeekEvaluation {
+  combatRatio: number;
+  progressBefore: number;
+  progressGain: number;
+  progressAfter: number;
+  willComplete: boolean;
+  weeksElapsedBefore: number;
+  weeksElapsedAfter: number;
+  deadlineWeeks: number;
+  weeksRemaining: number;
+  weeksRemainingAfter: number;
+  willDeadlineFail: boolean;
+  counterFatigue: number;
+  projectedFatigue: number;
+  willRetreat: boolean;
+  willWipeout: boolean;
+  injuryWeeksOnRetreat: number;
+  weeklyThreat: number;
+  summaryLabel: string;
+  warnings: string[];
+}
+
+export function evaluateSiegeWeek(
+  party: AdventurerParty,
+  quest: Quest,
+  options?: {
+    factions?: FactionStanding;
+    facilities?: GuildFacilities;
+  }
+): SiegeWeekEvaluation {
+  const progressBefore = Math.max(
+    0,
+    Math.min(100, Math.round(quest.siegeProgress ?? 0))
+  );
+  const weeksElapsedBefore = Math.max(0, Math.floor(quest.siegeWeeksElapsed ?? 0));
+  const deadlineWeeks =
+    quest.siegeDeadlineWeeks ?? getSiegeDeadlineWeeks(quest.difficulty);
+  const combatRatio = evaluateSynthesizedQuests([quest], party, options).successRate;
+  const progressGain = Math.max(
+    0,
+    Math.round(
+      combatRatio * SIEGE_PROGRESS_MULT -
+        weeksElapsedBefore * SIEGE_MOMENTUM_PENALTY_PER_WEEK
+    )
+  );
+  const progressAfter = Math.min(100, progressBefore + progressGain);
+  const weeksElapsedAfter = weeksElapsedBefore + 1;
+  const weeksRemaining = Math.max(0, deadlineWeeks - weeksElapsedBefore);
+  const weeksRemainingAfter = Math.max(0, deadlineWeeks - weeksElapsedAfter);
+  const willComplete = progressAfter >= 100;
+  const willDeadlineFail = !willComplete && weeksElapsedAfter >= deadlineWeeks;
+
+  const diffGap = quest.difficulty - party.level;
+  const counterFatigue = Math.round(
+    (getQuestFatigueCost(quest) + Math.max(0, diffGap) * 6) *
+      getTavernFatigueMultiplier(options?.facilities, options?.factions)
+  );
+  const projectedFatigue = Math.min(
+    100,
+    (party.fatigue ?? 0) + counterFatigue
+  );
+  const willWipeout =
+    !willComplete &&
+    (diffGap >= SIEGE_WIPEOUT_DIFF_GAP ||
+      combatRatio < SIEGE_WIPEOUT_COMBAT_RATIO);
+  const willRetreat = !willComplete && !willWipeout && projectedFatigue >= 100;
+
+  const sanctuaryTrust = options?.factions?.sanctuary ?? 50;
+  const injuryWeeksOnRetreat = Math.max(
+    1,
+    SIEGE_RETREAT_RECOVERY_BASE_WEEKS +
+      (quest.difficulty >= 5 ? SIEGE_RETREAT_RECOVERY_DIFF5_EXTRA_WEEKS : 0) -
+      (sanctuaryTrust >= 60 ? 1 : 0)
+  );
+
+  const threatBand: 4 | 5 = quest.difficulty >= 5 ? 5 : 4;
+  const weeklyThreat = SIEGE_WEEKLY_THREAT_BY_DIFFICULTY[threatBand];
+
+  const warnings: string[] = [];
+  if (willWipeout) warnings.push('全滅（確定）');
+  if (willDeadlineFail) warnings.push('期限切れ（攻略失敗）');
+  if (willRetreat) warnings.push(`今週で撤退（療養${injuryWeeksOnRetreat}週）`);
+  if (!willComplete && !willDeadlineFail && weeksRemainingAfter <= 1) {
+    warnings.push('期限切れ注意');
+  }
+
+  const summaryLabel = willComplete
+    ? weeksElapsedAfter === 1
+      ? '初週攻略（大成功相当）'
+      : '攻略完了'
+    : willWipeout
+      ? '全滅（確定）'
+      : willDeadlineFail
+        ? '期限切れ（攻略失敗）'
+        : willRetreat
+          ? `強制撤退（療養${injuryWeeksOnRetreat}週）`
+          : `継続（累計${progressAfter}% / 残り${weeksRemainingAfter}週）`;
+
+  return {
+    combatRatio,
+    progressBefore,
+    progressGain,
+    progressAfter,
+    willComplete,
+    weeksElapsedBefore,
+    weeksElapsedAfter,
+    deadlineWeeks,
+    weeksRemaining,
+    weeksRemainingAfter,
+    willDeadlineFail,
+    counterFatigue,
+    projectedFatigue,
+    willRetreat,
+    willWipeout,
+    injuryWeeksOnRetreat,
+    weeklyThreat,
+    summaryLabel,
+    warnings,
+  };
+}
+
 function buildQuestCombinations(items: Quest[], size: number): Quest[][] {
   if (size <= 0) return [[]];
   if (items.length < size) return [];
@@ -1887,6 +2080,7 @@ export function autoAssignQuests(
         !usedQuestIds.has(q.id) &&
         !q.isBoss &&
         !q.isFactionCrisis &&
+        !isSiegeQuest(q) &&
         (!q.designatedPartyId || q.designatedPartyId === party.id)
     );
     if (availableQuests.length === 0) continue;
@@ -2528,6 +2722,7 @@ export function resolveDayDispatches(
   );
 
   const resolutions: QuestResolution[] = [];
+  const siegeUpdates: SiegeUpdate[] = [];
   const surveyResolutions: SurveyResolution[] = [];
   let bossAssaultReport: BossAssaultReport | null = null;
   const ongoingMissions: OngoingMissionUpdate[] = [];
@@ -2919,6 +3114,218 @@ export function resolveDayDispatches(
     }
 
     dispatchedOrOngoingCount += 1;
+    const siegeQuest = assignedQuests.find((q) => isSiegeQuest(q));
+    if (siegeQuest) {
+      const others = assignedQuests.filter((q) => q.id !== siegeQuest.id);
+      for (const other of others) {
+        returnedPersistentQuests.push(other);
+      }
+      const siegeEval = evaluateSiegeWeek(party, siegeQuest, {
+        factions: workingFactions,
+        facilities,
+      });
+      const siegeSector = QUEST_CATEGORY_META[siegeQuest.category].sector;
+      const siegeThreatBand: 4 | 5 = siegeQuest.difficulty >= 5 ? 5 : 4;
+
+      if (siegeEval.willComplete) {
+        const completedQuest: Quest = {
+          ...siegeQuest,
+          isSiege: true,
+          siegeProgress: 100,
+          siegeWeeksElapsed: siegeEval.weeksElapsedAfter,
+          siegeDeadlineWeeks: siegeEval.deadlineWeeks,
+        };
+        const completionAssessment = evaluateSynthesizedQuests(
+          [completedQuest],
+          party,
+          { factions: workingFactions, facilities }
+        );
+        const missionData = {
+          quests: [completedQuest],
+          totalDays: 1,
+          daysRemaining: 1,
+          combinedDifficulty: completedQuest.difficulty,
+          matchedElementsCount: completionAssessment.matchedElementsCount,
+          successRate: siegeEval.combatRatio,
+          wipeoutRiskPercent: 0,
+          totalGold: completionAssessment.totalGold,
+          totalProsperity: completionAssessment.totalProsperity,
+          estimatedExp: completionAssessment.estimatedExp,
+        };
+        const forcedOutcome =
+          siegeEval.weeksElapsedAfter === 1 ? 'great_success' : 'success';
+        const resolved = finishMissionForParty(
+          party,
+          missionData,
+          {
+            facilities,
+            factions: workingFactions,
+            canUseSanctuaryWard: isSanctuaryWardReady(),
+            onConsumeSanctuaryWard: consumeSanctuaryWard,
+          },
+          forcedOutcome
+        );
+        resolved.resolution.isSiege = true;
+        resolved.resolution.siegeProgressBefore = siegeEval.progressBefore;
+        resolved.resolution.siegeProgressAfter = 100;
+        resolved.resolution.siegeWeeksSpent = siegeEval.weeksElapsedAfter;
+        grossGoldEarned += resolved.resolution.goldEarned;
+        rawContractPenaltyGold += resolved.guildPenaltyGold;
+        if (resolved.earnedInnCover) newlyCoveredInnPartyIds.add(party.id);
+        totalProsperityGain += Math.max(0, resolved.resolution.prosperityEarned);
+        totalMaterialsEarned += resolved.resolution.materialsEarned ?? 0;
+        smithySalvageMaterials += resolved.salvageMaterials;
+        recordMissionDevelopment(
+          [completedQuest],
+          resolved.resolution.prosperityEarned
+        );
+        totalReputationDelta += resolved.resolution.reputationDelta;
+        totalThreatDelta += resolved.resolution.threatDelta;
+        applyMissionFactionResult([completedQuest], resolved.resolution.outcome);
+        handleResolutionOutcomeTracking(
+          [completedQuest],
+          resolved.resolution.outcome
+        );
+        applyPursePayout(party, resolved.resolution.goldEarned);
+        resolutions.push(resolved.resolution);
+        siegeUpdates.push({
+          questId: siegeQuest.id,
+          questTitle: siegeQuest.title,
+          difficulty: siegeQuest.difficulty,
+          partyId: party.id,
+          partyName: party.name,
+          progressBefore: siegeEval.progressBefore,
+          progressGain: siegeEval.progressGain,
+          progressAfter: 100,
+          weeksElapsedAfter: siegeEval.weeksElapsedAfter,
+          deadlineWeeks: siegeEval.deadlineWeeks,
+          combatRatio: siegeEval.combatRatio,
+          counterFatigue: 0,
+          fatigueAfter: party.fatigue,
+          retreatForced: false,
+          injuryDaysInflicted: 0,
+          wipedOut: false,
+          deadlineFailed: false,
+          questRemoved: true,
+          threatDelta: resolved.resolution.threatDelta,
+          reputationDelta: resolved.resolution.reputationDelta,
+          detailLines: [
+            `【攻略完了】「${siegeQuest.title}」を${siegeEval.weeksElapsedAfter}週で攻略（累計100%）。`,
+          ],
+        });
+        continue;
+      }
+
+      let questRemoved = false;
+      let deadlineFailed = false;
+      let wipedOut = false;
+      let retreatForced = false;
+      let injuryDaysInflicted = 0;
+      let siegeRepDelta = 0;
+      let siegeThreatDelta = siegeEval.weeklyThreat;
+      let developmentLoss:
+        | { sector: DevelopmentSector; amount: number }
+        | undefined;
+      const detailLines: string[] = [];
+      const fatigueBefore = party.fatigue ?? 0;
+
+      if (siegeEval.willWipeout) {
+        wipedOut = true;
+        questRemoved = true;
+        siegeRepDelta = -14;
+        siegeThreatDelta += SIEGE_FAIL_THREAT_ADD[siegeThreatBand];
+        const loss = SIEGE_FAIL_DEVELOPMENT_LOSS[siegeThreatBand];
+        developmentDeltas[siegeSector] -= loss;
+        developmentLoss = { sector: siegeSector, amount: loss };
+        lostPartyIds.add(party.id);
+        party.fatigue = Math.min(100, fatigueBefore + siegeEval.counterFatigue);
+        if (!newlyResolvedCooldownTitles.includes(siegeQuest.title)) {
+          newlyResolvedCooldownTitles.push(siegeQuest.title);
+        }
+        detailLines.push(
+          `【攻略全滅】「${siegeQuest.title}」の攻略に失敗し「${party.name}」が失われた。`,
+          `評判 -14 ／ 脅威 +${SIEGE_FAIL_THREAT_ADD[siegeThreatBand]}% ／ 発展 -${loss}`
+        );
+      } else {
+        party.fatigue = Math.min(100, fatigueBefore + siegeEval.counterFatigue);
+        detailLines.push(
+          `【攻略反撃】「${siegeQuest.title}」進捗 ${siegeEval.progressBefore}% → ${siegeEval.progressAfter}%（+${siegeEval.progressGain}%）。反撃疲労 +${siegeEval.counterFatigue}%（疲労 ${party.fatigue}%）`
+        );
+        if (siegeEval.willDeadlineFail) {
+          deadlineFailed = true;
+          questRemoved = true;
+          siegeRepDelta = -SIEGE_FAIL_REP_PENALTY[siegeThreatBand];
+          siegeThreatDelta += SIEGE_FAIL_THREAT_ADD[siegeThreatBand];
+          const loss = SIEGE_FAIL_DEVELOPMENT_LOSS[siegeThreatBand];
+          developmentDeltas[siegeSector] -= loss;
+          developmentLoss = { sector: siegeSector, amount: loss };
+          if (!newlyResolvedCooldownTitles.includes(siegeQuest.title)) {
+            newlyResolvedCooldownTitles.push(siegeQuest.title);
+          }
+          detailLines.push(
+            `【攻略期限切れ】「${siegeQuest.title}」は期限切れで失敗。評判 ${siegeRepDelta} ／ 脅威 +${SIEGE_FAIL_THREAT_ADD[siegeThreatBand]}% ／ 発展 -${loss}`
+          );
+        }
+        if (siegeEval.willRetreat) {
+          retreatForced = true;
+          injuryDaysInflicted = siegeEval.injuryWeeksOnRetreat;
+          party.condition = 'injured';
+          party.recoveryDays = injuryDaysInflicted;
+          party.fatigue = 100;
+          party.morale = Math.max(0, (party.morale ?? 65) - 6);
+          party.satisfaction = Math.max(
+            0,
+            (party.satisfaction ?? INITIAL_PARTY_SATISFACTION) - 4
+          );
+          detailLines.push(
+            `【攻略撤退】「${party.name}」は疲労限界で強制撤退し、療養${injuryDaysInflicted}週（士気-6／満足度-4）。`
+          );
+        }
+        if (!questRemoved) {
+          returnedPersistentQuests.push({
+            ...siegeQuest,
+            isSiege: true,
+            siegeProgress: siegeEval.progressAfter,
+            siegeWeeksElapsed: siegeEval.weeksElapsedAfter,
+            siegeDeadlineWeeks: siegeEval.deadlineWeeks,
+          });
+        }
+      }
+
+      if (siegeRepDelta !== 0) {
+        totalReputationDelta += siegeRepDelta;
+        reputationNotes.push(`攻略「${siegeQuest.title}」失敗 ${siegeRepDelta}`);
+      }
+      totalThreatDelta += siegeThreatDelta;
+      threatNotes.push(
+        `攻略「${siegeQuest.title}」${wipedOut ? '全滅' : deadlineFailed ? '期限切れ' : '反撃'} +${siegeThreatDelta}%`
+      );
+      siegeUpdates.push({
+        questId: siegeQuest.id,
+        questTitle: siegeQuest.title,
+        difficulty: siegeQuest.difficulty,
+        partyId: party.id,
+        partyName: party.name,
+        progressBefore: siegeEval.progressBefore,
+        progressGain: siegeEval.progressGain,
+        progressAfter: siegeEval.progressAfter,
+        weeksElapsedAfter: siegeEval.weeksElapsedAfter,
+        deadlineWeeks: siegeEval.deadlineWeeks,
+        combatRatio: siegeEval.combatRatio,
+        counterFatigue: siegeEval.counterFatigue,
+        fatigueAfter: party.fatigue,
+        retreatForced,
+        injuryDaysInflicted,
+        wipedOut,
+        deadlineFailed,
+        questRemoved,
+        threatDelta: siegeThreatDelta,
+        reputationDelta: siegeRepDelta,
+        developmentLoss,
+        detailLines,
+      });
+      continue;
+    }
     applyUnderTierStreak(party, assignedQuests);
     const assessment = evaluateSynthesizedQuests(assignedQuests, party, {
       factions: workingFactions,
@@ -3277,6 +3684,86 @@ export function resolveDayDispatches(
   let troubleIgnoredCount = 0;
 
   for (const q of deskQuests) {
+    if (isSiegeQuest(q)) {
+      const progressBefore = Math.max(
+        0,
+        Math.min(100, Math.round(q.siegeProgress ?? 0))
+      );
+      const elapsedBefore = Math.max(0, Math.floor(q.siegeWeeksElapsed ?? 0));
+      const deadlineWeeks =
+        q.siegeDeadlineWeeks ?? getSiegeDeadlineWeeks(q.difficulty);
+      const elapsedAfter = elapsedBefore + 1;
+      const progressAfter = Math.max(
+        0,
+        progressBefore - SIEGE_IDLE_PROGRESS_LOSS
+      );
+      const threatBand: 4 | 5 = q.difficulty >= 5 ? 5 : 4;
+      const sector = QUEST_CATEGORY_META[q.category].sector;
+      let threatDelta =
+        SIEGE_WEEKLY_THREAT_BY_DIFFICULTY[threatBand] + SIEGE_IDLE_THREAT;
+      let reputationDelta = 0;
+      let developmentLoss:
+        | { sector: DevelopmentSector; amount: number }
+        | undefined;
+      let questRemoved = false;
+      let deadlineFailed = false;
+      const detailLines: string[] = [
+        `【攻略放置】「${q.title}」は未派遣。進捗 ${progressBefore}% → ${progressAfter}%（-${Math.min(progressBefore, SIEGE_IDLE_PROGRESS_LOSS)}%）`,
+      ];
+
+      if (elapsedAfter >= deadlineWeeks) {
+        deadlineFailed = true;
+        questRemoved = true;
+        reputationDelta = -SIEGE_FAIL_REP_PENALTY[threatBand];
+        threatDelta += SIEGE_FAIL_THREAT_ADD[threatBand];
+        const loss = SIEGE_FAIL_DEVELOPMENT_LOSS[threatBand];
+        developmentDeltas[sector] -= loss;
+        developmentLoss = { sector, amount: loss };
+        totalReputationDelta += reputationDelta;
+        reputationNotes.push(`攻略「${q.title}」期限切れ ${reputationDelta}`);
+        if (!newlyResolvedCooldownTitles.includes(q.title)) {
+          newlyResolvedCooldownTitles.push(q.title);
+        }
+        detailLines.push(
+          `【攻略期限切れ】「${q.title}」は未攻略のまま期限切れ。評判 ${reputationDelta} ／ 脅威 +${SIEGE_FAIL_THREAT_ADD[threatBand]}% ／ 発展 -${loss}`
+        );
+      } else {
+        updatedCarriedDeskQuests.push({
+          ...q,
+          isSiege: true,
+          siegeProgress: progressAfter,
+          siegeWeeksElapsed: elapsedAfter,
+          siegeDeadlineWeeks: deadlineWeeks,
+        });
+      }
+
+      totalThreatDelta += threatDelta;
+      threatNotes.push(
+        `攻略「${q.title}」放置${deadlineFailed ? '・期限切れ' : ''} +${threatDelta}%`
+      );
+      siegeUpdates.push({
+        questId: q.id,
+        questTitle: q.title,
+        difficulty: q.difficulty,
+        progressBefore,
+        progressGain: progressAfter - progressBefore,
+        progressAfter,
+        weeksElapsedAfter: elapsedAfter,
+        deadlineWeeks,
+        counterFatigue: 0,
+        retreatForced: false,
+        injuryDaysInflicted: 0,
+        wipedOut: false,
+        deadlineFailed,
+        questRemoved,
+        threatDelta,
+        reputationDelta,
+        developmentLoss,
+        detailLines,
+      });
+      continue;
+    }
+
     if (q.isBoss) {
       const raidMeta = getBossRaidDamageForQuest(q, false);
       if (raidMeta.isApproaching) {
@@ -3961,7 +4448,10 @@ export function resolveDayDispatches(
 
   if (
     (facilities.tavern ?? 0) > 0 &&
-    (resolutions.length > 0 || surveyResolutions.length > 0 || bossAssaultReport)
+    (resolutions.length > 0 ||
+      siegeUpdates.length > 0 ||
+      surveyResolutions.length > 0 ||
+      bossAssaultReport)
   ) {
     if (isTavernUnlockedByFaction(workingFactions)) {
       facilitySummaryLines.push(
@@ -4032,6 +4522,7 @@ export function resolveDayDispatches(
       day,
       receptionistNote,
       resolutions,
+      siegeUpdates,
       surveyResolutions,
       bossAssault: bossAssaultReport,
       ongoingMissions,
@@ -4110,7 +4601,8 @@ function finishMissionForParty(
     factions?: FactionStanding;
     canUseSanctuaryWard?: boolean;
     onConsumeSanctuaryWard?: (note: string) => void;
-  }
+  },
+  forcedOutcome?: 'great_success' | 'success'
 ): {
   resolution: QuestResolution;
   wipedOut: boolean;
@@ -4163,18 +4655,22 @@ function finishMissionForParty(
     longExtraDays,
   });
 
-  const roll = Math.random() * 100;
   let outcome: DispatchOutcome;
 
-  if (roll <= mission.successRate) {
-    if (roll <= mission.successRate * 0.32 && diffGap >= 0) {
-      outcome = 'great_success';
-    } else {
-      outcome = 'success';
-    }
+  if (forcedOutcome) {
+    outcome = forcedOutcome;
   } else {
-    outcome =
-      Math.random() < riskProfile.wipeoutChanceOnFail ? 'wiped_out' : 'failure';
+    const roll = Math.random() * 100;
+    if (roll <= mission.successRate) {
+      if (roll <= mission.successRate * 0.32 && diffGap >= 0) {
+        outcome = 'great_success';
+      } else {
+        outcome = 'success';
+      }
+    } else {
+      outcome =
+        Math.random() < riskProfile.wipeoutChanceOnFail ? 'wiped_out' : 'failure';
+    }
   }
 
   let failureSeverity: FailureSeverity | undefined;

@@ -165,6 +165,10 @@ export interface Quest {
   penaltyBonusGoldPct?: number;
   penaltyGoldDelta?: number;
   penaltyWaived?: boolean;
+  isSiege?: boolean;
+  siegeProgress?: number;
+  siegeWeeksElapsed?: number;
+  siegeDeadlineWeeks?: number;
   successLogs: [string, string, string];
   failureLogs: [string, string, string];
   ongoingLogs: [string, string, string];
@@ -272,6 +276,35 @@ export interface QuestResolution {
   sanctuaryWardSaved?: 'wipeout' | 'equip_loss';
   detailLines: string[];
   equipmentGains?: EquipmentGainEvent[];
+  isSiege?: boolean;
+  siegeProgressBefore?: number;
+  siegeProgressAfter?: number;
+  siegeWeeksSpent?: number;
+}
+
+export interface SiegeUpdate {
+  questId: string;
+  questTitle: string;
+  difficulty: number;
+  partyId?: string;
+  partyName?: string;
+  progressBefore: number;
+  progressGain: number;
+  progressAfter: number;
+  weeksElapsedAfter: number;
+  deadlineWeeks: number;
+  combatRatio?: number;
+  counterFatigue: number;
+  fatigueAfter?: number;
+  retreatForced: boolean;
+  injuryDaysInflicted: number;
+  wipedOut: boolean;
+  deadlineFailed: boolean;
+  questRemoved: boolean;
+  threatDelta: number;
+  reputationDelta: number;
+  developmentLoss?: { sector: DevelopmentSector; amount: number };
+  detailLines: string[];
 }
 
 export interface SurveyResolution {
@@ -548,6 +581,7 @@ export interface DayReport {
   day: number;
   receptionistNote: string;
   resolutions: QuestResolution[];
+  siegeUpdates?: SiegeUpdate[];
   surveyResolutions?: SurveyResolution[];
   bossAssault?: BossAssaultReport | null;
   ongoingMissions: OngoingMissionUpdate[];

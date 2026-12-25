@@ -9,16 +9,19 @@ import {
   addProsperityToDevelopment,
   autoAssignQuests,
   evaluateBossAssault,
+  evaluateSiegeWeek,
   evaluateSynthesizedQuests,
   generateDailyQuestHand,
   generateScoutCandidates,
   getDismissSeveranceCost,
   getHealInjuryCost,
   getSectorInvestCost,
+  getSiegeRemainingWeeks,
   getTotalProsperity,
   getTownLevelFromProsperity,
   getTownStage,
   INITIAL_TOWN_DEVELOPMENT,
+  isSiegeQuest,
   resolveDayDispatches,
   resolveNextScenarioQuestForDay,
 } from '../src/utils/gameLogic';
@@ -43,6 +46,9 @@ interface RunResult {
   avgAssignedSuccessRate: number;
   avgQuestsPerReadyParty: number;
   replacementsDone: number;
+  siegeAssignedCount: number;
+  siegeCompletedCount: number;
+  siegeFailedCount: number;
   endedEarly: boolean;
   endedBankrupt: boolean;
   endedCollapsed: boolean;
@@ -128,16 +134,65 @@ function assignQuests(
     return { assignments, successRates, bundleSizes };
   }
 
+  const canCompleteSiegeInTime = (party: AdventurerParty, quest: Quest) => {
+    const remaining = getSiegeRemainingWeeks(quest);
+    let simQuest: Quest = { ...quest };
+    for (let w = 0; w < remaining; w += 1) {
+      const ev = evaluateSiegeWeek(party, simQuest);
+      if (ev.willWipeout) return false;
+      if (ev.willComplete) return true;
+      if (ev.willRetreat) return false;
+      simQuest = {
+        ...simQuest,
+        siegeProgress: ev.progressAfter,
+        siegeWeeksElapsed: ev.weeksElapsedAfter,
+      };
+    }
+    return false;
+  };
+
+  const assignSiegeQuests = () => {
+    const siegeQuests = hand
+      .filter((q) => isSiegeQuest(q) && !usedQuestIds.has(q.id))
+      .sort((a, b) => getSiegeRemainingWeeks(a) - getSiegeRemainingWeeks(b));
+    for (const sQuest of siegeQuests) {
+      const eligibleParties = readyParties.filter(
+        (p) =>
+          !assignments[p.id] &&
+          (!sQuest.designatedPartyId || sQuest.designatedPartyId === p.id)
+      );
+      let bestParty: AdventurerParty | null = null;
+      let bestScore = -Infinity;
+      for (const p of eligibleParties) {
+        if (!canCompleteSiegeInTime(p, sQuest)) continue;
+        const siegeEval = evaluateSiegeWeek(p, sQuest);
+        if (siegeEval.willWipeout || siegeEval.willRetreat) continue;
+        const score =
+          siegeEval.progressGain + (siegeEval.willComplete ? 1000 : 0);
+        if (score > bestScore) {
+          bestScore = score;
+          bestParty = p;
+        }
+      }
+      if (!bestParty) continue;
+      assignments[bestParty.id] = [sQuest];
+      usedQuestIds.add(sQuest.id);
+      bundleSizes.push(1);
+    }
+  };
+
   if (policy === 'auto80') {
     const auto = autoAssignQuests(parties, hand, {}, 80);
     for (const party of readyParties) {
       const list = auto.nextAssignments[party.id];
       if (!list || list.length === 0) continue;
       assignments[party.id] = list;
+      for (const q of list) usedQuestIds.add(q.id);
       const evalRes = evaluateSynthesizedQuests(list, party);
       successRates.push(evalRes.successRate);
       bundleSizes.push(list.length);
     }
+    assignSiegeQuests();
     return { assignments, successRates, bundleSizes };
   }
 
@@ -147,6 +202,7 @@ function assignQuests(
     (q) =>
       !usedQuestIds.has(q.id) &&
       !q.isBoss &&
+      !isSiegeQuest(q) &&
       !(
         policy === 'neglect' &&
         (q.isTrouble ||
@@ -275,6 +331,7 @@ function assignQuests(
     }
   }
 
+  assignSiegeQuests();
   return { assignments, successRates, bundleSizes };
 }
 
@@ -522,6 +579,9 @@ function simulateRun(
   let maxPartyLevelAtBoss = 1;
   const allRates: number[] = [];
   const allBundleSizes: number[] = [];
+  let siegeAssignedCount = 0;
+  let siegeCompletedCount = 0;
+  let siegeFailedCount = 0;
   let endedEarly = false;
   let endedBankrupt = false;
   let endedCollapsed = false;
@@ -623,7 +683,10 @@ function simulateRun(
 
     const usedIds = new Set<string>();
     for (const list of Object.values(assignments)) {
-      for (const q of list) usedIds.add(q.id);
+      for (const q of list) {
+        usedIds.add(q.id);
+        if (isSiegeQuest(q)) siegeAssignedCount += 1;
+      }
     }
     const deskQuests = hand.filter((q) => !usedIds.has(q.id));
     const scenarioAssignedToParty = Boolean(
@@ -651,6 +714,10 @@ function simulateRun(
       }
     );
 
+    for (const su of result.report.siegeUpdates ?? []) {
+      if (su.progressAfter >= 100) siegeCompletedCount += 1;
+      else if (su.wipedOut || su.deadlineFailed) siegeFailedCount += 1;
+    }
     state.scenarioQuest = result.nextScenarioQuest;
     state.nextPrereqEligibleWeek = result.nextPrereqEligibleWeek;
     state.nextBossEligibleWeek = result.nextBossEligibleWeek;
@@ -694,7 +761,7 @@ function simulateRun(
     const carriedMap = new Map<string, Quest>();
     const carriedSource =
       result.report.updatedCarriedDeskQuests ??
-      deskQuests.filter((q) => q.isPersistent);
+      deskQuests.filter((q) => q.isPersistent || isSiegeQuest(q));
     for (const q of carriedSource) {
       carriedMap.set(q.id, q);
     }
@@ -745,6 +812,9 @@ function simulateRun(
         ? allBundleSizes.reduce((a, b) => a + b, 0) / allBundleSizes.length
         : 0,
     replacementsDone: state.replacementsDone,
+    siegeAssignedCount,
+    siegeCompletedCount,
+    siegeFailedCount,
     endedEarly,
     endedBankrupt,
     endedCollapsed,
@@ -829,6 +899,17 @@ function printSection(title: string, results: RunResult[]) {
     }/${results.length}, Collapsed: ${
       results.filter((r) => r.endedCollapsed).length
     }/${results.length})`
+  );
+  const avgSiegeAssigned =
+    results.reduce((sum, r) => sum + r.siegeAssignedCount, 0) / results.length;
+  const avgSiegeCompleted =
+    results.reduce((sum, r) => sum + r.siegeCompletedCount, 0) / results.length;
+  const avgSiegeFailed =
+    results.reduce((sum, r) => sum + r.siegeFailedCount, 0) / results.length;
+  console.log(
+    `Siege (avg/run): assigned ${avgSiegeAssigned.toFixed(2)} | completed ${avgSiegeCompleted.toFixed(
+      2
+    )} | failed ${avgSiegeFailed.toFixed(2)}`
   );
 }
 

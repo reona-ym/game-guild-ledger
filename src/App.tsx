@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   Building2,
-  CheckCircle2,
   Crown,
   Hammer,
   Handshake,
@@ -12,7 +11,6 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
-import { ElementSymbol } from './components/AttributeIcon';
 import { DayTransitionOverlay } from './components/DayTransitionOverlay';
 import { PartyAssignModal } from './components/PartyAssignModal';
 import { PartyDetailModal } from './components/PartyDetailModal';
@@ -60,12 +58,12 @@ import { getDailyHandSize } from './data/balance';
 import {
   ATTRIBUTE_CH3_PREREQ_KEYS,
   buildScenarioQuest,
+  getMainStorySummary,
   getRecommendedRouteFromDevelopment,
   getScenarioProgress,
   getTutorialTip,
   isAttributeTrialCompleted,
   isFinalBossCleared,
-  MAIN_FINAL_BOSS_KEY,
   MAIN_STORY_ENDING,
   ROUTE_ORDER,
   SCENARIO_ROUTES,
@@ -113,8 +111,8 @@ import {
   QUEST_SUPPORT_META,
   addQuestSupport,
   createInitialNpcStates,
+  createOpeningPlayerHand,
   drawOneCardForBattle,
-  drawRandomOpeningHand,
   executeNpcTurnPhase,
   getBattleAttributeShiftCost,
   getBattleLevelShiftCost,
@@ -164,11 +162,13 @@ import {
   getReputationPenaltyGold,
   getReputationRank,
   getSectorInvestCost,
+  getSiegeRemainingWeeks,
   getThreatStage,
   getTotalProsperity,
   getTownLevelFromProsperity,
   getTownStage,
   INITIAL_TOWN_DEVELOPMENT,
+  isSiegeQuest,
   resolveDayDispatches,
   resolveNextScenarioQuestForDay,
 } from './utils/gameLogic';
@@ -608,7 +608,7 @@ export default function App() {
         (p) =>
           p.condition === 'ready' && (partyAssignments[p.id]?.length ?? 0) === 0
       ) &&
-      deskQuests.some((q) => !q.isBoss),
+      deskQuests.some((q) => !q.isBoss && !isSiegeQuest(q)),
     [
       bossAssaultCommitted,
       isAutoAssignUnlocked,
@@ -802,7 +802,7 @@ export default function App() {
       1,
       1
     );
-    const freshCards = drawRandomOpeningHand(2);
+    const freshCards = createOpeningPlayerHand();
     setDay(1);
     setGold(100);
     setMaterials(INITIAL_MATERIALS);
@@ -1147,6 +1147,9 @@ export default function App() {
 
     const currentList = partyAssignments[partyId] ?? [];
     if (currentList.length >= MAX_QUESTS_PER_PARTY) return;
+    const handedIsSiege = isSiegeQuest(handedQuest);
+    if (handedIsSiege && currentList.length > 0) return;
+    if (!handedIsSiege && currentList.some((q) => isSiegeQuest(q))) return;
 
     setPartyAssignments((prev) => ({
       ...prev,
@@ -2507,6 +2510,46 @@ export default function App() {
         }
       }
     }
+    for (const su of report.siegeUpdates ?? []) {
+      const remaining = Math.max(0, su.deadlineWeeks - su.weeksElapsedAfter);
+      if (su.progressAfter >= 100) {
+        newLogs.push({
+          day,
+          message: `【攻略完了】「${su.questTitle}」を${su.weeksElapsedAfter}週で攻略した！`,
+          kind: 'growth',
+        });
+      } else if (su.wipedOut) {
+        newLogs.push({
+          day,
+          message: `【攻略全滅】「${su.questTitle}」の攻略に失敗し、派遣部隊が失われた（評判 ${su.reputationDelta}／脅威 +${su.threatDelta}%）。`,
+          kind: 'warning',
+        });
+      } else if (su.deadlineFailed) {
+        newLogs.push({
+          day,
+          message: `【攻略期限切れ】「${su.questTitle}」の攻略期限が切れた（評判 ${su.reputationDelta}／脅威 +${su.threatDelta}%${su.developmentLoss ? `／発展 -${su.developmentLoss.amount}` : ''}）。`,
+          kind: 'warning',
+        });
+      } else if (su.retreatForced) {
+        newLogs.push({
+          day,
+          message: `【攻略撤退】「${su.questTitle}」の攻略で疲労限界に達し、部隊が療養${su.injuryDaysInflicted}週へ（進捗 ${su.progressBefore}%→${su.progressAfter}%）。`,
+          kind: 'warning',
+        });
+      } else if (!su.partyId) {
+        newLogs.push({
+          day,
+          message: `【攻略放置】「${su.questTitle}」は未派遣で進捗が ${su.progressBefore}%→${su.progressAfter}% に後退（脅威 +${su.threatDelta}%）。`,
+          kind: 'warning',
+        });
+      } else {
+        newLogs.push({
+          day,
+          message: `【攻略】「${su.questTitle}」進捗 ${su.progressBefore}%→${su.progressAfter}%（反撃疲労 +${su.counterFatigue}%／残り${remaining}週）。`,
+          kind: 'growth',
+        });
+      }
+    }
     for (const r of report.resolutions) {
       if (r.outcome === 'wiped_out') {
         newLogs.push({
@@ -2639,7 +2682,10 @@ export default function App() {
       ) ||
       report.resolutions.some((r) => r.outcome === 'wiped_out') ||
       (report.resolutions.length > 0 &&
-        report.resolutions.every((r) => r.outcome === 'failure'));
+        report.resolutions.every((r) => r.outcome === 'failure')) ||
+      (report.siegeUpdates ?? []).some(
+        (su) => su.wipedOut || su.deadlineFailed || su.retreatForced
+      );
 
     if (hasLevelOrTown) {
       sound.playLevelUp();
@@ -2648,6 +2694,7 @@ export default function App() {
     } else if (
       report.bossAssault ||
       report.resolutions.length > 0 ||
+      (report.siegeUpdates ?? []).some((su) => su.progressGain > 0) ||
       (report.surveyResolutions?.length ?? 0) > 0 ||
       report.ongoingMissions.length > 0
     ) {
@@ -2686,14 +2733,22 @@ export default function App() {
     const carriedMap = new Map<string, Quest>();
     const carriedSource =
       dayReport?.updatedCarriedDeskQuests ??
-      deskQuests.filter((q) => q.isPersistent);
+      deskQuests.filter((q) => q.isPersistent || isSiegeQuest(q));
     for (const q of carriedSource) {
       if (!q.isBoss) carriedMap.set(q.id, q);
     }
     for (const q of dayReport?.returnedPersistentQuests ?? []) {
       if (!q.isBoss) carriedMap.set(q.id, q);
     }
-    const carriedQuests = Array.from(carriedMap.values()).slice(0, capacity);
+    const carriedList = Array.from(carriedMap.values());
+    const prioritizedCarried = [
+      ...carriedList.filter((q) => q.isScenario),
+      ...carriedList
+        .filter((q) => !q.isScenario && isSiegeQuest(q))
+        .sort((a, b) => getSiegeRemainingWeeks(a) - getSiegeRemainingWeeks(b)),
+      ...carriedList.filter((q) => !q.isScenario && !isSiegeQuest(q)),
+    ];
+    const carriedQuests = prioritizedCarried.slice(0, capacity);
     const nextCooldowns: Record<string, number> = {};
     for (const [t, untilDay] of Object.entries(questCooldowns)) {
       if (untilDay >= nextDayNumber) nextCooldowns[t] = untilDay;
@@ -3370,67 +3425,29 @@ export default function App() {
                 </div>
               )}
 
-              <div className="rounded-lg border border-[#342820] bg-[#19130F]/90 p-3">
-                {(() => {
-                  const savedTrialKeys = savedGame?.completedScenarioKeys ?? [];
-                  const savedTrialCleared = ROUTE_ORDER.filter((r) =>
-                    isAttributeTrialCompleted(savedTrialKeys, r)
-                  ).length;
-                  const savedMainCleared = savedTrialKeys.includes(
-                    MAIN_FINAL_BOSS_KEY
-                  );
-                  return (
-                    <>
-                      <div className="flex items-center justify-between gap-2 text-xs">
-                        <span className="inline-flex items-center gap-1.5 font-semibold text-[#E8DBC9]">
-                          <Crown size={13} className="text-amber-300" aria-hidden="true" />
-                          <span>メインストーリー＆属性試練の記録</span>
-                        </span>
-                        <span className="font-mono-tabular text-[11px] text-amber-300">
-                          メイン{savedMainCleared ? '制覇' : '進行中'} · 試練{' '}
-                          {savedTrialCleared}/{ROUTE_ORDER.length}
-                        </span>
-                      </div>
-                      <div className="mt-2 grid grid-cols-2 gap-1.5 sm:grid-cols-3">
-                        {ROUTE_ORDER.map((routeKey) => {
-                          const cleared = isAttributeTrialCompleted(
-                            savedTrialKeys,
-                            routeKey
-                          );
-                          const def = SCENARIO_ROUTES[routeKey];
-                          return (
-                            <div
-                              key={routeKey}
-                              title={
-                                cleared
-                                  ? `${def.routeTitle}（属性試練制覇済み）`
-                                  : `${def.routeTitle}（属性試練 未制覇）`
-                              }
-                              className={`flex items-center justify-between gap-1.5 rounded border px-2 py-1 text-[11px] ${
-                                cleared
-                                  ? 'border-amber-500/40 bg-amber-950/25 text-[#F5EFE6]'
-                                  : 'border-[#2D231B] bg-[#140F0C] text-[#786857]'
-                              }`}
-                            >
-                              <span className="inline-flex min-w-0 items-center gap-1.5">
-                                <ElementSymbol element={routeKey} size={11} showLabel={false} />
-                                <span className="truncate">{def.routeTitle}</span>
-                              </span>
-                              {cleared && (
-                                <CheckCircle2
-                                  size={11}
-                                  className="shrink-0 text-emerald-400"
-                                  aria-hidden="true"
-                                />
-                              )}
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </>
-                  );
-                })()}
-              </div>
+              {savedGame && (() => {
+                const mainSummary = getMainStorySummary(
+                  savedGame.completedScenarioKeys ?? []
+                );
+                return (
+                  <div className="rounded-lg border border-[#342820] bg-[#19130F]/90 p-3">
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="inline-flex items-center gap-1.5 font-semibold text-[#E8DBC9]">
+                        <Crown size={13} className="text-amber-300" aria-hidden="true" />
+                        <span>メインストーリー</span>
+                      </span>
+                      <span className="font-mono-tabular text-[11px] text-amber-300">
+                        {mainSummary.isCompleted
+                          ? '全章制覇'
+                          : `第${mainSummary.currentChapterDef.chapter}章 / 全${mainSummary.totalCount}章`}
+                      </span>
+                    </div>
+                    <p className="mt-2 text-xs font-semibold leading-snug text-[#E8DBC9]">
+                      {mainSummary.currentChapterDef.title}
+                    </p>
+                  </div>
+                );
+              })()}
             </div>
 
             <div className="lg:col-span-6">
@@ -3615,6 +3632,8 @@ export default function App() {
                   <PartyPanel
                     parties={parties}
                     partyAssignments={partyAssignments}
+                    factions={factions}
+                    facilities={facilities}
                     surveyAssignments={surveyAssignments}
                     partyCap={currentStage.partyCap}
                     chronicle={chronicle}
@@ -3789,6 +3808,8 @@ export default function App() {
                 <PartyPanel
                   parties={parties}
                   partyAssignments={partyAssignments}
+                  factions={factions}
+                  facilities={facilities}
                   surveyAssignments={surveyAssignments}
                   partyCap={currentStage.partyCap}
                   chronicle={chronicle}
@@ -3920,6 +3941,8 @@ export default function App() {
                     embedded
                     parties={parties}
                     partyAssignments={partyAssignments}
+                    factions={factions}
+                    facilities={facilities}
                     surveyAssignments={surveyAssignments}
                     partyCap={currentStage.partyCap}
                     chronicle={chronicle}
@@ -4215,7 +4238,7 @@ export default function App() {
           const target = detailModalQuest ?? selectedQuest;
           setIsQuestDetailOpen(false);
           setDetailModalQuest(null);
-          setAssignModalQuest(target?.isScenario && !target.isBoss ? target : null);
+          setAssignModalQuest(target && !target.isBoss ? target : null);
           setIsAssignManageMode(false);
           setIsPartyAssignOpen(true);
           sound.playPaperSelect();

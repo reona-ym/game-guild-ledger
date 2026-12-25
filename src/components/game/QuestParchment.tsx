@@ -35,7 +35,16 @@ import {
   inferQuestArchetype,
 } from '../../data/archetypeData';
 import { Quest } from '../../types/game';
-import { getBossRaidDamageForQuest } from '../../utils/gameLogic';
+import {
+  SIEGE_IDLE_PROGRESS_LOSS,
+  SIEGE_WEEKLY_THREAT_BY_DIFFICULTY,
+  getSiegeDeadlineWeeks,
+} from '../../data/balance';
+import {
+  getBossRaidDamageForQuest,
+  getSiegeRemainingWeeks,
+  isSiegeQuest,
+} from '../../utils/gameLogic';
 import { DifficultyStars, ElementSymbol } from '../AttributeIcon';
 
 interface QuestParchmentProps {
@@ -51,6 +60,18 @@ export function QuestParchment({
   onOpenAssign,
   className = '',
 }: QuestParchmentProps) {
+  const siege = isSiegeQuest(quest);
+  const siegeProgress = Math.max(
+    0,
+    Math.min(100, Math.round(quest.siegeProgress ?? 0))
+  );
+  const siegeElapsed = Math.max(0, Math.floor(quest.siegeWeeksElapsed ?? 0));
+  const siegeRemaining = getSiegeRemainingWeeks(quest);
+  const siegeDeadline =
+    quest.siegeDeadlineWeeks ?? getSiegeDeadlineWeeks(quest.difficulty);
+  const siegeWeeklyThreat =
+    SIEGE_WEEKLY_THREAT_BY_DIFFICULTY[quest.difficulty >= 5 ? 5 : 4];
+
   return (
     <div
       className={`parchment-sheet mx-auto flex w-full max-w-2xl flex-col justify-between rounded-xl border border-[#c6b193] p-5 shadow-xl ${className}`}
@@ -86,6 +107,29 @@ export function QuestParchment({
             <span className="font-normal text-emerald-950/90">
               達成で章の討伐目標へ近づきます
             </span>
+          </div>
+        )}
+
+        {siege && (
+          <div className="space-y-1.5 rounded-md border border-amber-700/55 bg-amber-900/15 px-3 py-2 text-xs text-amber-950">
+            <div className="flex flex-wrap items-center justify-between gap-2 font-semibold">
+              <span className="inline-flex items-center gap-1.5">
+                <Swords size={14} className="text-amber-800" aria-hidden="true" />
+                <span>攻略戦 · 累計 {siegeProgress}% / 100%</span>
+              </span>
+              <span className="font-mono-tabular">
+                経過 {siegeElapsed}/{siegeDeadline}週 · 残り {siegeRemaining}週
+              </span>
+            </div>
+            <div className="h-2 overflow-hidden rounded-full bg-amber-950/20">
+              <div
+                className="h-full rounded-full bg-amber-700 transition-all"
+                style={{ width: `${siegeProgress}%` }}
+              />
+            </div>
+            <p className="text-[11px] leading-snug opacity-90">
+              派遣週は攻略力に応じて進捗が確定で増加（毎週の確定進捗・反撃疲労あり）。未完了の週は脅威 +{siegeWeeklyThreat}%、未派遣ならさらに進捗 -{SIEGE_IDLE_PROGRESS_LOSS}%・脅威 +3%。
+            </p>
           </div>
         )}
 
@@ -192,7 +236,9 @@ export function QuestParchment({
           <span aria-hidden="true">·</span>
           <span className="inline-flex items-center gap-1 font-mono-tabular font-semibold text-[#3b2c20]">
             <CalendarDays size={13} aria-hidden="true" />
-            <span>所要 {quest.durationDays}週</span>
+            <span>
+              {siege ? `攻略 残り${siegeRemaining}週` : `所要 ${quest.durationDays}週`}
+            </span>
           </span>
           <span aria-hidden="true">·</span>
           <span className="font-mono-tabular font-semibold text-[#5a3d28]">

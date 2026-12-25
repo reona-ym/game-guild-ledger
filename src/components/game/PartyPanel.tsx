@@ -17,10 +17,16 @@ import {
 import {
   AdventurerParty,
   ChronicleEntry,
+  FactionStanding,
+  GuildFacilities,
   Quest,
   SurveyRegionId,
 } from '../../types/game';
-import { evaluateSynthesizedQuests } from '../../utils/gameLogic';
+import {
+  evaluateSiegeWeek,
+  evaluateSynthesizedQuests,
+  isSiegeQuest,
+} from '../../utils/gameLogic';
 import { ElementSymbol, PartyEmblem } from '../AttributeIcon';
 import { GameButton } from './GameButton';
 import { Panel } from './Panel';
@@ -37,6 +43,8 @@ interface PartyPanelProps {
   chronicle?: ChronicleEntry[];
   healCost: number;
   bossAssaultCommitted?: boolean;
+  factions?: FactionStanding;
+  facilities?: GuildFacilities;
   onOpenDetail: (partyId: string) => void;
   onHealInjury: (partyId: string) => void;
   onOpenScout: () => void;
@@ -58,6 +66,8 @@ export function PartyPanel({
   chronicle,
   healCost,
   bossAssaultCommitted = false,
+  factions,
+  facilities,
   onOpenDetail,
   onHealInjury,
   onOpenScout,
@@ -76,8 +86,14 @@ export function PartyPanel({
           : Math.min(100, Math.round((party.exp / party.nextExp) * 100));
         const repShort = reputation < party.requiredReputation;
         const assigned = partyAssignments[party.id] ?? [];
+        const siegeQuest = assigned.find((q) => isSiegeQuest(q)) ?? null;
+        const siegeEval = siegeQuest
+          ? evaluateSiegeWeek(party, siegeQuest, { factions, facilities })
+          : null;
         const bundleEval =
-          assigned.length > 0 ? evaluateSynthesizedQuests(assigned, party) : null;
+          assigned.length > 0 && !siegeQuest
+            ? evaluateSynthesizedQuests(assigned, party, { factions, facilities })
+            : null;
         const isInjured = party.condition === 'injured';
         const isOnMission = party.condition === 'on_mission';
         const isBossQueued = bossAssaultCommitted && party.condition === 'ready';
@@ -286,6 +302,11 @@ export function PartyPanel({
             {isBossQueued ? (
               <p className="mt-1 font-mono-tabular text-[10px] font-semibold text-red-300">
                 ボス総力戦 参戦予定（1週決戦）
+              </p>
+            ) : siegeQuest && siegeEval ? (
+              <p className="mt-1 font-mono-tabular text-[10px] text-amber-200">
+                攻略 ★{siegeQuest.difficulty} · 進捗 {siegeEval.progressBefore}% · 残り
+                {siegeEval.weeksRemaining}週 · 今週+{siegeEval.progressGain}%
               </p>
             ) : (
               assigned.length > 0 &&

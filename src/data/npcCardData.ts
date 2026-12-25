@@ -393,6 +393,10 @@ export function createStarterPlayerHand(): PlayerHandCard[] {
   ];
 }
 
+export function createOpeningPlayerHand(): PlayerHandCard[] {
+  return [makePlayerCard('shift_attribute'), makePlayerCard('rally_morale')];
+}
+
 export function drawOneCardForBattle(
   currentHand: PlayerHandCard[],
   maxHandSize = MAX_DRAWN_HAND_SIZE
