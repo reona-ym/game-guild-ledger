@@ -1,6 +1,5 @@
 import {
   AlertTriangle,
-  ArrowLeftRight,
   Building2,
   CheckCircle2,
   Crown,
@@ -12,7 +11,6 @@ import {
 import {
   isAttributeTrialCompleted,
   ROUTE_ORDER,
-  SCENARIO_ROUTES,
   type getScenarioProgress,
 } from '../../data/scenarioData';
 import { getCrisisDominantName } from '../../data/dominanceData';
@@ -22,7 +20,6 @@ import {
   GuildFacilities,
   NpcId,
   Quest,
-  ScenarioTrack,
   SurveyRegionState,
 } from '../../types/game';
 import {
@@ -37,7 +34,6 @@ interface ScenarioMissionCardProps {
   scenarioProgress: ReturnType<typeof getScenarioProgress>;
   scenarioQuest: Quest | null;
   parties: AdventurerParty[];
-  partyAssignments: Record<string, Quest[]>;
   townLevel: number;
   bossAssaultCommitted: boolean;
   facilities?: GuildFacilities;
@@ -46,7 +42,6 @@ interface ScenarioMissionCardProps {
   onOpenDetail: (quest: Quest) => void;
   onToggleBossAssault: () => void;
   onLaunchBossAssaultNow: () => void;
-  onSwitchScenarioTrack?: (track: ScenarioTrack) => void;
   completedScenarioKeys?: string[];
   dominantNpcId?: NpcId | null;
 }
@@ -55,7 +50,6 @@ export function ScenarioMissionCard({
   scenarioProgress,
   scenarioQuest,
   parties,
-  partyAssignments,
   townLevel,
   bossAssaultCommitted,
   facilities,
@@ -64,14 +58,13 @@ export function ScenarioMissionCard({
   onOpenDetail,
   onToggleBossAssault,
   onLaunchBossAssaultNow,
-  onSwitchScenarioTrack,
   completedScenarioKeys = [],
   dominantNpcId = null,
 }: ScenarioMissionCardProps) {
+  const remainingRoutes = ROUTE_ORDER.filter(
+    (r) => !isAttributeTrialCompleted(completedScenarioKeys, r)
+  );
   if (scenarioProgress.isCampaignCompleted) {
-    const remainingRoutes = ROUTE_ORDER.filter(
-      (r) => !isAttributeTrialCompleted(completedScenarioKeys, r)
-    );
     const clearedTrialCount = ROUTE_ORDER.length - remainingRoutes.length;
     return (
       <section
@@ -91,37 +84,10 @@ export function ScenarioMissionCard({
           深淵王を討ち、夜明けを取り戻しました。引き続きギルドを運営できます。
         </p>
 
-        {remainingRoutes.length > 0 && onSwitchScenarioTrack ? (
-          <div className="space-y-1.5 border-t border-amber-900/45 pt-2">
-            <p className="text-[11px] text-[#d8cbb9]">
-              属性試練（サイドストーリー）に挑戦：
-            </p>
-            <div className="flex flex-wrap gap-1.5">
-              {ROUTE_ORDER.map((route) => {
-                const isCleared = !remainingRoutes.includes(route);
-                const def = SCENARIO_ROUTES[route];
-                return (
-                  <button
-                    key={route}
-                    type="button"
-                    disabled={isCleared}
-                    onClick={() => onSwitchScenarioTrack(route)}
-                    className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-md border px-2.5 text-[11px] font-semibold transition-colors disabled:cursor-default disabled:opacity-50 ${
-                      isCleared
-                        ? 'border-emerald-700/45 bg-emerald-950/25 text-emerald-300'
-                        : 'border-amber-400/55 bg-amber-600/20 text-amber-100 hover:bg-amber-600/35'
-                    }`}
-                  >
-                    <ElementSymbol element={route} size={12} showLabel={false} />
-                    <span>{def.routeTitle}</span>
-                    {isCleared && (
-                      <span className="text-[10px] text-emerald-300">済</span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+        {remainingRoutes.length > 0 ? (
+          <p className="text-[11px] text-[#d8cbb9]">
+            未制覇の属性試練（サイドストーリー）は毎週の抽選で提示されます。
+          </p>
         ) : (
           <p className="text-[11px] text-emerald-300">
             全6属性試練制覇 · 引き続きギルドを運営できます
@@ -149,21 +115,6 @@ export function ScenarioMissionCard({
       </section>
     );
   }
-
-  // Check if the current prerequisite scenario quest is currently assigned to a party or on mission
-  const activeKey = scenarioProgress.activeQuestTemplate?.scenarioKey;
-  const isPrereqInProgress = Boolean(
-    !scenarioQuest &&
-      activeKey &&
-      (Object.values(partyAssignments)
-        .flat()
-        .some((q) => q.scenarioKey === activeKey) ||
-        parties.some(
-          (p) =>
-            p.condition === 'on_mission' &&
-            p.activeMission?.quests.some((q) => q.scenarioKey === activeKey)
-        ))
-  );
 
   if (scenarioQuest?.isBoss) {
     const assessment = evaluateBossAssault(parties, scenarioQuest, townLevel, {
@@ -382,77 +333,23 @@ export function ScenarioMissionCard({
     );
   }
 
-  if (
-    !isPrereqInProgress &&
-    onSwitchScenarioTrack &&
-    scenarioProgress.canSwitchToAttributeChallenge &&
-    scenarioProgress.highestUndefeatedAttributeOffer
-  ) {
+  if (scenarioProgress.waitingForAttributeCompletion) {
     return (
       <section
-        aria-label="属性試練の切替"
-        className="rounded-xl border border-amber-500/45 bg-[#1c1612]/90 px-3.5 py-2"
+        aria-label="最終章の進行条件"
+        className="rounded-xl border border-amber-500/45 bg-[#1c1612]/90 px-3.5 py-2.5"
       >
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-          <span className="text-amber-200/90">
-            属性試練（全6属性とも街Lv.3で解放中・順不同）：
+        <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-amber-200">
+          <AlertTriangle size={14} className="shrink-0 text-amber-400" aria-hidden="true" />
+          <span>
+            第5章へ進むには属性試練をすべて踏破する必要があります（踏破{' '}
+            {scenarioProgress.waitingForAttributeCompletion.clearedCount}/
+            {scenarioProgress.waitingForAttributeCompletion.totalCount}）
           </span>
-          <div className="flex flex-wrap gap-1.5">
-            {ROUTE_ORDER.filter(
-              (r) => !isAttributeTrialCompleted(completedScenarioKeys, r)
-            ).map((route) => {
-              const def = SCENARIO_ROUTES[route];
-              const isOffer =
-                scenarioProgress.highestUndefeatedAttributeOffer?.route === route;
-              return (
-                <button
-                  key={route}
-                  type="button"
-                  onClick={() => onSwitchScenarioTrack(route)}
-                  className={`inline-flex items-center gap-1 rounded border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
-                    isOffer
-                      ? 'border-amber-400/70 bg-amber-900/45 text-amber-100 hover:bg-amber-800/50'
-                      : 'border-amber-500/35 bg-amber-950/25 text-amber-200/90 hover:bg-amber-900/45'
-                  }`}
-                >
-                  <ArrowLeftRight size={11} aria-hidden="true" />
-                  <ElementSymbol element={route} size={11} showLabel={false} />
-                  <span>{def.routeTitle}</span>
-                </button>
-              );
-            })}
-          </div>
         </div>
-      </section>
-    );
-  }
-
-  if (
-    !isPrereqInProgress &&
-    onSwitchScenarioTrack &&
-    scenarioProgress.canSwitchToMainStory
-  ) {
-    return (
-      <section
-        aria-label="主目標への切替"
-        className="rounded-xl border border-emerald-500/45 bg-[#151e18]/90 px-3.5 py-2"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-          <span className="text-emerald-200/90">
-            {scenarioProgress.currentChapterDef.chapter >= 5 &&
-            scenarioProgress.isBossDefeated
-              ? 'この属性試練は制覇済みです'
-              : `属性試練 · 第${scenarioProgress.currentChapterDef.chapter}章を進行中`}
-          </span>
-          <button
-            type="button"
-            onClick={() => onSwitchScenarioTrack('main')}
-            className="inline-flex items-center gap-1 rounded border border-emerald-500/45 bg-emerald-950/35 px-2.5 py-1 text-[11px] font-semibold text-emerald-200 transition-colors hover:bg-emerald-900/45"
-          >
-            <ArrowLeftRight size={11} aria-hidden="true" />
-            <span>メインストーリーへ戻る</span>
-          </button>
-        </div>
+        <p className="mt-1 text-[11px] leading-relaxed text-[#d8cbb9]">
+          未制覇の属性試練から毎週いずれかのルートが抽選されます。
+        </p>
       </section>
     );
   }

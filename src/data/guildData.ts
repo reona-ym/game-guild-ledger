@@ -156,6 +156,7 @@ export const ELEMENT_INFO: Record<
   ElementType,
   {
     label: string;
+    shortLabel: string;
     specialty: string;
     domainLabel: string;
     colorHex: string;
@@ -163,36 +164,42 @@ export const ELEMENT_INFO: Record<
 > = {
   fire: {
     label: '大胆・せっかち',
+    shortLabel: '火',
     specialty: '魔物討伐（先手必勝の速攻や掃討）に向く',
     domainLabel: '魔物討伐',
     colorHex: '#C2410C',
   },
   water: {
     label: '冷静・慎重',
+    shortLabel: '水',
     specialty: '調査・罠解除・探索に向く',
     domainLabel: '調査・探索',
     colorHex: '#0369A1',
   },
   wind: {
     label: '自由・気まぐれ',
+    shortLabel: '風',
     specialty: '高所・広域索敵・急行に向く',
     domainLabel: '高所・急行',
     colorHex: '#15803D',
   },
   earth: {
     label: '堅実・頑固',
+    shortLabel: '土',
     specialty: '防衛・採掘・難所踏破に向く',
     domainLabel: '防衛・採掘',
     colorHex: '#A16207',
   },
   light: {
     label: '正義感・生真面目',
+    shortLabel: '光',
     specialty: '住民保護・護衛・浄化に向く',
     domainLabel: '護衛・浄化',
     colorHex: '#6D28D9',
   },
   dark: {
     label: '現実主義・ドライ',
+    shortLabel: '闇',
     specialty: '裏事情・治安・回収に向く',
     domainLabel: '治安・回収',
     colorHex: '#4F46E5',

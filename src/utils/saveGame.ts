@@ -46,7 +46,7 @@ export type ResumableGameState =
   | 'SUNRISE'
   | 'VICTORY';
 
-export const APP_SEMVER = '2.3.3';
+export const APP_SEMVER = '2.3.4';
 export const APP_VERSION = `V${APP_SEMVER}`;
 // 2.3.0 未満のセーブデータは攻略戦導入に伴い非互換として無効化
 export const MIN_COMPATIBLE_SAVE_VERSION = '2.3.0';

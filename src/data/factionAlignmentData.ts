@@ -49,10 +49,10 @@ function createAlignmentMeta(
 }
 
 export const ALIGNMENT_META: Record<FactionAlignment, AlignmentMeta> = {
-  good: createAlignmentMeta('good', '善', '#a78bfa'),
-  justice: createAlignmentMeta('justice', '正義', '#60a5fa'),
-  evil: createAlignmentMeta('evil', '悪', '#f87171'),
-  chaos: createAlignmentMeta('chaos', '混沌', '#34d399'),
+  good: createAlignmentMeta('good', '聖堂魔術院', '#a78bfa'),
+  justice: createAlignmentMeta('justice', '領主衛兵隊', '#60a5fa'),
+  evil: createAlignmentMeta('evil', '商人', '#f87171'),
+  chaos: createAlignmentMeta('chaos', '冒険者連盟', '#34d399'),
 };
 
 export interface FactionInfluenceBreakdown {

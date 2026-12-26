@@ -42,9 +42,12 @@ import {
   ATTRIBUTE_CH3_PREREQ_KEYS,
   ATTRIBUTE_TRIAL_UNLOCK_TOWN_LEVEL,
   buildScenarioQuest,
+  drawScenarioWeeklyQuest,
   getScenarioProgress,
+  isAttributeTrialCompleted,
   isMainScenarioKey,
   MAIN_FINAL_BOSS_KEY,
+  normalizeScenarioTrack,
   ROUTE_ORDER,
 } from '../data/scenarioData';
 import {
@@ -990,7 +993,7 @@ export function generateDailyQuestHand(
         dominanceNpcId
       )
     : null;
-  const expectedPrereq =
+  const baseExpectedPrereq =
     progress &&
     !progress.waitingForTownLevel &&
     !progress.waitingForFactionDominance &&
@@ -1002,6 +1005,54 @@ export function generateDailyQuestHand(
     !progress.activeQuestTemplate.isBoss
       ? progress.activeQuestTemplate
       : null;
+  const basePrereqAlreadyOnMission = Boolean(
+    baseExpectedPrereq &&
+      activeParties.some((p) =>
+        p.activeMission?.quests.some(
+          (q) => q.scenarioKey === baseExpectedPrereq.scenarioKey
+        )
+      )
+  );
+  const baseHasCarriedPrereq = Boolean(
+    baseExpectedPrereq &&
+      carriedQuests.some(
+        (q) =>
+          !q.isBoss &&
+          q.isScenario &&
+          q.scenarioKey === baseExpectedPrereq.scenarioKey
+      )
+  );
+  const canDrawWeeklyScenario = Boolean(
+    progress &&
+      activeScenarioTrack === 'main' &&
+      !progress.isShowingAttributeChallenge &&
+      townLevel >= ATTRIBUTE_TRIAL_UNLOCK_TOWN_LEVEL &&
+      !progress.waitingForTownLevel &&
+      !progress.waitingForFactionDominance &&
+      !progress.waitingForAttributeThreshold &&
+      !progress.waitingForPrereqPower &&
+      !progress.waitingForPrereqInterval &&
+      !progress.waitingForBossInterval &&
+      progress.currentChapterDef.chapter >= 3 &&
+      (progress.isCampaignCompleted ||
+        Boolean(progress.waitingForAttributeCompletion) ||
+        Boolean(baseExpectedPrereq))
+  );
+  const weeklyMainTemplate =
+    progress && !progress.isCampaignCompleted && !progress.waitingForAttributeCompletion
+      ? baseExpectedPrereq
+      : null;
+  const weeklyDraw =
+    canDrawWeeklyScenario &&
+    !basePrereqAlreadyOnMission &&
+    !baseHasCarriedPrereq
+      ? drawScenarioWeeklyQuest(
+          completedScenarioKeys ?? [],
+          townLevel,
+          weeklyMainTemplate
+        )
+      : null;
+  const expectedPrereq = weeklyDraw?.template ?? baseExpectedPrereq;
   const prereqAlreadyOnMission = Boolean(
     expectedPrereq &&
       activeParties.some((p) =>
@@ -1034,10 +1085,7 @@ export function generateDailyQuestHand(
   );
   const isCh3EntryPrereq = Boolean(
     expectedPrereq &&
-      (Object.values(ATTRIBUTE_CH3_PREREQ_KEYS).includes(
-        expectedPrereq.scenarioKey
-      ) ||
-        expectedPrereq.scenarioKey === 'main_ch3_p1')
+      Object.values(ATTRIBUTE_CH3_PREREQ_KEYS).includes(expectedPrereq.scenarioKey)
   );
   const drawnPrereq: Quest | null =
     expectedPrereq && !prereqAlreadyOnMission && !hasCarriedPrereq
@@ -4327,7 +4375,26 @@ export function resolveDayDispatches(
       break;
     }
   }
-  const nextScenarioTrack: ScenarioTrack = currentScenarioTrack;
+  const mergedCompletedForTrack = Array.from(
+    new Set([...completedScenarioKeys, ...newlyCompletedScenarioKeys])
+  );
+  let nextScenarioTrack: ScenarioTrack = currentScenarioTrack;
+  if (currentScenarioTrack === 'main') {
+    for (const route of ROUTE_ORDER) {
+      if (newlyCompletedScenarioKeys.includes(ATTRIBUTE_CH3_PREREQ_KEYS[route])) {
+        nextScenarioTrack = route;
+        break;
+      }
+    }
+  } else if (
+    isAttributeTrialCompleted(mergedCompletedForTrack, currentScenarioTrack)
+  ) {
+    nextScenarioTrack = 'main';
+  }
+  nextScenarioTrack = normalizeScenarioTrack(
+    nextScenarioTrack,
+    mergedCompletedForTrack
+  );
 
   let freeTicketsGained = 0;
   let rankUpGoldBonus = 0;

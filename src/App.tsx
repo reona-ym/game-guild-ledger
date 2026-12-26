@@ -58,7 +58,10 @@ import {
 import { getDailyHandSize } from './data/balance';
 import {
   ATTRIBUTE_CH3_PREREQ_KEYS,
+  ATTRIBUTE_TRIAL_UNLOCK_TOWN_LEVEL,
   buildScenarioQuest,
+  drawScenarioWeeklyQuest,
+  getInProgressTrialRoute,
   getMainStorySummary,
   getRecommendedRouteFromDevelopment,
   getScenarioProgress,
@@ -66,6 +69,7 @@ import {
   isAttributeTrialCompleted,
   isFinalBossCleared,
   MAIN_STORY_ENDING,
+  normalizeScenarioTrack,
   ROUTE_ORDER,
   SCENARIO_ROUTES,
 } from './data/scenarioData';
@@ -911,7 +915,15 @@ export default function App() {
       startNewGame();
       return;
     }
-    const restoredTrack: ScenarioTrack = data.activeScenarioTrack ?? 'main';
+    const restoredCompletedKeys = data.completedScenarioKeys ?? [];
+    let restoredTrack: ScenarioTrack = normalizeScenarioTrack(
+      data.activeScenarioTrack ?? 'main',
+      restoredCompletedKeys
+    );
+    if (restoredTrack === 'main') {
+      const inProgressRoute = getInProgressTrialRoute(restoredCompletedKeys);
+      if (inProgressRoute) restoredTrack = inProgressRoute;
+    }
     const restoredDominance: FactionDominanceState =
       data.factionDominance ?? INITIAL_FACTION_DOMINANCE;
     const hasScenarioInProgress =
@@ -968,7 +980,13 @@ export default function App() {
             (!q.isFactionCrisis && q.scenarioKey === expectedPrereq.scenarioKey)
         );
         if (!cleaned.some((q) => q.scenarioKey === expectedPrereq.scenarioKey)) {
-          cleaned.unshift(buildScenarioQuest(expectedPrereq, data.day));
+          cleaned.unshift(
+            buildScenarioQuest(expectedPrereq, data.day, {
+              isPersistent: !Object.values(ATTRIBUTE_CH3_PREREQ_KEYS).includes(
+                expectedPrereq.scenarioKey
+              ),
+            })
+          );
         }
         migratedDeskQuests = cleaned;
       } else {
@@ -1235,65 +1253,6 @@ export default function App() {
       return;
     }
     executeDayDispatch(true);
-  }
-
-  function switchScenarioTrack(track: ScenarioTrack) {
-    if (gameState !== 'PLAYING') return;
-    if (scenarioQuest?.isBoss || bossAssaultCommitted) return;
-    if (factionDominance.activeNpcId) return;
-    const hasScenarioInProgress =
-      Object.values(partyAssignments).flat().some((q) => q.isScenario) ||
-      parties.some((p) => p.activeMission?.quests.some((q) => q.isScenario));
-    if (hasScenarioInProgress) return;
-
-    const progress = getScenarioProgress(
-      completedScenarioKeys,
-      townLevel,
-      scenarioRoute,
-      development,
-      track,
-      parties,
-      day,
-      nextPrereqEligibleWeek,
-      nextBossEligibleWeek,
-      null,
-      factionDominance.activeNpcId
-    );
-    setActiveScenarioTrack(track);
-    if (
-      !progress.waitingForTownLevel &&
-      !progress.waitingForFactionDominance &&
-      !progress.waitingForAttributeThreshold &&
-      !progress.waitingForPrereqPower &&
-      !progress.waitingForPrereqInterval &&
-      !progress.waitingForBossInterval &&
-      progress.activeQuestTemplate
-    ) {
-      if (progress.activeQuestTemplate.isBoss) {
-        setScenarioQuest(buildScenarioQuest(progress.activeQuestTemplate, day));
-        setDeskQuests((prev) => prev.filter((q) => !q.isScenario));
-      } else {
-        const nextPrereq = buildScenarioQuest(progress.activeQuestTemplate, day);
-        setScenarioQuest(null);
-        setDeskQuests((prev) => {
-          const withoutScenario = prev.filter(
-            (q) => !q.isScenario || q.isFactionCrisis
-          );
-          const next = [nextPrereq, ...withoutScenario];
-          if (next.length > handCapacity) {
-            const dropIdx = [...next]
-              .reverse()
-              .findIndex((q) => !q.isScenario && !q.isTrouble && !q.isPersistent);
-            if (dropIdx !== -1) {
-              next.splice(next.length - 1 - dropIdx, 1);
-            }
-          }
-          return next;
-        });
-        setSelectedQuestId(nextPrereq.id);
-      }
-    }
-    sound.playPaperSelect();
   }
 
   function discardQuestFromParty(partyId: string, questId: string) {
@@ -2143,7 +2102,7 @@ export default function App() {
         activeDeskTrialRoute,
         factionDominance.activeNpcId
       );
-      const nextTemplate =
+      const baseNextTemplate =
         !updatedProgress.waitingForTownLevel &&
         !updatedProgress.waitingForFactionDominance &&
         !updatedProgress.waitingForAttributeThreshold &&
@@ -2152,6 +2111,36 @@ export default function App() {
         !updatedProgress.waitingForBossInterval
           ? updatedProgress.activeQuestTemplate
           : null;
+      let nextTemplate = baseNextTemplate;
+      if (!baseNextTemplate?.isBoss) {
+        const canDrawAtLevelUp =
+          activeScenarioTrack === 'main' &&
+          !updatedProgress.isShowingAttributeChallenge &&
+          nextLevel >= ATTRIBUTE_TRIAL_UNLOCK_TOWN_LEVEL &&
+          !updatedProgress.waitingForTownLevel &&
+          !updatedProgress.waitingForFactionDominance &&
+          !updatedProgress.waitingForAttributeThreshold &&
+          !updatedProgress.waitingForPrereqPower &&
+          !updatedProgress.waitingForPrereqInterval &&
+          !updatedProgress.waitingForBossInterval &&
+          updatedProgress.currentChapterDef.chapter >= 3 &&
+          (updatedProgress.isCampaignCompleted ||
+            Boolean(updatedProgress.waitingForAttributeCompletion) ||
+            Boolean(baseNextTemplate));
+        if (canDrawAtLevelUp) {
+          const weeklyMainTemplate =
+            updatedProgress.isCampaignCompleted ||
+            updatedProgress.waitingForAttributeCompletion
+              ? null
+              : baseNextTemplate;
+          const draw = drawScenarioWeeklyQuest(
+            completedScenarioKeys,
+            nextLevel,
+            weeklyMainTemplate
+          );
+          if (draw) nextTemplate = draw.template;
+        }
+      }
       if (nextTemplate?.isBoss) {
         const refreshedBoss = resolveNextScenarioQuestForDay(
           day,
@@ -2175,10 +2164,9 @@ export default function App() {
           (q) => q.scenarioKey === nextTemplate.scenarioKey
         );
         if (!alreadyInHand) {
-          const isCh3Entry =
-            Object.values(ATTRIBUTE_CH3_PREREQ_KEYS).includes(
-              nextTemplate.scenarioKey
-            ) || nextTemplate.scenarioKey === 'main_ch3_p1';
+          const isCh3Entry = Object.values(ATTRIBUTE_CH3_PREREQ_KEYS).includes(
+            nextTemplate.scenarioKey
+          );
           const newPrereq = buildScenarioQuest(nextTemplate, day, {
             isPersistent: !isCh3Entry,
           });
@@ -2822,7 +2810,7 @@ export default function App() {
       activeScenarioTrack,
       nextPrereqEligibleWeek,
       nextBossEligibleWeek,
-      null,
+      activeDeskTrialRoute,
       factionDominance.activeNpcId
     );
     const freshHand = generateDailyQuestHand(
@@ -2841,7 +2829,7 @@ export default function App() {
       nextPrereqEligibleWeek,
       nextBossEligibleWeek,
       factions,
-      null,
+      activeDeskTrialRoute,
       factionDominance.activeNpcId
     );
     const npcResult = executeNpcTurnPhase(
@@ -3640,7 +3628,6 @@ export default function App() {
                     }}
                     onToggleBossAssault={toggleBossAssaultCommit}
                     onLaunchBossAssaultNow={launchBossAssaultNow}
-                    onSwitchScenarioTrack={switchScenarioTrack}
                     completedScenarioKeys={completedScenarioKeys}
                     dominantNpcId={factionDominance.activeNpcId}
                     tutorialTip={tutorialTip}
@@ -3848,7 +3835,6 @@ export default function App() {
                   }}
                   onToggleBossAssault={toggleBossAssaultCommit}
                   onLaunchBossAssaultNow={launchBossAssaultNow}
-                  onSwitchScenarioTrack={switchScenarioTrack}
                   completedScenarioKeys={completedScenarioKeys}
                   dominantNpcId={factionDominance.activeNpcId}
                   tutorialTip={tutorialTip}

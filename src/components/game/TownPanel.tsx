@@ -564,6 +564,10 @@ export function TownPanel({
   const factionAxes: DiamondRadarAxis[] = ALIGNMENT_ORDER.map((alignment) => {
     const meta = ALIGNMENT_META[alignment];
     const entry = alignmentInfluences[alignment];
+    const displayName =
+      meta.label === meta.factionName
+        ? meta.label
+        : `${meta.label}（${meta.factionName}）`;
     return {
       key: alignment,
       label: meta.label,
@@ -572,7 +576,7 @@ export function TownPanel({
       color: meta.colorHex,
       badge: entry.isDominant ? '専横' : null,
       highlighted: entry.isDominant,
-      tooltip: `${meta.label}（${meta.factionName}）: 影響力 ${entry.influence}（信用 ${entry.standing} + 脅威Lv ${entry.threatLevel}×10 + ゲージ ${entry.gauge}×0.1 + 専横 +${entry.dominantBonus}）`,
+      tooltip: `${displayName}: 影響力 ${entry.influence}（信用 ${entry.standing} + 脅威Lv ${entry.threatLevel}×10 + ゲージ ${entry.gauge}×0.1 + 専横 +${entry.dominantBonus}）`,
     };
   });
   const maxDevValue = Math.max(
@@ -604,7 +608,7 @@ export function TownPanel({
               style={{ backgroundColor: meta.colorHex }}
               aria-hidden="true"
             />
-            {meta.label}·{meta.factionName}
+            {meta.label}
           </span>
         );
       })}
@@ -774,7 +778,7 @@ export function TownPanel({
                         title="勢力影響力"
                         axes={factionAxes}
                         max={100}
-                        ariaLabel="勢力影響力ダイヤ（上=善・右=正義・下=悪・左=混沌）"
+                        ariaLabel={`勢力影響力ダイヤ（上=${ALIGNMENT_META.good.label}・右=${ALIGNMENT_META.justice.label}・下=${ALIGNMENT_META.evil.label}・左=${ALIGNMENT_META.chaos.label}）`}
                         accentColor="#eab308"
                         footer={factionLegend}
                       />

@@ -234,7 +234,7 @@ export function QuestStatusBadges({
 
       {showAttrMutation && quest.originalWeakness && (
         <span
-          title={`弱点属性変更: ${ELEMENT_INFO[quest.originalWeakness].label} → ${ELEMENT_INFO[quest.weakness].label}`}
+          title={`弱点属性変更: ${ELEMENT_INFO[quest.originalWeakness].shortLabel} → ${ELEMENT_INFO[quest.weakness].shortLabel}`}
           className={`${chipBase} ${
             emphasizeAttr
               ? 'bg-amber-600 text-white ring-1 ring-rose-400/80'
@@ -245,8 +245,8 @@ export function QuestStatusBadges({
         >
           <span>
             {compact
-              ? `${ELEMENT_INFO[quest.originalWeakness].label}→${ELEMENT_INFO[quest.weakness].label}`
-              : `元:${ELEMENT_INFO[quest.originalWeakness].label}→${ELEMENT_INFO[quest.weakness].label}`}
+              ? `${ELEMENT_INFO[quest.originalWeakness].shortLabel}→${ELEMENT_INFO[quest.weakness].shortLabel}`
+              : `元:${ELEMENT_INFO[quest.originalWeakness].shortLabel}→${ELEMENT_INFO[quest.weakness].shortLabel}`}
           </span>
         </span>
       )}

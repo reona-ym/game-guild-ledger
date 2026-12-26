@@ -2210,6 +2210,128 @@ export function isAttributeTrialCompleted(
   return completedKeys.includes(getScenarioRouteFinalKey(route));
 }
 
+export function getUndefeatedTrialRoutes(
+  completedKeys: string[]
+): ScenarioRoute[] {
+  const completedSet = new Set(completedKeys);
+  return ROUTE_ORDER.filter((route) => {
+    const routeDef = SCENARIO_ROUTES[route];
+    const finalChapter = routeDef.chapters[routeDef.chapters.length - 1];
+    return !completedSet.has(finalChapter.bossQuest.scenarioKey);
+  });
+}
+
+export function getInProgressTrialRoute(
+  completedKeys: string[]
+): ScenarioRoute | null {
+  const completedSet = new Set(completedKeys);
+  return (
+    ROUTE_ORDER.find(
+      (route) =>
+        completedSet.has(ATTRIBUTE_CH3_PREREQ_KEYS[route]) &&
+        !completedSet.has(ATTRIBUTE_CH3_BOSS_KEYS[route])
+    ) ??
+    ROUTE_ORDER.find(
+      (route) =>
+        completedSet.has(ATTRIBUTE_CH3_BOSS_KEYS[route]) &&
+        !isAttributeTrialCompleted(completedKeys, route)
+    ) ??
+    null
+  );
+}
+
+export function getNextTrialPrereqTemplate(
+  completedKeys: string[],
+  route: ScenarioRoute
+): ScenarioQuestTemplate | null {
+  const completedSet = new Set(completedKeys);
+  for (const chapter of SCENARIO_ROUTES[route].chapters) {
+    if (completedSet.has(chapter.bossQuest.scenarioKey)) continue;
+    return (
+      chapter.prerequisites.find((p) => !completedSet.has(p.scenarioKey)) ??
+      null
+    );
+  }
+  return null;
+}
+
+export interface ScenarioWeeklyDraw {
+  template: ScenarioQuestTemplate;
+  trialRoute: ScenarioRoute | null;
+}
+
+export function drawScenarioWeeklyQuest(
+  completedKeys: string[],
+  townLevel: number,
+  mainTemplate: ScenarioQuestTemplate | null,
+  rng: () => number = Math.random
+): ScenarioWeeklyDraw | null {
+  if (townLevel < ATTRIBUTE_TRIAL_UNLOCK_TOWN_LEVEL) return null;
+  const mainCandidate =
+    mainTemplate && !mainTemplate.isBoss ? mainTemplate : null;
+  const undefeatedRoutes = getUndefeatedTrialRoutes(completedKeys);
+  const inProgressRoute = getInProgressTrialRoute(completedKeys);
+
+  let trialCandidate: {
+    route: ScenarioRoute;
+    template: ScenarioQuestTemplate;
+  } | null = null;
+  if (inProgressRoute && undefeatedRoutes.includes(inProgressRoute)) {
+    const template = getNextTrialPrereqTemplate(completedKeys, inProgressRoute);
+    if (template) {
+      trialCandidate = { route: inProgressRoute, template };
+    }
+  }
+  if (!trialCandidate) {
+    const candidates = undefeatedRoutes
+      .filter((route) => route !== inProgressRoute)
+      .map((route) => ({
+        route,
+        template: getNextTrialPrereqTemplate(completedKeys, route),
+      }))
+      .filter(
+        (
+          candidate
+        ): candidate is {
+          route: ScenarioRoute;
+          template: ScenarioQuestTemplate;
+        } => Boolean(candidate.template)
+      );
+    if (candidates.length > 0) {
+      const index = Math.min(
+        candidates.length - 1,
+        Math.floor(rng() * candidates.length)
+      );
+      trialCandidate = candidates[Math.max(0, index)];
+    }
+  }
+
+  if (!mainCandidate && !trialCandidate) return null;
+  if (!mainCandidate) {
+    return {
+      template: trialCandidate!.template,
+      trialRoute: trialCandidate!.route,
+    };
+  }
+  if (!trialCandidate) {
+    return { template: mainCandidate, trialRoute: null };
+  }
+  return rng() < 0.5
+    ? { template: mainCandidate, trialRoute: null }
+    : { template: trialCandidate.template, trialRoute: trialCandidate.route };
+}
+
+export function normalizeScenarioTrack(
+  track: 'main' | ScenarioRoute,
+  completedKeys: string[]
+): 'main' | ScenarioRoute {
+  if (track === 'main') return 'main';
+  const completedSet = new Set(completedKeys);
+  if (!completedSet.has(ATTRIBUTE_CH3_PREREQ_KEYS[track])) return 'main';
+  if (isAttributeTrialCompleted(completedKeys, track)) return 'main';
+  return track;
+}
+
 export function isFinalBossCleared(
   completedKeys: string[],
   _scenarioRoute: ScenarioRoute | null = null
@@ -2322,6 +2444,10 @@ export interface ChapterProgressState {
   waitingForBossInterval: {
     eligibleWeek: number;
     weeksRemaining: number;
+  } | null;
+  waitingForAttributeCompletion: {
+    clearedCount: number;
+    totalCount: number;
   } | null;
   activeQuestTemplate: ScenarioQuestTemplate | null;
   completedPrereqCount: number;
@@ -2442,6 +2568,7 @@ export function getScenarioProgress(
       waitingForAttributeThreshold: null,
       ...gate,
       waitingForBossInterval,
+      waitingForAttributeCompletion: null,
       activeQuestTemplate: blocked
         ? null
         : isBossUnlocked
@@ -2492,6 +2619,7 @@ export function getScenarioProgress(
       waitingForAttributeThreshold: null,
       ...gate,
       waitingForBossInterval,
+      waitingForAttributeCompletion: null,
       activeQuestTemplate: blocked
         ? null
         : isBossUnlocked
@@ -2523,6 +2651,7 @@ export function getScenarioProgress(
       waitingForPrereqPower: null,
       waitingForPrereqInterval: null,
       waitingForBossInterval: null,
+      waitingForAttributeCompletion: null,
       activeQuestTemplate: null,
       completedPrereqCount: CHAPTER_TWO.prerequisites.length,
       totalPrereqCount: CHAPTER_TWO.prerequisites.length,
@@ -2536,8 +2665,6 @@ export function getScenarioProgress(
     };
   }
 
-  const trialRoute: ScenarioRoute | null =
-    activeScenarioTrack !== 'main' ? activeScenarioTrack : null;
   const mainFinalCleared = completedSet.has(MAIN_FINAL_BOSS_KEY);
 
   const getRouteChapterState = (
@@ -2568,21 +2695,36 @@ export function getScenarioProgress(
     return { chapter: CHAPTER_FIVE, completed: true };
   };
 
-  const undefeatedTrialRoutes = ROUTE_ORDER.filter(
-    (r) => !isAttributeTrialCompleted(completedKeys, r)
+  const mainChapterState = getMainChapterState();
+  const undefeatedTrialRoutes = getUndefeatedTrialRoutes(completedKeys);
+  const inProgressTrialRoute = getInProgressTrialRoute(completedKeys);
+  const waitingForAttributeCompletion =
+    !mainFinalCleared &&
+    mainChapterState.chapter.chapter === 5 &&
+    !mainChapterState.completed &&
+    !completedSet.has('main_ch5_p1') &&
+    undefeatedTrialRoutes.length > 0
+      ? {
+          clearedCount: ROUTE_ORDER.length - undefeatedTrialRoutes.length,
+          totalCount: ROUTE_ORDER.length,
+        }
+      : null;
+
+  const normalizedTrack =
+    activeScenarioTrack !== 'main'
+      ? normalizeScenarioTrack(activeScenarioTrack, completedKeys)
+      : 'main';
+  const preferredRouteUsable = Boolean(
+    preferredTrialRoute &&
+      !isAttributeTrialCompleted(completedKeys, preferredTrialRoute) &&
+      !completedSet.has(ATTRIBUTE_CH3_PREREQ_KEYS[preferredTrialRoute])
   );
-  const inProgressTrialRoute =
-    ROUTE_ORDER.find(
-      (r) =>
-        completedSet.has(ATTRIBUTE_CH3_PREREQ_KEYS[r]) &&
-        !completedSet.has(ATTRIBUTE_CH3_BOSS_KEYS[r])
-    ) ??
-    ROUTE_ORDER.find(
-      (r) =>
-        completedSet.has(ATTRIBUTE_CH3_BOSS_KEYS[r]) &&
-        !isAttributeTrialCompleted(completedKeys, r)
-    ) ??
-    null;
+  const trialRoute: ScenarioRoute | null =
+    normalizedTrack !== 'main'
+      ? normalizedTrack
+      : preferredRouteUsable
+        ? preferredTrialRoute ?? null
+        : null;
   const topSector = getRecommendedRouteFromDevelopment(development);
   const offerRoute =
     inProgressTrialRoute ??
@@ -2642,6 +2784,7 @@ export function getScenarioProgress(
       waitingForAttributeThreshold: null,
       ...gate,
       waitingForBossInterval,
+      waitingForAttributeCompletion,
       activeQuestTemplate:
         completed || blocked || dominanceBlocked
           ? null
@@ -2658,7 +2801,7 @@ export function getScenarioProgress(
       highestUndefeatedAttributeOffer,
       isShowingAttributeChallenge: true,
       canSwitchToAttributeChallenge: false,
-      canSwitchToMainStory: true,
+      canSwitchToMainStory: false,
     };
   }
 
@@ -2676,6 +2819,7 @@ export function getScenarioProgress(
       waitingForPrereqPower: null,
       waitingForPrereqInterval: null,
       waitingForBossInterval: null,
+      waitingForAttributeCompletion: null,
       activeQuestTemplate: null,
       completedPrereqCount: CHAPTER_FIVE.prerequisites.length,
       totalPrereqCount: CHAPTER_FIVE.prerequisites.length,
@@ -2717,8 +2861,9 @@ export function getScenarioProgress(
     waitingForAttributeThreshold: null,
     ...mainGate,
     waitingForBossInterval: mainWaitingForBossInterval,
+    waitingForAttributeCompletion,
     activeQuestTemplate:
-      mainBlocked || dominanceNpcId
+      mainBlocked || dominanceNpcId || waitingForAttributeCompletion
         ? null
         : mainBossUnlocked
           ? mainChapter.bossQuest

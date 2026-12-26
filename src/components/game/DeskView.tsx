@@ -27,7 +27,6 @@ import {
   GuildFacilities,
   Quest,
   ScenarioRoute,
-  ScenarioTrack,
   SurveyRegionId,
   SurveyRegionState,
 } from '../../types/game';
@@ -69,7 +68,6 @@ interface DeskViewProps {
   onOpenScenarioDetail: (quest: Quest) => void;
   onToggleBossAssault: () => void;
   onLaunchBossAssaultNow: () => void;
-  onSwitchScenarioTrack?: (track: ScenarioTrack) => void;
   completedScenarioKeys?: string[];
   dominantNpcId?: import('../../types/game').NpcId | null;
   tutorialTip: { title: string; body: string } | null;
@@ -117,7 +115,6 @@ export function DeskView({
   onOpenScenarioDetail,
   onToggleBossAssault,
   onLaunchBossAssaultNow,
-  onSwitchScenarioTrack,
   completedScenarioKeys = [],
   dominantNpcId = null,
   tutorialTip,
@@ -232,7 +229,6 @@ export function DeskView({
         scenarioProgress={scenarioProgress}
         scenarioQuest={scenarioQuest}
         parties={parties}
-        partyAssignments={partyAssignments}
         townLevel={townLevel}
         bossAssaultCommitted={bossAssaultCommitted}
         facilities={facilities}
@@ -241,7 +237,6 @@ export function DeskView({
         onOpenDetail={onOpenScenarioDetail}
         onToggleBossAssault={onToggleBossAssault}
         onLaunchBossAssaultNow={onLaunchBossAssaultNow}
-        onSwitchScenarioTrack={onSwitchScenarioTrack}
         completedScenarioKeys={completedScenarioKeys}
         dominantNpcId={dominantNpcId}
       />
